@@ -1,10 +1,13 @@
 package database
 
 import (
+	"path/filepath"
 	"testing"
 
 	gormmysql "gorm.io/driver/mysql"
+	gormsqlite "gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 	"gorm.io/gorm/utils/tests"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
@@ -47,14 +50,15 @@ func intPtr(v int) *int {
 }
 
 func Test_Request_Add(t *testing.T) {
-	t.Run("should add filters keyed by field, the last one winning", func(t *testing.T) {
+	t.Run("should add filters in order, a field taking several", func(t *testing.T) {
 		r := &database.Request{}
 		got := r.AddFilter("age", ">", 1).AddFilter("age", "<", 9).AddFilter("name", "=", "x")
 
 		testutil.Equal(t, "chained", got, flam.IRequest(r))
-		testutil.Equal(t, "Filters", r.Filters, map[string]database.RequestFilter{
-			"age":  {Field: "age", Operator: "<", Value: 9},
-			"name": {Field: "name", Operator: "=", Value: "x"},
+		testutil.Equal(t, "Filters", r.Filters, []database.RequestFilter{
+			{Field: "age", Operator: ">", Value: 1},
+			{Field: "age", Operator: "<", Value: 9},
+			{Field: "name", Operator: "=", Value: "x"},
 		})
 	})
 
@@ -62,10 +66,10 @@ func Test_Request_Add(t *testing.T) {
 		r := &database.Request{}
 		r.AddTextFilter("name", "JoHn").AddTextFilter("code", "AbC", "=").AddTextFilter("mail", "X@Y", " NOT ILIKE ")
 
-		testutil.Equal(t, "Filters", r.Filters, map[string]database.RequestFilter{
-			"lower(name)": {Field: "lower(name)", Operator: "like", Value: "john"},
-			"code":        {Field: "code", Operator: "=", Value: "AbC"},
-			"lower(mail)": {Field: "lower(mail)", Operator: " NOT ILIKE ", Value: "x@y"},
+		testutil.Equal(t, "Filters", r.Filters, []database.RequestFilter{
+			{Field: "lower(name)", Operator: "like", Value: "john"},
+			{Field: "code", Operator: "=", Value: "AbC"},
+			{Field: "lower(mail)", Operator: " NOT ILIKE ", Value: "x@y"},
 		})
 	})
 
@@ -77,6 +81,19 @@ func Test_Request_Add(t *testing.T) {
 			{Field: "kind", Dir: flam.RequestSortDesc},
 			{Field: "name", Dir: flam.RequestSortDesc},
 			{Field: "age", Dir: flam.RequestSortAsc},
+		})
+	})
+
+	t.Run("should mark the text sorts, the last kind winning", func(t *testing.T) {
+		r := &database.Request{}
+		got := r.AddTextSort("name").AddSort("kind").AddTextSort("kind", flam.RequestSortDesc).
+			AddTextSort("code").AddSort("code", flam.RequestSortDesc)
+
+		testutil.Equal(t, "chained", got, flam.IRequest(r))
+		testutil.Equal(t, "Sorters", r.Sorters, []database.RequestSort{
+			{Field: "name", Dir: flam.RequestSortAsc, Text: true},
+			{Field: "kind", Dir: flam.RequestSortDesc, Text: true},
+			{Field: "code", Dir: flam.RequestSortDesc},
 		})
 	})
 
@@ -131,13 +148,52 @@ func Test_Request_Scope(t *testing.T) {
 		r.AddFilter("name", "=", "x").AddFilter("age", ">", 1).AddTextFilter("mail", "a").
 			AddSort("name", flam.RequestSortDesc).AddSort("age")
 
-		want := "SELECT * FROM `users` WHERE age > ? AND lower(mail) like ? escape '\\' AND name = ?" +
+		want := "SELECT * FROM `users` WHERE name = ? AND age > ? AND lower(mail) like ? escape '\\'" +
 			" AND `users`.`deleted_at` IS NULL ORDER BY name desc,age asc LIMIT ? OFFSET ?"
 		for range 5 {
 			sql, vars := query(t, r.Scope)
 			testutil.Equal(t, "Scope", sql, want)
-			testutil.Equal(t, "Vars", vars, []any{1, "a", "x", 10, 20})
+			testutil.Equal(t, "Vars", vars, []any{"x", 1, "a", 10, 20})
 		}
+	})
+
+	t.Run("should apply every filter of a field", func(t *testing.T) {
+		r := &database.Request{}
+		r.AddFilter("age", ">=", 18).AddFilter("age", "<", 65)
+
+		sql, vars := query(t, r.Scope)
+		testutil.Equal(t, "Scope", sql, "SELECT * FROM `users` WHERE age >= ? AND age < ? AND `users`.`deleted_at` IS NULL")
+		testutil.Equal(t, "Vars", vars, []any{18, 65})
+	})
+
+	t.Run("should collate the text sorts by the collation of the dialect", func(t *testing.T) {
+		r := &database.Request{Collations: map[string]string{"dummy": `"pt-PT-x-icu"`, "sqlite": "NOCASE"}}
+		r.AddTextSort("name", flam.RequestSortDesc).AddSort("age").AddTextSort("lower(mail)")
+
+		testutil.Equal(t, "Scope", sqlOf(t, r.Scope), "SELECT * FROM `users` WHERE `users`.`deleted_at` IS NULL"+
+			` ORDER BY name COLLATE "pt-PT-x-icu" desc,age asc,lower(mail) COLLATE "pt-PT-x-icu" asc`)
+	})
+
+	t.Run("should sort the text sorts as they are with no collation of the dialect", func(t *testing.T) {
+		for name, collations := range map[string]map[string]string{
+			"none":           nil,
+			"other dialects": {"postgres": `"pt-PT-x-icu"`},
+			"empty":          {"dummy": ""},
+		} {
+			r := &database.Request{Collations: collations}
+			r.AddTextSort("name").AddSort("age", flam.RequestSortDesc)
+
+			testutil.Equal(t, name, sqlOf(t, r.Scope),
+				"SELECT * FROM `users` WHERE `users`.`deleted_at` IS NULL ORDER BY name asc,age desc")
+		}
+	})
+
+	t.Run("should leave the collations out of FilterScope", func(t *testing.T) {
+		r := &database.Request{Collations: map[string]string{"dummy": "NOCASE"}}
+		r.AddFilter("age", ">", 1).AddTextSort("name")
+
+		testutil.Equal(t, "FilterScope", sqlOf(t, r.FilterScope),
+			"SELECT * FROM `users` WHERE age > ? AND `users`.`deleted_at` IS NULL")
 	})
 
 	t.Run("should bound the offset and the limit", func(t *testing.T) {
@@ -173,5 +229,106 @@ func Test_Request_Scope(t *testing.T) {
 			"Orders": nil,
 			"Tags":   {"active = ?"},
 		})
+	})
+}
+
+func Test_Request_Paginate(t *testing.T) {
+	t.Run("should set the offset and the limit", func(t *testing.T) {
+		r := &database.Request{}
+		testutil.Equal(t, "Paginate()", r.Paginate(40, 20), r)
+		testutil.Equal(t, "Offset", r.Offset, intPtr(40))
+		testutil.Equal(t, "Limit", r.Limit, intPtr(20))
+
+		sql, vars := query(t, r.Scope)
+		testutil.Equal(t, "Scope", sql, "SELECT * FROM `users` WHERE `users`.`deleted_at` IS NULL LIMIT ? OFFSET ?")
+		testutil.Equal(t, "Vars", vars, []any{20, 40})
+	})
+
+	t.Run("should replace a previous page", func(t *testing.T) {
+		r := (&database.Request{}).Paginate(1, 2).Paginate(-1, 0)
+		sql, vars := query(t, r.Scope)
+		testutil.Equal(t, "Scope", sql, "SELECT * FROM `users` WHERE `users`.`deleted_at` IS NULL LIMIT ?")
+		testutil.Equal(t, "Vars", vars, []any{1})
+	})
+}
+
+func Test_Request_Clone(t *testing.T) {
+	t.Run("should copy the whole request", func(t *testing.T) {
+		r := &database.Request{Offset: intPtr(4), Limit: intPtr(2), SoftDeleted: true, Collations: map[string]string{"sqlite": "NOCASE"}}
+		r.AddFilter("age", ">", 1).AddTextSort("name").AddRelation("Tags", "active = ?")
+
+		clone := r.Clone()
+		testutil.Equal(t, "Clone()", clone, r)
+		testutil.Equal(t, "not the request", clone == r, false)
+	})
+
+	t.Run("should share nothing with the request", func(t *testing.T) {
+		r := &database.Request{Offset: intPtr(4), Limit: intPtr(2), Collations: map[string]string{"sqlite": "NOCASE"}}
+		r.AddFilter("age", ">", 1).AddSort("name").AddRelation("Tags")
+		want := r.Clone()
+
+		clone := r.Clone()
+		clone.AddFilter("age", "<", 9).AddSort("name", flam.RequestSortDesc).AddSort("id").AddRelation("Orders")
+		clone.Collations["postgres"] = `"pt-PT-x-icu"`
+		*clone.Offset, *clone.Limit = 40, 20
+		clone.Filters[0].Value = 2
+
+		testutil.Equal(t, "request", r, want)
+	})
+
+	t.Run("should not share the backing arrays of its slices", func(t *testing.T) {
+		r := &database.Request{Filters: make([]database.RequestFilter, 0, 4), Sorters: make([]database.RequestSort, 0, 4)}
+		r.AddFilter("age", ">", 1).AddSort("name")
+
+		a, b := r.Clone(), r.Clone()
+		a.AddFilter("name", "=", "a").AddSort("a")
+		b.AddFilter("name", "=", "b").AddSort("b")
+
+		testutil.Equal(t, "a filter", a.Filters[1].Value, any("a"))
+		testutil.Equal(t, "a sort", a.Sorters[1].Field, "a")
+	})
+
+	t.Run("should clone an empty request", func(t *testing.T) {
+		testutil.Equal(t, "Clone()", (&database.Request{}).Clone(), &database.Request{})
+	})
+}
+
+func Test_Request_Query(t *testing.T) {
+	db, err := gorm.Open(gormsqlite.Open(filepath.Join(t.TempDir(), "test.db")), &gorm.Config{Logger: logger.Discard})
+	testutil.NoError(t, err)
+	testutil.NoError(t, db.AutoMigrate(&user{}))
+	for _, name := range []string{"bob", "Carol", "alice", "Dave", "eve"} {
+		testutil.NoError(t, db.Create(&user{Name: name}).Error)
+	}
+	names := func(r *database.Request) []string {
+		t.Helper()
+		var users []user
+		testutil.NoError(t, db.Scopes(r.Scope).Find(&users).Error)
+		got := make([]string, len(users))
+		for i, u := range users {
+			got[i] = u.Name
+		}
+		return got
+	}
+
+	t.Run("should select the rows meeting every filter of a field", func(t *testing.T) {
+		r := &database.Request{}
+		r.AddFilter("id", ">=", 2).AddFilter("id", "<", 5).AddSort("id")
+
+		testutil.Equal(t, "names", names(r), []string{"Carol", "alice", "Dave"})
+	})
+
+	t.Run("should sort the text by the collation of the dialect", func(t *testing.T) {
+		r := &database.Request{Collations: map[string]string{"sqlite": "NOCASE"}}
+		r.AddTextSort("name")
+
+		testutil.Equal(t, "names", names(r), []string{"alice", "bob", "Carol", "Dave", "eve"})
+	})
+
+	t.Run("should sort the text by its bytes with no collation of the dialect", func(t *testing.T) {
+		r := &database.Request{Collations: map[string]string{"postgres": `"pt-PT-x-icu"`}}
+		r.AddTextSort("name")
+
+		testutil.Equal(t, "names", names(r), []string{"Carol", "Dave", "alice", "bob", "eve"})
 	})
 }

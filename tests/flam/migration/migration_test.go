@@ -6,6 +6,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"gorm.io/gorm"
+
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/migration"
 	"github.com/cjdias/flam-in-go/tests/flam/testutil"
@@ -112,5 +114,89 @@ func Test_NewFileMigration(t *testing.T) {
 		_, err = m.DownAll()
 		testutil.NoError(t, err)
 		testutil.Equal(t, "a", conn.Migrator().HasTable("a"), false)
+	})
+}
+
+// dialectConnection is a flam.IDatabaseConnection of the dialect name,
+// recording the statements it runs.
+type dialectConnection struct {
+	flam.IDatabaseConnection
+
+	name       string
+	statements []string
+}
+
+func (c *dialectConnection) Name() string {
+	return c.name
+}
+
+func (c *dialectConnection) Exec(sql string, _ ...interface{}) *gorm.DB {
+	c.statements = append(c.statements, sql)
+	return &gorm.DB{}
+}
+
+func Test_NewFileMigration_Template(t *testing.T) {
+	files := fstest.MapFS{
+		"sql/001.up.sql": {Data: []byte(
+			"CREATE TABLE users (id {{serial}} PRIMARY KEY);\n" +
+				"{{if postgres}}CREATE EXTENSION citext;{{end}}\n" +
+				"{{resetSequence \"users\"}}")},
+		"sql/002.up.sql": {Data: []byte("{{if postgres}}CREATE EXTENSION citext;{{end}}")},
+		"sql/003.up.sql": {Data: []byte("SELECT '{{\"{{\"}}1,2},{3,4}}';")},
+		"sql/004.up.sql": {Data: []byte("SELECT '{{1,2},{3,4}}';")},
+		"sql/005.up.sql": {Data: []byte("{{unknown}}")},
+		"sql/006.up.sql": {Data: []byte("{{.Missing}}")},
+	}
+
+	t.Run("should render the file for the dialect", func(t *testing.T) {
+		for dialect, want := range map[string]string{
+			"postgres": "CREATE TABLE users (id serial PRIMARY KEY);\n" +
+				"CREATE EXTENSION citext;\n" +
+				"select setval(pg_get_serial_sequence('users', 'id'), (select max(id) from users));",
+			"mysql":  "CREATE TABLE users (id integer auto_increment PRIMARY KEY);\n\n",
+			"sqlite": "CREATE TABLE users (id integer PRIMARY KEY);\n\n",
+		} {
+			conn := &dialectConnection{name: dialect}
+			testutil.NoError(t, migration.NewFileMigration("001", "", "main", nil, files, "sql/001").Up(conn))
+			testutil.Equal(t, dialect+" statements", conn.statements, []string{want})
+		}
+	})
+
+	t.Run("should run nothing for a file rendering blank", func(t *testing.T) {
+		conn := &dialectConnection{name: "sqlite"}
+		testutil.NoError(t, migration.NewFileMigration("002", "", "main", nil, files, "sql/002").Up(conn))
+		testutil.Equal(t, "statements", conn.statements, []string(nil))
+	})
+
+	t.Run("should write an escaped action delimiter as is", func(t *testing.T) {
+		conn := &dialectConnection{name: "postgres"}
+		testutil.NoError(t, migration.NewFileMigration("003", "", "main", nil, files, "sql/003").Up(conn))
+		testutil.Equal(t, "statements", conn.statements, []string{"SELECT '{{1,2},{3,4}}';"})
+	})
+
+	for name, path := range map[string]string{
+		"should fail with an unescaped action delimiter": "sql/004",
+		"should fail with an unknown function":           "sql/005",
+		"should fail with a field of no data":            "sql/006",
+	} {
+		t.Run(name, func(t *testing.T) {
+			conn := &dialectConnection{name: "postgres"}
+			err := migration.NewFileMigration("004", "", "main", nil, files, path).Up(conn)
+			var e *flam.Error
+			if !errors.Is(err, migration.ErrFile) || !errors.As(err, &e) {
+				t.Fatalf("Up() = %v, want ErrFile", err)
+			}
+			testutil.Context(t, e, map[string]any{"migration": "004", "path": path + ".up.sql"})
+			testutil.Equal(t, "statements", conn.statements, []string(nil))
+		})
+	}
+
+	t.Run("should run the rendered file on SQLite", func(t *testing.T) {
+		conn := openConnection(t)
+		testutil.NoError(t, migration.NewFileMigration("001", "", "main", nil, files, "sql/001").Up(conn))
+		testutil.NoError(t, conn.Exec("INSERT INTO users DEFAULT VALUES; INSERT INTO users DEFAULT VALUES;").Error)
+		var ids []int
+		testutil.NoError(t, conn.Raw("SELECT id FROM users ORDER BY id").Scan(&ids).Error)
+		testutil.Equal(t, "ids", ids, []int{1, 2})
 	})
 }

@@ -18,21 +18,6 @@ func SearchTerm(
 	return "%" + searchTermEscaper.Replace(term) + "%"
 }
 
-// Paginate sets the offset and the limit of the request to the start and
-// the count of a page, such as the one of
-// [github.com/cjdias/flam-in-go/pkg/flam/rest.Page], and returns the
-// request. As for Offset and Limit, a negative start skips no row, and a
-// count below 1 answers one row.
-func (r *Request) Paginate(
-	start int,
-	count int,
-) *Request {
-	r.Offset = &start
-	r.Limit = &count
-
-	return r
-}
-
 // searchTermEscaper escapes the characters of a like pattern in a single
 // pass, so that the escapes it adds are never escaped again.
 var searchTermEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)

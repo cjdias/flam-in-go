@@ -88,7 +88,8 @@ const (
 // a connection by [IDatabaseConnection] Apply and ApplyFilters.
 type IRequest interface {
 	// AddFilter adds the filter of the field, comparing it to value with
-	// the SQL operator, and returns the request.
+	// the SQL operator, and returns the request. A field takes several
+	// filters, rows meeting them all.
 	AddFilter(field string, operator string, value any) IRequest
 
 	// AddTextFilter adds the filter of the text field, comparing it to
@@ -99,6 +100,11 @@ type IRequest interface {
 	// AddSort adds the sort of the field, in the direction, RequestSortAsc
 	// when not given, and returns the request.
 	AddSort(field string, direction ...RequestSortDirection) IRequest
+
+	// AddTextSort adds the sort of the text field, as AddSort, sorted by
+	// the collation the request holds for the dialect of the query, and
+	// returns the request.
+	AddTextSort(field string, direction ...RequestSortDirection) IRequest
 
 	// AddRelation adds the relation to preload, its rows meeting the
 	// condition when given, and returns the request.
@@ -230,6 +236,50 @@ type IDatabaseConnectionCreator = IResourceCreator[IDatabaseConnection]
 // IDatabaseConnectionFactory creates and holds the database connections,
 // one per id.
 type IDatabaseConnectionFactory = IFactory[IDatabaseConnection]
+
+// IDatabaseStore runs the statements of the units of work of an
+// application on a database connection, created by
+// [github.com/cjdias/flam-in-go/pkg/flam/database.NewStore].
+//
+// A unit of work travels in the context: Transaction gives the function it
+// runs the context carrying its transaction, so that every store of the
+// same connection id the function reaches with that context runs its
+// statements in the transaction, opening savepoints of it for transactions
+// of its own.
+type IDatabaseStore interface {
+	// Connection returns the connection of the store, the one it runs the
+	// statements of a context carrying none on.
+	Connection() IDatabaseConnection
+
+	// Now returns the time of the clock of the store.
+	Now() time.Time
+
+	// DB returns the gorm session of the statements of the context, on the
+	// connection of the id of the store the context carries, such as a
+	// transaction, or else on the connection of the store. Its statements
+	// run with the context, are timed by the clock of the store and publish
+	// the events of the [Record] values with the publisher of the
+	// connection, or else the one of the store.
+	DB(ctx context.Context) *gorm.DB
+
+	// Transaction runs the function in a transaction, or in a savepoint of
+	// the transaction the context carries, committed when the function
+	// succeeds and rolled back when it fails or panics. The function is
+	// given the context carrying the transaction.
+	Transaction(ctx context.Context, run func(ctx context.Context) error) error
+
+	// Snapshot runs the function as Transaction does, in a read only
+	// transaction whose reads see the data of one moment throughout, unlike
+	// the default of PostgreSQL, seeing every commit: of repeatable read on
+	// PostgreSQL and MySQL, and a plain one elsewhere, such as on SQLite,
+	// whose transactions see one moment already. In the transaction the
+	// context carries, it runs in a savepoint of it, seeing what it sees.
+	Snapshot(ctx context.Context, run func(ctx context.Context) error) error
+
+	// IsTransaction tells whether the context carries a transaction of the
+	// connection id of the store, whose changes are not committed yet.
+	IsTransaction(ctx context.Context) bool
+}
 
 // DatabaseContextKey is the type of the keys of the values flam stores in
 // the context of a gorm statement, so that they never collide with the

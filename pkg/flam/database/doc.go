@@ -45,6 +45,13 @@
 // errors [IsTransient] tells, such as serialization failures and
 // deadlocks.
 //
+// [NewStore] returns the [github.com/cjdias/flam-in-go/pkg/flam.IDatabaseStore]
+// running the statements of the units of work of an application on a
+// connection, a transaction travelling in the context, as [WithContext]
+// puts it, so that the services it calls join it. [Find], [Get],
+// [Exists], [Create], [Update], [Remove] and [RemoveWhere] read and write
+// the records of a kind with a store.
+//
 // [Request] describes a query to narrow a connection with, and
 // [NewConnection] and [NewDialect] wrap a *gorm.DB and a gorm dialector
 // opened elsewhere.

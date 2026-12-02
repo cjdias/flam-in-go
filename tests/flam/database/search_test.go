@@ -52,23 +52,3 @@ func Test_SearchTerm_Query(t *testing.T) {
 		testutil.Equal(t, "names of "+term, names, want)
 	}
 }
-
-func Test_Request_Paginate(t *testing.T) {
-	t.Run("should set the offset and the limit", func(t *testing.T) {
-		r := &database.Request{}
-		testutil.Equal(t, "Paginate()", r.Paginate(40, 20), r)
-		testutil.Equal(t, "Offset", r.Offset, intPtr(40))
-		testutil.Equal(t, "Limit", r.Limit, intPtr(20))
-
-		sql, vars := query(t, r.Scope)
-		testutil.Equal(t, "Scope", sql, "SELECT * FROM `users` WHERE `users`.`deleted_at` IS NULL LIMIT ? OFFSET ?")
-		testutil.Equal(t, "Vars", vars, []any{20, 40})
-	})
-
-	t.Run("should replace a previous page", func(t *testing.T) {
-		r := (&database.Request{}).Paginate(1, 2).Paginate(-1, 0)
-		sql, vars := query(t, r.Scope)
-		testutil.Equal(t, "Scope", sql, "SELECT * FROM `users` WHERE `users`.`deleted_at` IS NULL LIMIT ?")
-		testutil.Equal(t, "Vars", vars, []any{1})
-	})
-}

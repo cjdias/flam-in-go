@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 
+	"gorm.io/gorm"
+
 	"github.com/cjdias/flam-in-go/pkg/flam"
 )
 
@@ -37,8 +39,8 @@ var (
 
 	// ErrNilClock is the error wrapped by the error returned from the
 	// connection creator when the connection is to be retried without an
-	// [flam.IClock] in the container, and from [Retry] when its options
-	// have no clock.
+	// [flam.IClock] in the container, from [Retry] when its options
+	// have no clock, and from [NewStore] when the clock is nil.
 	ErrNilClock = errors.New("nil clock")
 
 	// ErrNilRetryFunc is the error wrapped by the error returned from
@@ -58,6 +60,15 @@ var (
 	// ErrNilDB is the error wrapped by the error returned from
 	// [NewConnection] when the *gorm.DB is nil.
 	ErrNilDB = errors.New("nil gorm database")
+
+	// ErrNilConnection is the error wrapped by the error returned from
+	// [NewStore] when the connection is nil.
+	ErrNilConnection = errors.New("nil database connection")
+
+	// ErrNoRecord is the error returned from [Update] when no record of the
+	// primary key of the one written is stored, such as one deleted for good
+	// since it was read. It wraps gorm.ErrRecordNotFound.
+	ErrNoRecord = fmt.Errorf("no record written: %w", gorm.ErrRecordNotFound)
 )
 
 // newErrInvalidField returns the error wrapping ErrInvalidField with the
