@@ -17,7 +17,8 @@ var ts = time.Date(2026, 1, 2, 3, 4, 5, 6789, time.UTC)
 func Test_Poller_Begin(t *testing.T) {
 	t.Run("should run once at a time until closed", func(t *testing.T) {
 		p := New(testutil.NewClock(ts), nil, "test", time.Second)
-		run, status := p.Begin(nil) //nolint:staticcheck // a nil context never ends
+		//lint:ignore SA1012 a nil context, never done, is what is tested
+		run, status := p.Begin(nil) //nolint:staticcheck // as above
 		testutil.Equal(t, "status", status, Started)
 		testutil.Equal(t, "IsRunning()", p.IsRunning(), true)
 
