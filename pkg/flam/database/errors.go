@@ -69,6 +69,16 @@ var (
 	// primary key of the one written is stored, such as one deleted for good
 	// since it was read. It wraps gorm.ErrRecordNotFound.
 	ErrNoRecord = fmt.Errorf("no record written: %w", gorm.ErrRecordNotFound)
+
+	// ErrNoPrimaryKey is the error returned from [ExistsOther] when given
+	// the primary key of a record to leave out, and the records of its kind
+	// have no primary key of a single column.
+	ErrNoPrimaryKey = errors.New("no primary key of a single column")
+
+	// ErrNotSoftDeleted is the error returned from [Recover] when the
+	// records of its kind are not soft deleted, having no gorm.DeletedAt
+	// field.
+	ErrNotSoftDeleted = errors.New("records not soft deleted")
 )
 
 // newErrInvalidField returns the error wrapping ErrInvalidField with the

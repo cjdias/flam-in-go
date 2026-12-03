@@ -3,10 +3,12 @@ package database
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 )
@@ -86,6 +88,31 @@ func Exists[T any](
 	return len(found) > 0, nil
 }
 
+// ExistsOther tells whether the filters of the request select a record of
+// kind T other than the one of the primary key id, the soft deleted ones
+// included, such as one holding a value the record checked is to hold
+// alone. A zero or nil id leaves out no record, as for a record not stored
+// yet. It fails with [ErrNoPrimaryKey] when given an id and the records of
+// kind T have no primary key of a single column. The request is left as it
+// is.
+func ExistsOther[T any](
+	ctx context.Context,
+	store flam.IDatabaseStore,
+	request *Request,
+	id any,
+) (bool, error) {
+	request = request.Clone()
+	request.SoftDeleted = true
+	if id != nil && !reflect.ValueOf(id).IsZero() {
+		column := primaryColumn[T](store.DB(ctx))
+		if column == "" {
+			return false, ErrNoPrimaryKey
+		}
+		request.AddFilter(column, "<>", id)
+	}
+	return Exists[T](ctx, store, request)
+}
+
 // Create stores the record, without its relations, setting its primary key
 // and its timestamps, in a transaction of its own, or in a savepoint of
 // the transaction the context carries, so that a failing write leaves that
@@ -154,6 +181,29 @@ func Remove[T any](
 	})
 }
 
+// Recover restores the soft deleted record, clearing its gorm.DeletedAt
+// field, along with its fields of update time, as [Update] does, failing
+// as it does. Recovering a record not soft deleted leaves it as it is. It
+// fails with [ErrNotSoftDeleted] when the records of kind T have no
+// gorm.DeletedAt field.
+func Recover[T any](
+	ctx context.Context,
+	store flam.IDatabaseStore,
+	model *T,
+) error {
+	field := deletedAtField[T](store.DB(ctx))
+	if field == nil {
+		return ErrNotSoftDeleted
+	}
+	value := field.ReflectValueOf(ctx, reflect.ValueOf(model).Elem())
+	deletedAt, _ := value.Interface().(gorm.DeletedAt)
+	if !deletedAt.Valid {
+		return nil
+	}
+	value.Set(reflect.ValueOf(gorm.DeletedAt{}))
+	return Update(ctx, store, model, []string{field.Name})
+}
+
 // RemoveWhere deletes for good the records of kind T the filters of the
 // request select, soft deleted or not, in a transaction of its own, or in
 // a savepoint of the transaction the context carries, as Create does,
@@ -189,6 +239,23 @@ func primaryColumn[T any](
 		return field.DBName
 	}
 	return ""
+}
+
+// deletedAtField returns the gorm.DeletedAt field of the records of kind
+// T, nil when they have none.
+func deletedAtField[T any](
+	db *gorm.DB,
+) *schema.Field {
+	stmt := &gorm.Statement{DB: db}
+	if err := stmt.Parse(new(T)); err != nil || stmt.Schema == nil {
+		return nil
+	}
+	for _, field := range stmt.Schema.Fields {
+		if field.FieldType == reflect.TypeFor[gorm.DeletedAt]() {
+			return field
+		}
+	}
+	return nil
 }
 
 // updateTimeFields returns the names of the fields of the records of kind

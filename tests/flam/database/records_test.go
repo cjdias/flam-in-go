@@ -523,3 +523,97 @@ func Test_RemoveWhere(t *testing.T) {
 		testutil.Equal(t, "names", ownerNames(list), []string{"a"})
 	})
 }
+
+func Test_ExistsOther(t *testing.T) {
+	s := newRecordStore(t)
+	owners := addOwners(t, s, "a", "b")
+	testutil.NoError(t, s.DB(context.Background()).Delete(&owners[1]).Error)
+
+	t.Run("should tell whether the filters select a record other than the one of the id", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			term string
+			id   any
+			want bool
+		}{
+			{name: "a record", term: "a", id: uint(0), want: true},
+			{name: "a record of no id", term: "a", id: nil, want: true},
+			{name: "the record left out", term: "a", id: owners[0].ID},
+			{name: "a record other than the one left out", term: "a", id: owners[1].ID, want: true},
+			{name: "a soft deleted record", term: "b", id: uint(0), want: true},
+			{name: "no record", term: "z", id: uint(0)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r := &database.Request{}
+				r.AddFilter("name", "=", tc.term)
+				want := r.Clone()
+
+				got, err := database.ExistsOther[owner](context.Background(), s, r, tc.id)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "exists", got, tc.want)
+				testutil.Equal(t, "request", r, want)
+			})
+		}
+	})
+
+	t.Run("should fail with no primary key of a single column when given an id", func(t *testing.T) {
+		got, err := database.ExistsOther[pair](context.Background(), s, &database.Request{}, 1)
+		testutil.Equal(t, "ErrNoPrimaryKey", errors.Is(err, database.ErrNoPrimaryKey), true)
+		testutil.Equal(t, "exists", got, false)
+	})
+
+	t.Run("should fail with the error of the database", func(t *testing.T) {
+		got, err := database.ExistsOther[owner](canceled(), s, &database.Request{}, uint(0))
+		testutil.Equal(t, "canceled", errors.Is(err, context.Canceled), true)
+		testutil.Equal(t, "exists", got, false)
+	})
+}
+
+func Test_Recover(t *testing.T) {
+	t.Run("should restore the soft deleted record", func(t *testing.T) {
+		s := newRecordStore(t)
+		o := addOwners(t, s, "a")[0]
+		testutil.NoError(t, database.Remove(context.Background(), s, &o, false))
+		testutil.NoError(t, s.DB(context.Background()).Unscoped().First(&o, o.ID).Error)
+
+		testutil.NoError(t, database.Recover(context.Background(), s, &o))
+		testutil.Equal(t, "deleted at", o.DeletedAt.Valid, false)
+		list, _, _ := database.Find[owner](context.Background(), s, &database.Request{})
+		testutil.Equal(t, "names", ownerNames(list), []string{"a"})
+	})
+
+	t.Run("should leave a record not soft deleted as it is", func(t *testing.T) {
+		s := newRecordStore(t)
+		o := addOwners(t, s, "a")[0]
+		updated := o.UpdatedAt
+
+		testutil.NoError(t, database.Recover(context.Background(), s, &o))
+		testutil.Equal(t, "updated at", o.UpdatedAt, updated)
+	})
+
+	t.Run("should fail for records not soft deleted", func(t *testing.T) {
+		s := newRecordStore(t)
+		tg := tag{Name: "a"}
+		testutil.NoError(t, s.DB(context.Background()).Create(&tg).Error)
+
+		err := database.Recover(context.Background(), s, &tg)
+		testutil.Equal(t, "ErrNotSoftDeleted", errors.Is(err, database.ErrNotSoftDeleted), true)
+	})
+
+	t.Run("should fail for records of a kind of no schema", func(t *testing.T) {
+		value := 1
+		err := database.Recover(context.Background(), newRecordStore(t), &value)
+		testutil.Equal(t, "ErrNotSoftDeleted", errors.Is(err, database.ErrNotSoftDeleted), true)
+	})
+
+	t.Run("should fail with no record for a record stored no more", func(t *testing.T) {
+		s := newRecordStore(t)
+		o := addOwners(t, s, "a")[0]
+		testutil.NoError(t, database.Remove(context.Background(), s, &o, false))
+		testutil.NoError(t, s.DB(context.Background()).Unscoped().First(&o, o.ID).Error)
+		testutil.NoError(t, database.Remove(context.Background(), s, &o, true))
+
+		err := database.Recover(context.Background(), s, &o)
+		testutil.Equal(t, "ErrNoRecord", errors.Is(err, database.ErrNoRecord), true)
+	})
+}

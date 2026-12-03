@@ -273,6 +273,36 @@ func Test_Request_Paginate(t *testing.T) {
 	})
 }
 
+func Test_Request_Page(t *testing.T) {
+	t.Run("should set the offset and the limit", func(t *testing.T) {
+		r := &database.Request{}
+		testutil.Equal(t, "Page()", r.Page(40, 20), r)
+		testutil.Equal(t, "Offset", r.Offset, intPtr(40))
+		testutil.Equal(t, "Limit", r.Limit, intPtr(20))
+	})
+
+	t.Run("should bound the page by the most records Find answers", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			start int
+			count int
+			want  [2]int
+		}{
+			{name: "no count", start: 0, count: 0, want: [2]int{0, database.FindMaxLimit}},
+			{name: "a negative count", start: 3, count: -1, want: [2]int{3, database.FindMaxLimit}},
+			{name: "a count above the most", start: 0, count: database.FindMaxLimit + 1, want: [2]int{0, database.FindMaxLimit}},
+			{name: "the most", start: 0, count: database.FindMaxLimit, want: [2]int{0, database.FindMaxLimit}},
+			{name: "a negative start", start: -5, count: 10, want: [2]int{0, 10}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r := (&database.Request{}).Page(tc.start, tc.count)
+				testutil.Equal(t, "Offset", r.Offset, intPtr(tc.want[0]))
+				testutil.Equal(t, "Limit", r.Limit, intPtr(tc.want[1]))
+			})
+		}
+	})
+}
+
 func Test_Request_Clone(t *testing.T) {
 	t.Run("should copy the whole request", func(t *testing.T) {
 		r := &database.Request{Offset: intPtr(4), Limit: intPtr(2), SoftDeleted: true, Collations: map[string]string{"sqlite": "NOCASE"}}

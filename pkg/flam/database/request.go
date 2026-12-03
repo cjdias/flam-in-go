@@ -229,6 +229,22 @@ func (r *Request) Paginate(
 	return r
 }
 
+// Page sets the offset and the limit of the request to the start and the
+// count of a page of [Find], and returns the request. Unlike Paginate, a
+// count below 1, as of a request asking for no size, or above
+// [FindMaxLimit], is a page of [FindMaxLimit] records, the most Find
+// answers, and a negative start is 0.
+func (r *Request) Page(
+	start int,
+	count int,
+) *Request {
+	if count < 1 || count > FindMaxLimit {
+		count = FindMaxLimit
+	}
+
+	return r.Paginate(max(start, 0), count)
+}
+
 // Clone returns a copy of the request sharing nothing with it, so that
 // requests built from the same one never change each other. The values of
 // the filters are copied as they are.
