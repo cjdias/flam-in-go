@@ -6,10 +6,10 @@ import (
 	"strings"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
-	"github.com/cjdias/flam-in-go/pkg/flam/config/sources/internal/base"
 	"github.com/cjdias/flam-in-go/pkg/flam/config/sources/internal/static"
 	"github.com/cjdias/flam-in-go/pkg/flam/container"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/settings"
 )
 
 // newCreator returns the [flam.IConfigSourceCreator] of the env sources,
@@ -76,7 +76,7 @@ func (c *creator) field(
 	defaultPath string,
 	builtIn any,
 ) any {
-	return base.Field(c.config, bag, field, defaultPath, builtIn)
+	return settings.Field(c.config, bag, field, defaultPath, builtIn)
 }
 
 // creatorFiles returns the files of a list of strings, a []string or a

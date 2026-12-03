@@ -2,10 +2,66 @@ package secure
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/rest"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.rest.middlewares.secure"
+
+// Configuration paths of the values taken by the fields missing from a
+// middleware configuration.
+const (
+	// DefaultContentTypeOptionsConfigPath is the path of the default of
+	// [ConfigFieldContentTypeOptions], "nosniff" unless changed.
+	DefaultContentTypeOptionsConfigPath = rest.MiddlewareDefaultsConfigPath + ".secure.content_type_options"
+
+	// DefaultFrameOptionsConfigPath is the path of the default of
+	// [ConfigFieldFrameOptions], "DENY" unless changed.
+	DefaultFrameOptionsConfigPath = rest.MiddlewareDefaultsConfigPath + ".secure.frame_options"
+
+	// DefaultReferrerPolicyConfigPath is the path of the default of
+	// [ConfigFieldReferrerPolicy], "no-referrer" unless changed.
+	DefaultReferrerPolicyConfigPath = rest.MiddlewareDefaultsConfigPath + ".secure.referrer_policy"
+
+	// DefaultHSTSMaxAgeConfigPath is the path of the default of
+	// [ConfigFieldHSTSMaxAge], "8760h0m0s", a year, unless changed.
+	DefaultHSTSMaxAgeConfigPath = rest.MiddlewareDefaultsConfigPath + ".secure.hsts_max_age"
+
+	// DefaultHSTSIncludeSubdomainsConfigPath is the path of the default of
+	// [ConfigFieldHSTSIncludeSubdomains], true unless changed.
+	DefaultHSTSIncludeSubdomainsConfigPath = rest.MiddlewareDefaultsConfigPath + ".secure.hsts_include_subdomains"
+
+	// DefaultHSTSPreloadConfigPath is the path of the default of
+	// [ConfigFieldHSTSPreload], false unless changed.
+	DefaultHSTSPreloadConfigPath = rest.MiddlewareDefaultsConfigPath + ".secure.hsts_preload"
+
+	// DefaultForceHSTSConfigPath is the path of the default of
+	// [ConfigFieldForceHSTS], false unless changed.
+	DefaultForceHSTSConfigPath = rest.MiddlewareDefaultsConfigPath + ".secure.force_hsts"
+
+	// DefaultContentSecurityPolicyConfigPath is the path of the default of
+	// [ConfigFieldContentSecurityPolicy], empty unless changed.
+	DefaultContentSecurityPolicyConfigPath = rest.MiddlewareDefaultsConfigPath + ".secure.content_security_policy"
+
+	// DefaultPermissionsPolicyConfigPath is the path of the default of
+	// [ConfigFieldPermissionsPolicy], empty unless changed.
+	DefaultPermissionsPolicyConfigPath = rest.MiddlewareDefaultsConfigPath + ".secure.permissions_policy"
+
+	// DefaultCrossOriginOpenerPolicyConfigPath is the path of the default
+	// of [ConfigFieldCrossOriginOpenerPolicy], empty unless changed.
+	DefaultCrossOriginOpenerPolicyConfigPath = rest.MiddlewareDefaultsConfigPath + ".secure.cross_origin_opener_policy"
+
+	// DefaultCrossOriginEmbedderPolicyConfigPath is the path of the
+	// default of [ConfigFieldCrossOriginEmbedderPolicy], empty unless
+	// changed.
+	DefaultCrossOriginEmbedderPolicyConfigPath = rest.MiddlewareDefaultsConfigPath + ".secure.cross_origin_embedder_policy"
+
+	// DefaultCrossOriginResourcePolicyConfigPath is the path of the
+	// default of [ConfigFieldCrossOriginResourcePolicy], empty unless
+	// changed.
+	DefaultCrossOriginResourcePolicyConfigPath = rest.MiddlewareDefaultsConfigPath + ".secure.cross_origin_resource_policy"
+)
 
 const (
 	// Id is the id of the middleware configured by the bundle returned
@@ -74,60 +130,6 @@ const (
 	// ConfigFieldCrossOriginResourcePolicy is the field holding the value
 	// of the Cross-Origin-Resource-Policy header.
 	ConfigFieldCrossOriginResourcePolicy = "cross_origin_resource_policy"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// middleware configuration.
-const (
-	// DefaultContentTypeOptionsConfigPath is the path of the default of
-	// [ConfigFieldContentTypeOptions], "nosniff" unless changed.
-	DefaultContentTypeOptionsConfigPath = "flam.rest.defaults.middlewares.secure.content_type_options"
-
-	// DefaultFrameOptionsConfigPath is the path of the default of
-	// [ConfigFieldFrameOptions], "DENY" unless changed.
-	DefaultFrameOptionsConfigPath = "flam.rest.defaults.middlewares.secure.frame_options"
-
-	// DefaultReferrerPolicyConfigPath is the path of the default of
-	// [ConfigFieldReferrerPolicy], "no-referrer" unless changed.
-	DefaultReferrerPolicyConfigPath = "flam.rest.defaults.middlewares.secure.referrer_policy"
-
-	// DefaultHSTSMaxAgeConfigPath is the path of the default of
-	// [ConfigFieldHSTSMaxAge], "8760h0m0s", a year, unless changed.
-	DefaultHSTSMaxAgeConfigPath = "flam.rest.defaults.middlewares.secure.hsts_max_age"
-
-	// DefaultHSTSIncludeSubdomainsConfigPath is the path of the default of
-	// [ConfigFieldHSTSIncludeSubdomains], true unless changed.
-	DefaultHSTSIncludeSubdomainsConfigPath = "flam.rest.defaults.middlewares.secure.hsts_include_subdomains"
-
-	// DefaultHSTSPreloadConfigPath is the path of the default of
-	// [ConfigFieldHSTSPreload], false unless changed.
-	DefaultHSTSPreloadConfigPath = "flam.rest.defaults.middlewares.secure.hsts_preload"
-
-	// DefaultForceHSTSConfigPath is the path of the default of
-	// [ConfigFieldForceHSTS], false unless changed.
-	DefaultForceHSTSConfigPath = "flam.rest.defaults.middlewares.secure.force_hsts"
-
-	// DefaultContentSecurityPolicyConfigPath is the path of the default of
-	// [ConfigFieldContentSecurityPolicy], empty unless changed.
-	DefaultContentSecurityPolicyConfigPath = "flam.rest.defaults.middlewares.secure.content_security_policy"
-
-	// DefaultPermissionsPolicyConfigPath is the path of the default of
-	// [ConfigFieldPermissionsPolicy], empty unless changed.
-	DefaultPermissionsPolicyConfigPath = "flam.rest.defaults.middlewares.secure.permissions_policy"
-
-	// DefaultCrossOriginOpenerPolicyConfigPath is the path of the default
-	// of [ConfigFieldCrossOriginOpenerPolicy], empty unless changed.
-	DefaultCrossOriginOpenerPolicyConfigPath = "flam.rest.defaults.middlewares.secure.cross_origin_opener_policy"
-
-	// DefaultCrossOriginEmbedderPolicyConfigPath is the path of the
-	// default of [ConfigFieldCrossOriginEmbedderPolicy], empty unless
-	// changed.
-	DefaultCrossOriginEmbedderPolicyConfigPath = "flam.rest.defaults.middlewares.secure.cross_origin_embedder_policy"
-
-	// DefaultCrossOriginResourcePolicyConfigPath is the path of the
-	// default of [ConfigFieldCrossOriginResourcePolicy], empty unless
-	// changed.
-	DefaultCrossOriginResourcePolicyConfigPath = "flam.rest.defaults.middlewares.secure.cross_origin_resource_policy"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.

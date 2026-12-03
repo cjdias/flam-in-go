@@ -1,7 +1,26 @@
 package apikey
 
+import "github.com/cjdias/flam-in-go/pkg/flam/rest"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.rest.middlewares.apikey"
+
+// Configuration paths of the values taken by the fields missing from a
+// middleware configuration. The keys have none, as they belong to each
+// middleware.
+const (
+	// DefaultHeaderConfigPath is the path of the default of
+	// [ConfigFieldHeader], "X-Api-Key" unless changed.
+	DefaultHeaderConfigPath = rest.MiddlewareDefaultsConfigPath + ".apikey.header"
+
+	// DefaultQueryConfigPath is the path of the default of
+	// [ConfigFieldQuery], empty unless changed.
+	DefaultQueryConfigPath = rest.MiddlewareDefaultsConfigPath + ".apikey.query"
+
+	// DefaultOptionalConfigPath is the path of the default of
+	// [ConfigFieldOptional], false unless changed.
+	DefaultOptionalConfigPath = rest.MiddlewareDefaultsConfigPath + ".apikey.optional"
+)
 
 const (
 	// Id is the id of the middleware configured by the bundle returned
@@ -36,26 +55,16 @@ const (
 	ConfigFieldOptional = "optional"
 )
 
-// Configuration paths of the values taken by the fields missing from a
-// middleware configuration. The keys have none, as they belong to each
-// middleware.
-const (
-	// DefaultHeaderConfigPath is the path of the default of
-	// [ConfigFieldHeader], "X-Api-Key" unless changed.
-	DefaultHeaderConfigPath = "flam.rest.defaults.middlewares.apikey.header"
-
-	// DefaultQueryConfigPath is the path of the default of
-	// [ConfigFieldQuery], empty unless changed.
-	DefaultQueryConfigPath = "flam.rest.defaults.middlewares.apikey.query"
-
-	// DefaultOptionalConfigPath is the path of the default of
-	// [ConfigFieldOptional], false unless changed.
-	DefaultOptionalConfigPath = "flam.rest.defaults.middlewares.apikey.optional"
-)
-
 // Challenge is the value of the WWW-Authenticate header of the 401
 // answers.
 const Challenge = "ApiKey"
+
+// PrincipalSource is the source of the principals the middlewares set in
+// the context of the requests, read by
+// [github.com/cjdias/flam-in-go/pkg/flam/rest.PrincipalSourceOf], such as
+// for the authz middlewares to give roles to the principals of the API
+// keys only.
+const PrincipalSource = "apikey"
 
 // Context fields of the [*flam.Error] values returned by the creator.
 const (

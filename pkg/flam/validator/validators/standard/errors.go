@@ -47,33 +47,53 @@ func newErrInvalidField(
 		With(ErrorFieldField, field)
 }
 
-// newErrJoined returns the error wrapping the sentinel, joined with the
-// error of a factory or the parser, with the message and the ErrorFieldID
-// context field, and the field of the id taken from the factory, if any.
-func newErrJoined(
-	sentinel error,
+// newErrParser returns the error wrapping ErrParser, joined with the cause,
+// the error of the parser factory, with the message and the ErrorFieldID
+// and ErrorFieldParser context fields.
+func newErrParser(
 	message string,
 	id string,
-	field string,
-	value string,
-	err error,
+	parserID string,
+	cause error,
 ) *flam.Error {
-	e := flam.NewWrappedError(fmt.Errorf("%w: %w", sentinel, err), message).
-		With(ErrorFieldID, id)
-	if field != "" {
-		e = e.With(field, value)
-	}
-	return e
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrParser, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldParser, parserID)
 }
 
-// newErrNil returns the error wrapping the sentinel of a nil argument with
-// the message and the ErrorFieldID context field.
-func newErrNil(
-	sentinel error,
+// newErrConverter returns the error wrapping ErrConverter, joined with the
+// cause, the error of the converter factory, with the message and the
+// ErrorFieldID and ErrorFieldConverter context fields.
+func newErrConverter(
+	message string,
+	id string,
+	converterID string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrConverter, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldConverter, converterID)
+}
+
+// newErrNilParser returns the error wrapping ErrNilParser with the message
+// and the ErrorFieldID context field.
+func newErrNilParser(
 	message string,
 	id string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrNilParser, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrRegister returns the error wrapping ErrRegister, joined with the
+// cause, the error of the parser, with the message and the ErrorFieldID
+// context field.
+func newErrRegister(
+	message string,
+	id string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrRegister, cause), message).
 		With(ErrorFieldID, id)
 }
 

@@ -7,12 +7,38 @@ const bundleId = "flam.broker"
 const (
 	// BrokerConfigPath is the configuration path holding one broker
 	// configuration per broker id, as read by the broker factory.
-	BrokerConfigPath = "flam.broker.brokers"
+	BrokerConfigPath = bundleId + ".brokers"
+
+	// BrokerDefaultsConfigPath is the configuration path holding the defaults
+	// of the fields of the broker drivers, one entry per driver, set by their
+	// bundles.
+	BrokerDefaultsConfigPath = bundleId + ".defaults.brokers"
 
 	// BrokerCreatorGroup is the container group the broker driver bundles
 	// provide their [flam.IBrokerCreator] in, collected by the broker
 	// factory.
-	BrokerCreatorGroup = "flam.broker.brokers.creator"
+	BrokerCreatorGroup = bundleId + ".brokers.creator"
+)
+
+// Configuration paths of the values taken by the shared fields missing
+// from a broker configuration, whatever its driver, unset unless set by
+// the application: the built-in defaults then apply.
+const (
+	// DefaultTracingConfigPath is the path of the default of
+	// [ConfigFieldTracing].
+	DefaultTracingConfigPath = BrokerDefaultsConfigPath + ".tracing"
+
+	// DefaultMetricsConfigPath is the path of the default of
+	// [ConfigFieldMetrics].
+	DefaultMetricsConfigPath = BrokerDefaultsConfigPath + ".metrics"
+
+	// DefaultNamespaceConfigPath is the path of the default of
+	// [ConfigFieldNamespace].
+	DefaultNamespaceConfigPath = BrokerDefaultsConfigPath + ".namespace"
+
+	// DefaultTopicLabelConfigPath is the path of the default of
+	// [ConfigFieldTopicLabel].
+	DefaultTopicLabelConfigPath = BrokerDefaultsConfigPath + ".topic_label"
 )
 
 // Fields of a broker configuration shared by every driver, tracing and
@@ -39,27 +65,6 @@ const (
 	// value as missing, so as to bound the number of series of a broker of
 	// many topics. It defaults to true.
 	ConfigFieldTopicLabel = "topic_label"
-)
-
-// Configuration paths of the values taken by the shared fields missing
-// from a broker configuration, whatever its driver, unset unless set by
-// the application: the built-in defaults then apply.
-const (
-	// DefaultTracingConfigPath is the path of the default of
-	// [ConfigFieldTracing].
-	DefaultTracingConfigPath = "flam.broker.defaults.brokers.tracing"
-
-	// DefaultMetricsConfigPath is the path of the default of
-	// [ConfigFieldMetrics].
-	DefaultMetricsConfigPath = "flam.broker.defaults.brokers.metrics"
-
-	// DefaultNamespaceConfigPath is the path of the default of
-	// [ConfigFieldNamespace].
-	DefaultNamespaceConfigPath = "flam.broker.defaults.brokers.namespace"
-
-	// DefaultTopicLabelConfigPath is the path of the default of
-	// [ConfigFieldTopicLabel].
-	DefaultTopicLabelConfigPath = "flam.broker.defaults.brokers.topic_label"
 )
 
 // Tracing of the messages of the brokers.

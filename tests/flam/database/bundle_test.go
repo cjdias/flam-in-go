@@ -70,17 +70,21 @@ func connections(t *testing.T, app flam.IApp) flam.IDatabaseConnectionFactory {
 }
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "ConfigConfigPath", database.ConfigConfigPath, "flam.database.configs")
-	testutil.Equal(t, "ConfigCreatorGroup", database.ConfigCreatorGroup, "flam.database.configs.creator")
-	testutil.Equal(t, "DialectConfigPath", database.DialectConfigPath, "flam.database.dialects")
-	testutil.Equal(t, "DialectCreatorGroup", database.DialectCreatorGroup, "flam.database.dialects.creator")
-	testutil.Equal(t, "ConnectionConfigPath", database.ConnectionConfigPath, "flam.database.connections")
-	testutil.Equal(t, "ConnectionCreatorGroup", database.ConnectionCreatorGroup, "flam.database.connections.creator")
-	testutil.Equal(t, "Driver", database.Driver, "flam.database.connections.driver.gorm")
-	testutil.Equal(t, "ConfigFieldDialect", database.ConfigFieldDialect, "dialect")
-	testutil.Equal(t, "ConfigFieldConfig", database.ConfigFieldConfig, "config")
-	testutil.Equal(t, "DefaultDialectConfigPath", database.DefaultDialectConfigPath, "flam.database.defaults.connections.dialect")
-	testutil.Equal(t, "DefaultConfigConfigPath", database.DefaultConfigConfigPath, "flam.database.defaults.connections.config")
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "ConfigConfigPath", database.ConfigConfigPath, "flam.database.configs")
+		testutil.Equal(t, "ConfigCreatorGroup", database.ConfigCreatorGroup, "flam.database.configs.creator")
+		testutil.Equal(t, "DialectConfigPath", database.DialectConfigPath, "flam.database.dialects")
+		testutil.Equal(t, "DialectDefaultsConfigPath", database.DialectDefaultsConfigPath, "flam.database.defaults.dialects")
+		testutil.Equal(t, "DialectCreatorGroup", database.DialectCreatorGroup, "flam.database.dialects.creator")
+		testutil.Equal(t, "ConnectionConfigPath", database.ConnectionConfigPath, "flam.database.connections")
+		testutil.Equal(t, "ConnectionDefaultsConfigPath", database.ConnectionDefaultsConfigPath, "flam.database.defaults.connections")
+		testutil.Equal(t, "ConnectionCreatorGroup", database.ConnectionCreatorGroup, "flam.database.connections.creator")
+		testutil.Equal(t, "Driver", database.Driver, "flam.database.connections.driver.gorm")
+		testutil.Equal(t, "ConfigFieldDialect", database.ConfigFieldDialect, "dialect")
+		testutil.Equal(t, "ConfigFieldConfig", database.ConfigFieldConfig, "config")
+		testutil.Equal(t, "DefaultDialectConfigPath", database.DefaultDialectConfigPath, "flam.database.defaults.connections.dialect")
+		testutil.Equal(t, "DefaultConfigConfigPath", database.DefaultConfigConfigPath, "flam.database.defaults.connections.config")
+	})
 }
 
 func Test_Bundle(t *testing.T) {

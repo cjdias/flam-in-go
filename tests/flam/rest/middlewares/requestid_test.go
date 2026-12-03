@@ -49,10 +49,18 @@ func serveRequestId(m flam.IRestMiddleware, header http.Header) (*httptest.Respo
 
 func Test_RequestIdOf(t *testing.T) {
 	t.Run("should read the id stored in the context", func(t *testing.T) {
-		for name, id := range map[string]string{"id": "abc", "empty": ""} {
-			got, ok := rest.RequestIdOf(rest.WithRequestId(context.Background(), id))
-			testutil.Equal(t, name+" id", got, id)
-			testutil.Equal(t, name+" ok", ok, true)
+		for _, tc := range []struct {
+			name string
+			id   string
+		}{
+			{"id", "abc"},
+			{"empty", ""},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, ok := rest.RequestIdOf(rest.WithRequestId(context.Background(), tc.id))
+				testutil.Equal(t, "id", got, tc.id)
+				testutil.Equal(t, "ok", ok, true)
+			})
 		}
 	})
 
@@ -67,14 +75,19 @@ func Test_RequestIdOf(t *testing.T) {
 
 	t.Run("should report a context without id", func(t *testing.T) {
 		var nilCtx context.Context
-		for name, ctx := range map[string]context.Context{
-			"nil":       nilCtx,
-			"no value":  context.Background(),
-			"other key": context.WithValue(context.Background(), requestIdKey{}, "x"),
+		for _, tc := range []struct {
+			name string
+			ctx  context.Context
+		}{
+			{"nil", nilCtx},
+			{"no value", context.Background()},
+			{"other key", context.WithValue(context.Background(), requestIdKey{}, "x")},
 		} {
-			got, ok := rest.RequestIdOf(ctx)
-			testutil.Equal(t, name+" id", got, "")
-			testutil.Equal(t, name+" ok", ok, false)
+			t.Run(tc.name, func(t *testing.T) {
+				got, ok := rest.RequestIdOf(tc.ctx)
+				testutil.Equal(t, "id", got, "")
+				testutil.Equal(t, "ok", ok, false)
+			})
 		}
 	})
 }
@@ -86,12 +99,20 @@ func Test_RequestId_Bundle(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			rest.MiddlewareConfigPath + "." + requestid.Id: container.Bag{factory.ConfigFieldDriver: requestid.Driver},
-			requestid.DefaultHeaderConfigPath:              "X-Request-Id",
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{rest.MiddlewareConfigPath + "." + requestid.Id, container.Bag{factory.ConfigFieldDriver: requestid.Driver}},
+			{requestid.DefaultHeaderConfigPath, "X-Request-Id"},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.path, func(t *testing.T) {
+				testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+			})
 		}
+	})
+
+	t.Run("should declare the constants", func(t *testing.T) {
 		for got, want := range map[string]string{
 			requestid.Id:                      "requestid",
 			requestid.Driver:                  "flam.rest.middlewares.driver.requestid",
@@ -101,6 +122,10 @@ func Test_RequestId_Bundle(t *testing.T) {
 			testutil.Equal(t, "const", got, want)
 		}
 		testutil.Equal(t, "MaxLength", requestid.MaxLength, 128)
+	})
+
+	t.Run("should fail to configure over a scalar", func(t *testing.T) {
+		b := requestid.NewBundle()
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
 		}
@@ -119,15 +144,20 @@ func Test_RequestId(t *testing.T) {
 		testutil.NoError(t, err)
 		testutil.Equal(t, "Id()", m.Id(), "main")
 
-		for _, id := range []string{
-			"a",
-			"abc-DEF_012.3:4+5/6=",
-			strings.Repeat("x", requestid.MaxLength),
+		for _, tc := range []struct {
+			name string
+			id   string
+		}{
+			{"single character", "a"},
+			{"allowed punctuation", "abc-DEF_012.3:4+5/6="},
+			{"maximum length", strings.Repeat("x", requestid.MaxLength)},
 		} {
-			rec, got, ok := serveRequestId(m, http.Header{"X-Request-Id": {id}})
-			testutil.Equal(t, "context id", got, id)
-			testutil.Equal(t, "ok", ok, true)
-			testutil.Equal(t, "response id", rec.Header().Values("X-Request-Id"), []string{id})
+			t.Run(tc.name, func(t *testing.T) {
+				rec, got, ok := serveRequestId(m, http.Header{"X-Request-Id": {tc.id}})
+				testutil.Equal(t, "context id", got, tc.id)
+				testutil.Equal(t, "ok", ok, true)
+				testutil.Equal(t, "response id", rec.Header().Values("X-Request-Id"), []string{tc.id})
+			})
 		}
 	})
 
@@ -136,25 +166,30 @@ func Test_RequestId(t *testing.T) {
 		testutil.NoError(t, err)
 
 		seen := map[string]bool{}
-		for name, header := range map[string]http.Header{
-			"missing":       {},
-			"empty":         {"X-Request-Id": {""}},
-			"too long":      {"X-Request-Id": {strings.Repeat("x", requestid.MaxLength+1)}},
-			"space":         {"X-Request-Id": {"a b"}},
-			"new line":      {"X-Request-Id": {"a\nlevel=error"}},
-			"quote":         {"X-Request-Id": {`a"b`}},
-			"non ascii":     {"X-Request-Id": {"é"}},
-			"control":       {"X-Request-Id": {"a\x00"}},
-			"bracket":       {"X-Request-Id": {"<script>"}},
-			"other header":  {"X-Correlation-Id": {"abc"}},
-			"after the max": {"X-Request-Id": {strings.Repeat("y", requestid.MaxLength) + "!"}},
+		for _, tc := range []struct {
+			name   string
+			header http.Header
+		}{
+			{"missing", http.Header{}},
+			{"empty", http.Header{"X-Request-Id": {""}}},
+			{"too long", http.Header{"X-Request-Id": {strings.Repeat("x", requestid.MaxLength+1)}}},
+			{"space", http.Header{"X-Request-Id": {"a b"}}},
+			{"new line", http.Header{"X-Request-Id": {"a\nlevel=error"}}},
+			{"quote", http.Header{"X-Request-Id": {`a"b`}}},
+			{"non ascii", http.Header{"X-Request-Id": {"é"}}},
+			{"control", http.Header{"X-Request-Id": {"a\x00"}}},
+			{"bracket", http.Header{"X-Request-Id": {"<script>"}}},
+			{"other header", http.Header{"X-Correlation-Id": {"abc"}}},
+			{"after the max", http.Header{"X-Request-Id": {strings.Repeat("y", requestid.MaxLength) + "!"}}},
 		} {
-			rec, got, ok := serveRequestId(m, header)
-			testutil.Equal(t, name+" ok", ok, true)
-			testutil.Equal(t, name+" generated", generatedId.MatchString(got), true)
-			testutil.Equal(t, name+" response id", rec.Header().Values("X-Request-Id"), []string{got})
-			testutil.Equal(t, name+" unique", seen[got], false)
-			seen[got] = true
+			t.Run(tc.name, func(t *testing.T) {
+				rec, got, ok := serveRequestId(m, tc.header)
+				testutil.Equal(t, "ok", ok, true)
+				testutil.Equal(t, "generated", generatedId.MatchString(got), true)
+				testutil.Equal(t, "response id", rec.Header().Values("X-Request-Id"), []string{got})
+				testutil.Equal(t, "unique", seen[got], false)
+				seen[got] = true
+			})
 		}
 	})
 
@@ -173,17 +208,19 @@ func Test_RequestId(t *testing.T) {
 		testutil.Equal(t, "request header", req.Header.Get("X-Request-Id"), "abc")
 	})
 
-	t.Run("should take the field, then its default", func(t *testing.T) {
+	t.Run("should take the header field over its default", func(t *testing.T) {
 		m, err := createRequestId(t, container.Bag{requestid.ConfigFieldHeader: "x-correlation-id"},
 			map[string]any{requestid.DefaultHeaderConfigPath: "X-Trace-Id"})
 		testutil.NoError(t, err)
 		rec, got, _ := serveRequestId(m, http.Header{"X-Correlation-Id": {"abc"}, "X-Request-Id": {"def"}})
 		testutil.Equal(t, "field id", got, "abc")
 		testutil.Equal(t, "field response", rec.Header(), http.Header{"X-Correlation-Id": {"abc"}})
+	})
 
-		m, err = createRequestId(t, container.Bag{}, map[string]any{requestid.DefaultHeaderConfigPath: "X-Trace-Id"})
+	t.Run("should take the default header when the field is missing", func(t *testing.T) {
+		m, err := createRequestId(t, container.Bag{}, map[string]any{requestid.DefaultHeaderConfigPath: "X-Trace-Id"})
 		testutil.NoError(t, err)
-		rec, got, _ = serveRequestId(m, http.Header{"X-Trace-Id": {"ghi"}, "X-Request-Id": {"def"}})
+		rec, got, _ := serveRequestId(m, http.Header{"X-Trace-Id": {"ghi"}, "X-Request-Id": {"def"}})
 		testutil.Equal(t, "default id", got, "ghi")
 		testutil.Equal(t, "default response", rec.Header(), http.Header{"X-Trace-Id": {"ghi"}})
 	})
@@ -197,16 +234,24 @@ func Test_RequestId(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field or default", func(t *testing.T) {
-		for _, value := range []any{"", 1, nil, []any{"X-Request-Id"}} {
-			_, err := createRequestId(t, container.Bag{requestid.ConfigFieldHeader: value}, nil)
-			testutil.Error(t, errors.Unwrap(err), requestid.ErrInvalidField,
-				"unable to create request id rest middleware: invalid request id rest middleware field",
-				map[string]any{requestid.ErrorFieldID: "main", requestid.ErrorFieldField: requestid.ConfigFieldHeader})
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+			values map[string]any
+		}{
+			{"empty header", container.Bag{requestid.ConfigFieldHeader: ""}, nil},
+			{"number header", container.Bag{requestid.ConfigFieldHeader: 1}, nil},
+			{"nil header", container.Bag{requestid.ConfigFieldHeader: nil}, nil},
+			{"list header", container.Bag{requestid.ConfigFieldHeader: []any{"X-Request-Id"}}, nil},
+			{"number default", container.Bag{}, map[string]any{requestid.DefaultHeaderConfigPath: 42}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := createRequestId(t, tc.fields, tc.values)
+				testutil.Error(t, errors.Unwrap(err), requestid.ErrInvalidField,
+					"unable to create request id rest middleware: invalid request id rest middleware field",
+					map[string]any{requestid.ErrorFieldID: "main", requestid.ErrorFieldField: requestid.ConfigFieldHeader})
+			})
 		}
-		_, err := createRequestId(t, container.Bag{}, map[string]any{requestid.DefaultHeaderConfigPath: 42})
-		testutil.Error(t, errors.Unwrap(err), requestid.ErrInvalidField,
-			"unable to create request id rest middleware: invalid request id rest middleware field",
-			map[string]any{requestid.ErrorFieldID: "main", requestid.ErrorFieldField: requestid.ConfigFieldHeader})
 	})
 
 	t.Run("should leave the configurations of other drivers", func(t *testing.T) {
@@ -230,12 +275,16 @@ func Test_RequestId(t *testing.T) {
 		for _, e := range got {
 			testutil.Equal(t, "logged id", e.ctx.Get(log.ContextFieldRequest+"."+log.ContextFieldRequestId), any(generated))
 		}
+	})
 
-		logger = &entries{}
-		l, err = createLog(t, container.Bag{}, nil, logger, testutil.NewClock(epoch))
+	t.Run("should give no id to the log middleware listed before it", func(t *testing.T) {
+		id, err := createRequestId(t, container.Bag{}, nil)
+		testutil.NoError(t, err)
+		logger := &entries{}
+		l, err := createLog(t, container.Bag{}, nil, logger, testutil.NewClock(epoch))
 		testutil.NoError(t, err)
 		_, _ = serve(t, "/items/1", func(http.ResponseWriter, *http.Request) {}, l, id)
-		got = logger.all()
+		got := logger.all()
 		testutil.Equal(t, "outer count", len(got), 2)
 		testutil.Equal(t, "outer logged id", got[0].ctx.Has(log.ContextFieldRequest+"."+log.ContextFieldRequestId), false)
 	})

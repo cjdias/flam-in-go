@@ -100,23 +100,27 @@ func Test_Cron_Creation(t *testing.T) {
 	})
 
 	t.Run("should refuse an invalid schedule", func(t *testing.T) {
-		scenarios := map[string]flam.CronSchedule{
-			"empty":                     {},
-			"blank":                     {Spec: "   "},
-			"too few fields":            {Spec: "* * * *"},
-			"seconds without option":    {Spec: "0 * * * * *"},
-			"too many fields":           {Spec: "0 0 * * * * *", Seconds: true},
-			"out of range":              {Spec: "61 * * * *"},
-			"unknown descriptor":        {Spec: "@fortnightly"},
-			"invalid every":             {Spec: "@every soon"},
-			"zone without expression":   {Spec: "CRON_TZ=UTC"},
-			"unknown zone prefix":       {Spec: "CRON_TZ=Nowhere/City * * * * *"},
-			"unknown TZ prefix":         {Spec: "TZ=Nowhere/City @hourly"},
-			"unknown location":          {Spec: "* * * * *", Location: "Nowhere/City"},
-			"invalid with unknown zone": {Spec: "nonsense", Location: "Nowhere/City"},
+		scenarios := []struct {
+			name     string
+			schedule flam.CronSchedule
+		}{
+			{"empty", flam.CronSchedule{}},
+			{"blank", flam.CronSchedule{Spec: "   "}},
+			{"too few fields", flam.CronSchedule{Spec: "* * * *"}},
+			{"seconds without option", flam.CronSchedule{Spec: "0 * * * * *"}},
+			{"too many fields", flam.CronSchedule{Spec: "0 0 * * * * *", Seconds: true}},
+			{"out of range", flam.CronSchedule{Spec: "61 * * * *"}},
+			{"unknown descriptor", flam.CronSchedule{Spec: "@fortnightly"}},
+			{"invalid every", flam.CronSchedule{Spec: "@every soon"}},
+			{"zone without expression", flam.CronSchedule{Spec: "CRON_TZ=UTC"}},
+			{"unknown zone prefix", flam.CronSchedule{Spec: "CRON_TZ=Nowhere/City * * * * *"}},
+			{"unknown TZ prefix", flam.CronSchedule{Spec: "TZ=Nowhere/City @hourly"}},
+			{"unknown location", flam.CronSchedule{Spec: "* * * * *", Location: "Nowhere/City"}},
+			{"invalid with unknown zone", flam.CronSchedule{Spec: "nonsense", Location: "Nowhere/City"}},
 		}
-		for name, schedule := range scenarios {
-			t.Run(name, func(t *testing.T) {
+		for _, s := range scenarios {
+			schedule := s.schedule
+			t.Run(s.name, func(t *testing.T) {
 				f, clock := newCronFactory(t, start)
 				tr, err := f.NewCron("a", schedule, cb)
 				if tr != nil {
@@ -205,6 +209,58 @@ func Test_Cron_Creation(t *testing.T) {
 		testutil.Equal(t, "IsRunning()", tr.IsRunning(), true)
 		testutil.Equal(t, "Next()", armed(t, tr), start.Add(15*time.Minute))
 		testutil.Equal(t, "timers", clock.Timers(), 1)
+	})
+}
+
+func Test_Cron_Validation(t *testing.T) {
+	t.Run("should accept a valid schedule, without creating a trigger", func(t *testing.T) {
+		scenarios := []struct {
+			name     string
+			schedule flam.CronSchedule
+		}{
+			{"descriptor", flam.CronSchedule{Spec: "@hourly"}},
+			{"seconds", flam.CronSchedule{Spec: "*/15 * * * * *", Seconds: true}},
+			{"location", flam.CronSchedule{Spec: "0 10 * * *", Location: "Asia/Tokyo"}},
+			{"zone prefix", flam.CronSchedule{Spec: "CRON_TZ=UTC 0 10 * * *"}},
+		}
+		for _, s := range scenarios {
+			t.Run(s.name, func(t *testing.T) {
+				f, clock := newCronFactory(t, start)
+				testutil.NoError(t, f.ValidateCron("a", s.schedule))
+				testutil.Equal(t, "timers", clock.Timers(), 0)
+			})
+		}
+	})
+
+	t.Run("should refuse an invalid schedule", func(t *testing.T) {
+		scenarios := []struct {
+			name     string
+			schedule flam.CronSchedule
+		}{
+			{"empty", flam.CronSchedule{}},
+			{"out of range", flam.CronSchedule{Spec: "61 * * * *"}},
+			{"unknown location", flam.CronSchedule{Spec: "* * * * *", Location: "Nowhere/City"}},
+		}
+		for _, s := range scenarios {
+			t.Run(s.name, func(t *testing.T) {
+				f, _ := newCronFactory(t, start)
+				err := f.ValidateCron("a", s.schedule)
+				if !errors.Is(err, trigger.ErrInvalidSchedule) {
+					t.Fatalf("ValidateCron() = %v, want ErrInvalidSchedule", err)
+				}
+				prefix := "unable to validate cron schedule: invalid trigger schedule: "
+				if !strings.HasPrefix(err.Error(), prefix) || len(err.Error()) == len(prefix) {
+					t.Fatalf("Error() = %q, want %q and the parsing error", err.Error(), prefix)
+				}
+				testutil.Context(t, asFlamError(t, err), map[string]any{"id": "a", "schedule": s.schedule})
+			})
+		}
+	})
+
+	t.Run("should validate once the factory is closed", func(t *testing.T) {
+		f, _ := newCronFactory(t, start)
+		testutil.NoError(t, f.Close())
+		testutil.NoError(t, f.ValidateCron("a", flam.CronSchedule{Spec: "@hourly"}))
 	})
 }
 
@@ -343,22 +399,24 @@ func Test_Cron_TimeZones(t *testing.T) {
 			flam.CronSchedule{Spec: "0 3 * * *"},
 			time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)},
 	}
-	for _, s := range scenarios {
-		t.Run("should read the expression in the zone of the "+s.name, func(t *testing.T) {
-			f, clock := newCronFactory(t, s.now)
-			cb, called := calls(nil)
-			tr, err := f.NewCron("a", s.schedule, cb)
-			testutil.NoError(t, err)
+	t.Run("should read the expression in the zone given, or in the clock's", func(t *testing.T) {
+		for _, s := range scenarios {
+			t.Run(s.name, func(t *testing.T) {
+				f, clock := newCronFactory(t, s.now)
+				cb, called := calls(nil)
+				tr, err := f.NewCron("a", s.schedule, cb)
+				testutil.NoError(t, err)
 
-			next := armed(t, tr)
-			if !next.Equal(s.want) {
-				t.Fatalf("Next() = %v, want %v", next, s.want)
-			}
-			testutil.Equal(t, "Next() location", next.Location(), s.now.Location())
-			clock.Advance(clock.Until(next))
-			receive(t, "callback", called)
-		})
-	}
+				next := armed(t, tr)
+				if !next.Equal(s.want) {
+					t.Fatalf("Next() = %v, want %v", next, s.want)
+				}
+				testutil.Equal(t, "Next() location", next.Location(), s.now.Location())
+				clock.Advance(clock.Until(next))
+				receive(t, "callback", called)
+			})
+		}
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -369,16 +427,17 @@ func Test_Cron_Firing(t *testing.T) {
 	minutely := flam.CronSchedule{Spec: "* * * * *"}
 
 	t.Run("should keep firing after each kind of failure", func(t *testing.T) {
-		failures := map[string]struct {
+		failures := []struct {
+			name     string
 			fail     func() error
 			sentinel error
 		}{
-			"error":  {func() error { return errors.New("boom") }, trigger.ErrCallback},
-			"panic":  {func() error { panic("boom") }, trigger.ErrCallbackPanic},
-			"goexit": {func() error { runtime.Goexit(); return nil }, trigger.ErrCallbackExit},
+			{"error", func() error { return errors.New("boom") }, trigger.ErrCallback},
+			{"panic", func() error { panic("boom") }, trigger.ErrCallbackPanic},
+			{"goexit", func() error { runtime.Goexit(); return nil }, trigger.ErrCallbackExit},
 		}
-		for name, failure := range failures {
-			t.Run(name, func(t *testing.T) {
+		for _, failure := range failures {
+			t.Run(failure.name, func(t *testing.T) {
 				f, clock := newCronFactory(t, start)
 				handler, reported := errorsTo()
 				cb, called := calls(failure.fail)

@@ -2,10 +2,27 @@ package envelope
 
 import (
 	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/rest"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.rest.middlewares.envelope"
+
+// Configuration paths of the values taken by the fields missing from a
+// middleware configuration.
+const (
+	// DefaultChannelConfigPath is the path of the default of
+	// [ConfigFieldChannel], "flam.rest" unless changed.
+	DefaultChannelConfigPath = rest.MiddlewareDefaultsConfigPath + ".envelope.channel"
+
+	// DefaultLevelConfigPath is the path of the default of
+	// [ConfigFieldLevel], "error" unless changed.
+	DefaultLevelConfigPath = rest.MiddlewareDefaultsConfigPath + ".envelope.level"
+
+	// DefaultExposeErrorsConfigPath is the path of the default of
+	// [ConfigFieldExposeErrors], false unless changed.
+	DefaultExposeErrorsConfigPath = rest.MiddlewareDefaultsConfigPath + ".envelope.expose_errors"
+)
 
 const (
 	// Id is the id of the middleware configured by the bundle returned
@@ -33,22 +50,6 @@ const (
 	// an error value of a panic is sent to the client, a bool: when false,
 	// [ErrInternal] stands for it.
 	ConfigFieldExposeErrors = "expose_errors"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// middleware configuration.
-const (
-	// DefaultChannelConfigPath is the path of the default of
-	// [ConfigFieldChannel], "flam.rest" unless changed.
-	DefaultChannelConfigPath = "flam.rest.defaults.middlewares.envelope.channel"
-
-	// DefaultLevelConfigPath is the path of the default of
-	// [ConfigFieldLevel], "error" unless changed.
-	DefaultLevelConfigPath = "flam.rest.defaults.middlewares.envelope.level"
-
-	// DefaultExposeErrorsConfigPath is the path of the default of
-	// [ConfigFieldExposeErrors], false unless changed.
-	DefaultExposeErrorsConfigPath = "flam.rest.defaults.middlewares.envelope.expose_errors"
 )
 
 // Context fields of the log entries.

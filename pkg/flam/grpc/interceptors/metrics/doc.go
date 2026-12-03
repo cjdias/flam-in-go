@@ -19,8 +19,9 @@
 // the server only serves the methods of its services, the number of series
 // stays bounded.
 //
-// The interceptors of the same namespace share their metrics, of the
-// buckets of the first one created, so that their calls are measured
-// together: configure another namespace for the interceptors whose metrics
-// must be told apart.
+// The interceptors of the same namespace share their metrics, so that their
+// calls are measured together, and must then have the same buckets, the
+// creation of an interceptor of other buckets failing with [ErrRegister]:
+// configure another namespace for the interceptors whose metrics must be
+// told apart.
 package metrics

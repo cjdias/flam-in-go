@@ -10,7 +10,63 @@ const bundleId = "flam.outbox"
 // RelayConfigPath is the configuration path holding one relay
 // configuration per relay id, read by the bundle returned from
 // [NewBundle] when it provides the relays.
-const RelayConfigPath = "flam.outbox.relays"
+const RelayConfigPath = bundleId + ".relays"
+
+// RelayDefaultsConfigPath is the configuration path holding the defaults of the
+// fields of the relays.
+const RelayDefaultsConfigPath = bundleId + ".defaults.relays"
+
+// Configuration paths of the values taken by the fields missing from a
+// relay configuration.
+const (
+	// DefaultConnectionConfigPath is the path of the default of
+	// [ConfigFieldConnection], unset unless configured.
+	DefaultConnectionConfigPath = RelayDefaultsConfigPath + ".connection"
+
+	// DefaultBrokerConfigPath is the path of the default of
+	// [ConfigFieldBroker], unset unless configured.
+	DefaultBrokerConfigPath = RelayDefaultsConfigPath + ".broker"
+
+	// DefaultPollConfigPath is the path of the default of
+	// [ConfigFieldPoll], 1s unless configured.
+	DefaultPollConfigPath = RelayDefaultsConfigPath + ".poll"
+
+	// DefaultBatchConfigPath is the path of the default of
+	// [ConfigFieldBatch], 100 unless configured.
+	DefaultBatchConfigPath = RelayDefaultsConfigPath + ".batch"
+
+	// DefaultLeaseConfigPath is the path of the default of
+	// [ConfigFieldLease], 1m unless configured.
+	DefaultLeaseConfigPath = RelayDefaultsConfigPath + ".lease"
+
+	// DefaultBackoffConfigPath is the path of the default of
+	// [ConfigFieldBackoff], 1s unless configured.
+	DefaultBackoffConfigPath = RelayDefaultsConfigPath + ".backoff"
+
+	// DefaultMaxBackoffConfigPath is the path of the default of
+	// [ConfigFieldMaxBackoff], 1m unless configured.
+	DefaultMaxBackoffConfigPath = RelayDefaultsConfigPath + ".max_backoff"
+
+	// DefaultDeleteConfigPath is the path of the default of
+	// [ConfigFieldDelete], false unless configured.
+	DefaultDeleteConfigPath = RelayDefaultsConfigPath + ".delete"
+
+	// DefaultRetentionConfigPath is the path of the default of
+	// [ConfigFieldRetention], 24h unless configured.
+	DefaultRetentionConfigPath = RelayDefaultsConfigPath + ".retention"
+
+	// DefaultCleanupConfigPath is the path of the default of
+	// [ConfigFieldCleanup], 1m unless configured.
+	DefaultCleanupConfigPath = RelayDefaultsConfigPath + ".cleanup"
+
+	// DefaultMigrateConfigPath is the path of the default of
+	// [ConfigFieldMigrate], true unless configured.
+	DefaultMigrateConfigPath = RelayDefaultsConfigPath + ".migrate"
+
+	// DefaultStopTimeoutConfigPath is the path of the default of
+	// [ConfigFieldStopTimeout], 30s unless configured.
+	DefaultStopTimeoutConfigPath = RelayDefaultsConfigPath + ".stop_timeout"
+)
 
 // Fields of a relay configuration.
 const (
@@ -66,54 +122,13 @@ const (
 	// ConfigFieldMigrate is the field holding whether the relay creates or
 	// updates the [Table] table of its database when created, a bool.
 	ConfigFieldMigrate = "migrate"
-)
 
-// Configuration paths of the values taken by the fields missing from a
-// relay configuration.
-const (
-	// DefaultConnectionConfigPath is the path of the default of
-	// [ConfigFieldConnection], unset unless configured.
-	DefaultConnectionConfigPath = "flam.outbox.defaults.relays.connection"
-
-	// DefaultBrokerConfigPath is the path of the default of
-	// [ConfigFieldBroker], unset unless configured.
-	DefaultBrokerConfigPath = "flam.outbox.defaults.relays.broker"
-
-	// DefaultPollConfigPath is the path of the default of
-	// [ConfigFieldPoll], 1s unless configured.
-	DefaultPollConfigPath = "flam.outbox.defaults.relays.poll"
-
-	// DefaultBatchConfigPath is the path of the default of
-	// [ConfigFieldBatch], 100 unless configured.
-	DefaultBatchConfigPath = "flam.outbox.defaults.relays.batch"
-
-	// DefaultLeaseConfigPath is the path of the default of
-	// [ConfigFieldLease], 1m unless configured.
-	DefaultLeaseConfigPath = "flam.outbox.defaults.relays.lease"
-
-	// DefaultBackoffConfigPath is the path of the default of
-	// [ConfigFieldBackoff], 1s unless configured.
-	DefaultBackoffConfigPath = "flam.outbox.defaults.relays.backoff"
-
-	// DefaultMaxBackoffConfigPath is the path of the default of
-	// [ConfigFieldMaxBackoff], 1m unless configured.
-	DefaultMaxBackoffConfigPath = "flam.outbox.defaults.relays.max_backoff"
-
-	// DefaultDeleteConfigPath is the path of the default of
-	// [ConfigFieldDelete], false unless configured.
-	DefaultDeleteConfigPath = "flam.outbox.defaults.relays.delete"
-
-	// DefaultRetentionConfigPath is the path of the default of
-	// [ConfigFieldRetention], 24h unless configured.
-	DefaultRetentionConfigPath = "flam.outbox.defaults.relays.retention"
-
-	// DefaultCleanupConfigPath is the path of the default of
-	// [ConfigFieldCleanup], 1m unless configured.
-	DefaultCleanupConfigPath = "flam.outbox.defaults.relays.cleanup"
-
-	// DefaultMigrateConfigPath is the path of the default of
-	// [ConfigFieldMigrate], true unless configured.
-	DefaultMigrateConfigPath = "flam.outbox.defaults.relays.migrate"
+	// ConfigFieldStopTimeout is the field holding the time the batch under
+	// way when the relay stops is given to be published, a duration: once
+	// elapsed, the publish under way is cancelled, and the messages of the
+	// batch left unpublished are released, for a relay to claim them at
+	// once, their attempt not counted.
+	ConfigFieldStopTimeout = "stop_timeout"
 )
 
 // Table is the name of the table holding the messages of the outbox.
@@ -148,15 +163,16 @@ const (
 
 // Defaults of the fields of a relay configuration.
 const (
-	defaultPoll       = time.Second
-	defaultBatch      = 100
-	defaultLease      = time.Minute
-	defaultBackoff    = time.Second
-	defaultMaxBackoff = time.Minute
-	defaultDelete     = false
-	defaultRetention  = 24 * time.Hour
-	defaultCleanup    = time.Minute
-	defaultMigrate    = true
+	defaultPoll        = time.Second
+	defaultBatch       = 100
+	defaultLease       = time.Minute
+	defaultBackoff     = time.Second
+	defaultMaxBackoff  = time.Minute
+	defaultDelete      = false
+	defaultRetention   = 24 * time.Hour
+	defaultCleanup     = time.Minute
+	defaultMigrate     = true
+	defaultStopTimeout = 30 * time.Second
 
 	// processPrefix prefixes the relay id in the default process id.
 	processPrefix = "outbox-"

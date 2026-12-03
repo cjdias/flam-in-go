@@ -19,18 +19,25 @@ var (
 	ErrRegister = errors.New("unable to register metrics collector")
 )
 
-// newErrCollector returns the error wrapping the sentinel, joined with the
-// cause when not nil, with the message and the ErrorFieldCollector context
-// field holding the type of the collector.
-func newErrCollector(
-	sentinel error,
+// newErrNilCollector returns the error wrapping ErrNilCollector with the
+// message and the ErrorFieldCollector context field holding the type of
+// the collector.
+func newErrNilCollector(
+	message string,
+	collector any,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilCollector, message).
+		With(ErrorFieldCollector, fmt.Sprintf("%T", collector))
+}
+
+// newErrRegister returns the error wrapping ErrRegister, joined with the
+// cause, with the message and the ErrorFieldCollector context field
+// holding the type of the collector.
+func newErrRegister(
 	message string,
 	collector any,
 	cause error,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrRegister, cause), message).
 		With(ErrorFieldCollector, fmt.Sprintf("%T", collector))
 }

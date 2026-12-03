@@ -13,6 +13,7 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/settings"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/ttlcache"
 )
 
 // creatorArgs are the dependencies of the creator, taken from the
@@ -90,7 +91,7 @@ func (c *creator) Create(
 		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldEndpoint)
 	}
 	timeout, ok := settings.Duration(c.field(bag, ConfigFieldTimeout, DefaultTimeoutConfigPath, defaultTimeout))
-	if !ok {
+	if !ok || timeout == 0 {
 		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldTimeout)
 	}
 	ttl, ok := settings.Duration(c.field(bag, ConfigFieldCacheTTL, DefaultCacheTTLConfigPath, defaultCacheTTL))
@@ -118,7 +119,7 @@ func (c *creator) Create(
 		if credentialsJSON != "" && !plaintext {
 			err = nil // dropped, as it may quote the credentials
 		}
-		return nil, newErr(ErrClient, creatorCreateMessage, id, err)
+		return nil, newErrClient(creatorCreateMessage, id, err)
 	}
 
 	return &store{
@@ -127,9 +128,7 @@ func (c *creator) Create(
 		prefix:  "projects/" + strs[ConfigFieldProject] + "/secrets/",
 		version: strs[ConfigFieldVersion],
 		timeout: timeout,
-		ttl:     ttl,
-		clock:   c.clock,
-		cache:   map[string]storeEntry{},
+		cache:   ttlcache.New[storeRead](c.clock, ttl),
 	}, nil
 }
 

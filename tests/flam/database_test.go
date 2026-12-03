@@ -125,11 +125,13 @@ func Test_Record_NilCheck(t *testing.T) {
 		{"plain", 8, 8},
 	}
 
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			testutil.Equal(t, "NilCheck()", flam.Record{}.NilCheck(c.value), c.want)
-		})
-	}
+	t.Run("should return the value held, or nil when there is none", func(t *testing.T) {
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				testutil.Equal(t, "NilCheck()", flam.Record{}.NilCheck(c.value), c.want)
+			})
+		}
+	})
 }
 
 func Test_Record_Hooks(t *testing.T) {

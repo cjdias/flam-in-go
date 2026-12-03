@@ -294,10 +294,16 @@ func Test_Worker_Run(t *testing.T) {
 	})
 
 	t.Run("should log the failure to record an outcome", func(t *testing.T) {
-		for name, retention := range map[string]string{"update": "1h", "delete": "0s"} {
-			t.Run(name, func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			retention string
+		}{
+			{"update of a retained job", "1h"},
+			{"delete of an unretained job", "0s"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
 				h, ch := recorder("mail", nil)
-				e := newEnv(t, options{queue: container.Bag{jobs.ConfigFieldRetention: retention, jobs.ConfigFieldCleanup: "1000h"}, handlers: []flam.IJobHandler{h}})
+				e := newEnv(t, options{queue: container.Bag{jobs.ConfigFieldRetention: tc.retention, jobs.ConfigFieldCleanup: "1000h"}, handlers: []flam.IJobHandler{h}})
 				q := e.queue(t)
 				var ran atomic.Bool
 				fail := func(db *gorm.DB) {
@@ -442,8 +448,44 @@ func Test_Worker_Run(t *testing.T) {
 		}
 		e.advance(t, 1, 10*time.Second)
 		testutil.NoError(t, receive(t, done))
-		testutil.Equal(t, "state", e.row(t, id).State, jobs.StatePending)
-		testutil.Equal(t, "LastError", e.row(t, id).LastError, "unable to run job: job handler failed: context canceled")
+		row := e.row(t, id)
+		testutil.Equal(t, "state", row.State, jobs.StatePending)
+		testutil.Equal(t, "Attempt", row.Attempt, 0)
+		testutil.Equal(t, "RunAt", row.RunAt.UTC(), ts)
+		testutil.Equal(t, "LockedUntil", row.LockedUntil, (*time.Time)(nil))
+		testutil.Equal(t, "LastError", row.LastError, "")
+	})
+
+	t.Run("should release rather than bury a job on its last attempt cut by the stop timeout", func(t *testing.T) {
+		for _, c := range []struct {
+			name string
+			fn   func(ctx context.Context) error
+		}{
+			{"failing", func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }},
+			{"panicking", func(ctx context.Context) error { <-ctx.Done(); panic("stopped") }},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				started := make(chan struct{})
+				h := &handler{kind: "mail", fn: func(ctx context.Context, _ flam.IJob) error {
+					close(started)
+					return c.fn(ctx)
+				}}
+				e := newEnv(t, options{queue: container.Bag{jobs.ConfigFieldStopTimeout: "1s", jobs.ConfigFieldMaxAttempts: 1}, handlers: []flam.IJobHandler{h}})
+				q := e.queue(t)
+				done := run(t, q.Worker())
+				id := enqueue(t, q, "mail", nil)
+				<-started
+
+				testutil.NoError(t, q.Worker().Close())
+				e.advance(t, 1, time.Second)
+				testutil.NoError(t, receive(t, done))
+				row := e.row(t, id)
+				testutil.Equal(t, "state", row.State, jobs.StatePending)
+				testutil.Equal(t, "Attempt", row.Attempt, 0)
+				_, dead := e.logger.find("job dead")
+				testutil.Equal(t, "dead logged", dead, false)
+			})
+		}
 	})
 
 	t.Run("should stop when its context is done", func(t *testing.T) {
@@ -536,7 +578,14 @@ func Test_Worker_Wakeup(t *testing.T) {
 
 		done := run(t, consumer.Worker())
 		eventually(t, "waiting", func() bool { return e.clock.Timers() == 1 })
-		time.Sleep(20 * time.Millisecond) // lets the subscription settle
+		testutil.NoError(t, e.app.Invoke(func(f flam.IRedisConnectionFactory) {
+			conn, err := f.Get("default")
+			testutil.NoError(t, err)
+			eventually(t, "subscribed", func() bool {
+				n, err := conn.PubSubNumSub(context.Background(), "flam.jobs.main").Result()
+				return err == nil && n["flam.jobs.main"] == 1
+			})
+		}))
 		id := enqueue(t, producer, "mail", nil)
 		testutil.Equal(t, "id", receive(t, ch).id, id)
 		stop(t, consumer.Worker(), done)
@@ -559,6 +608,11 @@ func Test_Worker_Wakeup(t *testing.T) {
 	})
 }
 
+// jobWork is how long each job of the concurrency test works, keeping the
+// job running while the other worker polls, so that a job claimed twice
+// would be seen running twice.
+const jobWork = time.Millisecond
+
 func Test_Worker_Concurrency(t *testing.T) {
 	t.Run("should run each job once with two workers", func(t *testing.T) {
 		var mu sync.Mutex
@@ -567,7 +621,7 @@ func Test_Worker_Concurrency(t *testing.T) {
 			mu.Lock()
 			runs[job.Id()]++
 			mu.Unlock()
-			time.Sleep(time.Millisecond)
+			time.Sleep(jobWork)
 			return nil
 		}}
 		e := newEnv(t, options{

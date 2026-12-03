@@ -2,9 +2,7 @@ package kennel
 
 import (
 	"context"
-	"fmt"
 	"slices"
-	"strings"
 
 	"go.uber.org/dig"
 
@@ -55,29 +53,25 @@ func (c *creator) Create(
 
 	kind, ok := health.ParseKind(settings.Field(c.config, bag, health.ConfigFieldKind, health.DefaultKindConfigPath, defaultKind))
 	if !ok {
-		return nil, newErr(ErrInvalidField, creatorCreateMessage, id).
-			With(ErrorFieldField, health.ConfigFieldKind)
+		return nil, newErrInvalidField(creatorCreateMessage, id, health.ConfigFieldKind)
 	}
 	ids, ok := settings.Strings(bag.Get(ConfigFieldProcesses))
 	if !ok {
-		return nil, newErr(ErrInvalidField, creatorCreateMessage, id).
-			With(ErrorFieldField, ConfigFieldProcesses)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldProcesses)
 	}
 	draining, ok := bag.Get(ConfigFieldDraining, defaultDraining).(bool)
 	if !ok {
-		return nil, newErr(ErrInvalidField, creatorCreateMessage, id).
-			With(ErrorFieldField, ConfigFieldDraining)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldDraining)
 	}
 	if c.kennel == nil {
-		return nil, newErr(ErrNoKennel, creatorCreateMessage, id)
+		return nil, newErrNoKennel(creatorCreateMessage, id)
 	}
 	if !bag.Has(ConfigFieldProcesses) {
 		ids = c.kennel.Available()
 	}
 	for _, processId := range ids {
 		if !c.kennel.Has(processId) {
-			return nil, newErr(ErrUnknownProcess, creatorCreateMessage, id).
-				With(ErrorFieldProcess, processId)
+			return nil, newErrUnknownProcess(creatorCreateMessage, id, processId)
 		}
 	}
 	ids = slices.Sorted(slices.Values(ids))
@@ -103,7 +97,7 @@ func (c *creator) check(
 	draining bool,
 ) error {
 	if draining && c.kennel.IsDraining() {
-		return newErr(ErrDraining, checkMessage, id)
+		return newErrDraining(checkMessage, id)
 	}
 	if !c.kennel.IsRunning() {
 		return nil
@@ -118,6 +112,5 @@ func (c *creator) check(
 	if len(stopped) == 0 {
 		return nil
 	}
-	return newErr(fmt.Errorf("%w: %s", ErrNotRunning, strings.Join(stopped, ", ")), checkMessage, id).
-		With(ErrorFieldProcesses, stopped)
+	return newErrNotRunning(checkMessage, id, stopped)
 }

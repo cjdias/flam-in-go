@@ -3,34 +3,11 @@ package rest
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/cjdias/flam-in-go/pkg/flam"
-)
-
-var (
-	// ErrStream is the error wrapped, along with the error of the response
-	// writer, by the errors returned from [NewEventStream] and the methods
-	// of an [EventStream] when the response cannot be written or flushed.
-	ErrStream = errors.New("unable to stream rest events")
-
-	// ErrStreamDone is the error wrapped, along with the error of the
-	// context, by the errors returned from the methods of an
-	// [EventStream] once the context of its request is done, writing
-	// nothing.
-	ErrStreamDone = errors.New("rest event stream done")
-
-	// ErrInvalidEvent is the error wrapped by the errors returned from the
-	// methods of an [EventStream] given an event name or id holding a line
-	// break, an id holding a NUL, a negative retry, or a JSON value that
-	// cannot be encoded, along with the error of the encoder, writing
-	// nothing, the field being held by [ErrorFieldField].
-	ErrInvalidEvent = errors.New("invalid rest event")
 )
 
 // NewEventStream starts the Server-Sent Events stream answering the
@@ -76,17 +53,18 @@ func NewEventStream(
 	s := &EventStream{
 		w:          w,
 		controller: http.NewResponseController(w),
-		ctx:        req.Context(),
+		ctx:        eventStreamContext(req.Context()),
 	}
 	if err := s.controller.Flush(); err != nil {
-		return nil, newErrJoined(ErrStream, eventStreamMessage, err)
+		return nil, newErrStream(eventStreamMessage, err)
 	}
 	return s, nil
 }
 
 // EventStream is the Server-Sent Events stream returned by
 // [NewEventStream], writing each event at once, then flushing it, until
-// the context of its request is done. It is safe for concurrent use, but
+// the context of its request is done, or the server serving it starts
+// shutting down, as told by the shutdown context of [ShutdownOf]. It is safe for concurrent use, but
 // as a response may not be written once its handler returns, the handler
 // should return only once done with it.
 type EventStream struct {
@@ -97,7 +75,9 @@ type EventStream struct {
 }
 
 // Done returns the channel closed once the context of the request is
-// done, such as when the client went away, after which nothing more is
+// done, such as when the client went away, or once the server serving it
+// starts shutting down, so that the handler returns before the server
+// waits for the requests under way to end, after which nothing more is
 // written.
 func (s *EventStream) Done() <-chan struct{} {
 	return s.ctx.Done()
@@ -113,9 +93,9 @@ func (s *EventStream) Send(
 ) error {
 	switch {
 	case strings.ContainsAny(event, "\r\n"):
-		return newErrInvalidEvent("event", nil)
+		return newErrInvalidEvent(eventStreamMessage, "event", nil)
 	case strings.ContainsAny(id, "\r\n\x00"):
-		return newErrInvalidEvent("id", nil)
+		return newErrInvalidEvent(eventStreamMessage, "id", nil)
 	}
 
 	var b strings.Builder
@@ -141,7 +121,7 @@ func (s *EventStream) SendJSON(
 ) error {
 	data, err := json.Marshal(v)
 	if err != nil {
-		return newErrInvalidEvent("data", err)
+		return newErrInvalidEvent(eventStreamMessage, "data", err)
 	}
 	return s.Send(event, id, string(data))
 }
@@ -166,13 +146,13 @@ func (s *EventStream) Retry(
 	d time.Duration,
 ) error {
 	if d < 0 {
-		return newErrInvalidEvent("retry", nil)
+		return newErrInvalidEvent(eventStreamMessage, "retry", nil)
 	}
 	return s.write("retry: " + strconv.FormatInt(d.Milliseconds(), 10) + "\n\n")
 }
 
 // Heartbeat writes an empty comment every interval, in a goroutine of its
-// own, until the context of the request is done, a comment cannot be
+// own, until the stream is done, as told by Done, a comment cannot be
 // written, or the function returned is called, which waits for the
 // goroutine to end, so that the handler calls it before returning. An
 // interval of 0 or less writes none.
@@ -218,7 +198,7 @@ const contentTypeEventStream = "text/event-stream"
 const eventStreamMessage = "unable to stream rest event"
 
 // write writes the text, then flushes it, failing with ErrStreamDone once
-// the context of the request is done, and with ErrStream when the text
+// the stream is done, and with ErrStream when the text
 // cannot be written or flushed.
 func (s *EventStream) write(
 	text string,
@@ -226,29 +206,15 @@ func (s *EventStream) write(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.ctx.Err(); err != nil {
-		return newErrJoined(ErrStreamDone, eventStreamMessage, err)
+		return newErrStreamDone(eventStreamMessage, err)
 	}
 	if _, err := s.w.Write([]byte(text)); err != nil {
-		return newErrJoined(ErrStream, eventStreamMessage, err)
+		return newErrStream(eventStreamMessage, err)
 	}
 	if err := s.controller.Flush(); err != nil {
-		return newErrJoined(ErrStream, eventStreamMessage, err)
+		return newErrStream(eventStreamMessage, err)
 	}
 	return nil
-}
-
-// newErrInvalidEvent returns the error wrapping ErrInvalidEvent, joined
-// with the cause when not nil, with the ErrorFieldField context field.
-func newErrInvalidEvent(
-	field string,
-	cause error,
-) *flam.Error {
-	if cause != nil {
-		return newErrJoined(ErrInvalidEvent, eventStreamMessage, cause).
-			With(ErrorFieldField, field)
-	}
-	return flam.NewWrappedError(ErrInvalidEvent, eventStreamMessage).
-		With(ErrorFieldField, field)
 }
 
 // lines returns the lines of the text, split at each line break, "\r\n",
@@ -258,4 +224,22 @@ func lines(
 ) []string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	return strings.Split(strings.ReplaceAll(text, "\r", "\n"), "\n")
+}
+
+// eventStreamContext returns the context of a stream of a request of the
+// context: the context itself, or, when it holds the shutdown context of
+// its server, read by [ShutdownOf], a context also cancelled once the
+// shutdown context is done, the shutdown context letting it go once it is
+// done, so that nothing is kept once the request ends.
+func eventStreamContext(
+	ctx context.Context,
+) context.Context {
+	shutdown, ok := ShutdownOf(ctx)
+	if !ok {
+		return ctx
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(shutdown, cancel)
+	context.AfterFunc(ctx, func() { stop() })
+	return ctx
 }

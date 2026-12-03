@@ -26,6 +26,13 @@
 //     one consumer of each group: a failed message is delivered again, so
 //     that the handlers must be idempotent.
 //
+// Every broker of the drivers implements
+// [github.com/cjdias/flam-in-go/pkg/flam.IBrokerBroadcaster], telling
+// whether every subscription receives every message: Redis Pub/Sub, and
+// core NATS without a queue group, do, while Redis Streams, core NATS
+// with a queue group, NATS JetStream and Kafka share each message among
+// the subscriptions of a group.
+//
 // [PublishJSON] and [SubscribeJSON] carry typed values as JSON, and
 // [NewProcess] runs a subscription as a process of the kennel of
 // [github.com/cjdias/flam-in-go/pkg/flam/watchdog], so that a long-lived

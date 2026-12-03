@@ -2,10 +2,31 @@ package standard
 
 import (
 	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/migration"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.migration.loggers.standard"
+
+// Configuration paths of the values taken by the fields missing from an
+// adaptor configuration.
+const (
+	// DefaultChannelConfigPath is the path of the default of
+	// [ConfigFieldChannel], "flam.migration" unless changed.
+	DefaultChannelConfigPath = migration.LoggerDefaultsConfigPath + ".standard.channel"
+
+	// DefaultLevelStartConfigPath is the path of the default of
+	// [ConfigFieldLevelStart], "info" unless changed.
+	DefaultLevelStartConfigPath = migration.LoggerDefaultsConfigPath + ".standard.level_start"
+
+	// DefaultLevelErrorConfigPath is the path of the default of
+	// [ConfigFieldLevelError], "error" unless changed.
+	DefaultLevelErrorConfigPath = migration.LoggerDefaultsConfigPath + ".standard.level_error"
+
+	// DefaultLevelDoneConfigPath is the path of the default of
+	// [ConfigFieldLevelDone], "info" unless changed.
+	DefaultLevelDoneConfigPath = migration.LoggerDefaultsConfigPath + ".standard.level_done"
+)
 
 const (
 	// Id is the id of the default logger adaptor configured by the bundle
@@ -38,26 +59,6 @@ const (
 	// ConfigFieldLevelDone is the field holding the level of the entries
 	// reporting the end of a migration, read as [ConfigFieldLevelStart].
 	ConfigFieldLevelDone = "level_done"
-)
-
-// Configuration paths of the values taken by the fields missing from an
-// adaptor configuration.
-const (
-	// DefaultChannelConfigPath is the path of the default of
-	// [ConfigFieldChannel], "flam.migration" unless changed.
-	DefaultChannelConfigPath = "flam.migration.defaults.loggers.standard.channel"
-
-	// DefaultLevelStartConfigPath is the path of the default of
-	// [ConfigFieldLevelStart], "info" unless changed.
-	DefaultLevelStartConfigPath = "flam.migration.defaults.loggers.standard.level_start"
-
-	// DefaultLevelErrorConfigPath is the path of the default of
-	// [ConfigFieldLevelError], "error" unless changed.
-	DefaultLevelErrorConfigPath = "flam.migration.defaults.loggers.standard.level_error"
-
-	// DefaultLevelDoneConfigPath is the path of the default of
-	// [ConfigFieldLevelDone], "info" unless changed.
-	DefaultLevelDoneConfigPath = "flam.migration.defaults.loggers.standard.level_done"
 )
 
 // Context fields of the log entries.

@@ -12,27 +12,32 @@ import (
 func Test_Nullable(t *testing.T) {
 	now := time.Date(2026, 12, 2, 10, 30, 0, 0, time.UTC)
 
-	for name, tc := range map[string]struct {
-		got  any
-		want any
-	}{
-		"NullBool(true)":      {database.NullBool(true), sql.NullBool{Bool: true, Valid: true}},
-		"NullBool(false)":     {database.NullBool(false), sql.NullBool{Bool: false, Valid: true}},
-		"NullInt16(-7)":       {database.NullInt16(-7), sql.NullInt16{Int16: -7, Valid: true}},
-		"NullInt16(0)":        {database.NullInt16(0), sql.NullInt16{Valid: true}},
-		"NullInt32(42)":       {database.NullInt32(42), sql.NullInt32{Int32: 42, Valid: true}},
-		"NullInt32(0)":        {database.NullInt32(0), sql.NullInt32{Valid: true}},
-		"NullInt64(1<<40)":    {database.NullInt64(1 << 40), sql.NullInt64{Int64: 1 << 40, Valid: true}},
-		"NullInt64(0)":        {database.NullInt64(0), sql.NullInt64{Valid: true}},
-		"NullFloat64(1.5)":    {database.NullFloat64(1.5), sql.NullFloat64{Float64: 1.5, Valid: true}},
-		"NullFloat64(0)":      {database.NullFloat64(0), sql.NullFloat64{Valid: true}},
-		"NullString(john)":    {database.NullString("john"), sql.NullString{String: "john", Valid: true}},
-		"NullString()":        {database.NullString(""), sql.NullString{Valid: true}},
-		"NullTime(now)":       {database.NullTime(now), sql.NullTime{Time: now, Valid: true}},
-		"NullTime(zero time)": {database.NullTime(time.Time{}), sql.NullTime{Valid: true}},
-	} {
-		testutil.Equal(t, name, tc.got, tc.want)
-	}
+	t.Run("should answer the valid value, zero values included", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			got  any
+			want any
+		}{
+			{"NullBool(true)", database.NullBool(true), sql.NullBool{Bool: true, Valid: true}},
+			{"NullBool(false)", database.NullBool(false), sql.NullBool{Bool: false, Valid: true}},
+			{"NullInt16(-7)", database.NullInt16(-7), sql.NullInt16{Int16: -7, Valid: true}},
+			{"NullInt16(0)", database.NullInt16(0), sql.NullInt16{Valid: true}},
+			{"NullInt32(42)", database.NullInt32(42), sql.NullInt32{Int32: 42, Valid: true}},
+			{"NullInt32(0)", database.NullInt32(0), sql.NullInt32{Valid: true}},
+			{"NullInt64(1<<40)", database.NullInt64(1 << 40), sql.NullInt64{Int64: 1 << 40, Valid: true}},
+			{"NullInt64(0)", database.NullInt64(0), sql.NullInt64{Valid: true}},
+			{"NullFloat64(1.5)", database.NullFloat64(1.5), sql.NullFloat64{Float64: 1.5, Valid: true}},
+			{"NullFloat64(0)", database.NullFloat64(0), sql.NullFloat64{Valid: true}},
+			{"NullString(john)", database.NullString("john"), sql.NullString{String: "john", Valid: true}},
+			{"NullString()", database.NullString(""), sql.NullString{Valid: true}},
+			{"NullTime(now)", database.NullTime(now), sql.NullTime{Time: now, Valid: true}},
+			{"NullTime(zero time)", database.NullTime(time.Time{}), sql.NullTime{Valid: true}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "value", tc.got, tc.want)
+			})
+		}
+	})
 }
 
 func Test_Nullable_Query(t *testing.T) {

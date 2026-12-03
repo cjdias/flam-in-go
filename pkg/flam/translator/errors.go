@@ -2,6 +2,7 @@ package translator
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 )
@@ -35,13 +36,42 @@ var (
 	ErrTranslation = errors.New("invalid translation")
 )
 
-// newErrNil returns the error wrapping the sentinel of a nil argument with
-// the message and the ErrorFieldID context field.
-func newErrNil(
-	sentinel error,
+// newErrNilLocale returns the error wrapping ErrNilLocale with the
+// message and the ErrorFieldID context field.
+func newErrNilLocale(
 	message string,
 	id string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrNilLocale, message).
 		With(ErrorFieldID, id)
+}
+
+// newErrInvalidKey returns the error wrapping ErrInvalidKey with the
+// message and the ErrorFieldID, ErrorFieldLocale and ErrorFieldKey context
+// fields.
+func newErrInvalidKey(
+	message string,
+	id string,
+	locale string,
+	key any,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidKey, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldLocale, locale).
+		With(ErrorFieldKey, fmt.Sprintf("%v", key))
+}
+
+// newErrMissingPlural returns the error wrapping ErrMissingPlural with the
+// message and the ErrorFieldID, ErrorFieldLocale and ErrorFieldKey context
+// fields.
+func newErrMissingPlural(
+	message string,
+	id string,
+	locale string,
+	key any,
+) *flam.Error {
+	return flam.NewWrappedError(ErrMissingPlural, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldLocale, locale).
+		With(ErrorFieldKey, fmt.Sprintf("%v", key))
 }

@@ -2,10 +2,44 @@ package redis
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/broker"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.broker.brokers.redis"
+
+// Configuration paths of the values taken by the fields missing from a
+// broker configuration.
+const (
+	// DefaultConnectionConfigPath is the path of the default of
+	// [ConfigFieldConnection], "default" unless set.
+	DefaultConnectionConfigPath = broker.BrokerDefaultsConfigPath + ".redis.connection"
+
+	// DefaultModeConfigPath is the path of the default of
+	// [ConfigFieldMode], [ModePubSub] unless set.
+	DefaultModeConfigPath = broker.BrokerDefaultsConfigPath + ".redis.mode"
+
+	// DefaultStartConfigPath is the path of the default of
+	// [ConfigFieldStart], [StartNew] unless set.
+	DefaultStartConfigPath = broker.BrokerDefaultsConfigPath + ".redis.start"
+
+	// DefaultBatchConfigPath is the path of the default of
+	// [ConfigFieldBatch], 10 unless set.
+	DefaultBatchConfigPath = broker.BrokerDefaultsConfigPath + ".redis.batch"
+
+	// DefaultBlockConfigPath is the path of the default of
+	// [ConfigFieldBlock], "1s" unless set.
+	DefaultBlockConfigPath = broker.BrokerDefaultsConfigPath + ".redis.block"
+
+	// DefaultClaimIdleConfigPath is the path of the default of
+	// [ConfigFieldClaimIdle], "30s" unless set.
+	DefaultClaimIdleConfigPath = broker.BrokerDefaultsConfigPath + ".redis.claim_idle"
+
+	// DefaultMaxLenConfigPath is the path of the default of
+	// [ConfigFieldMaxLen], 0 unless set.
+	DefaultMaxLenConfigPath = broker.BrokerDefaultsConfigPath + ".redis.max_len"
+)
 
 // Driver is the driver name of the redis brokers, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -84,38 +118,6 @@ const (
 	// trimmed to, approximately, when publishing, a whole number, 0 for no
 	// trimming.
 	ConfigFieldMaxLen = "max_len"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// broker configuration.
-const (
-	// DefaultConnectionConfigPath is the path of the default of
-	// [ConfigFieldConnection], "default" unless set.
-	DefaultConnectionConfigPath = "flam.broker.defaults.brokers.redis.connection"
-
-	// DefaultModeConfigPath is the path of the default of
-	// [ConfigFieldMode], [ModePubSub] unless set.
-	DefaultModeConfigPath = "flam.broker.defaults.brokers.redis.mode"
-
-	// DefaultStartConfigPath is the path of the default of
-	// [ConfigFieldStart], [StartNew] unless set.
-	DefaultStartConfigPath = "flam.broker.defaults.brokers.redis.start"
-
-	// DefaultBatchConfigPath is the path of the default of
-	// [ConfigFieldBatch], 10 unless set.
-	DefaultBatchConfigPath = "flam.broker.defaults.brokers.redis.batch"
-
-	// DefaultBlockConfigPath is the path of the default of
-	// [ConfigFieldBlock], "1s" unless set.
-	DefaultBlockConfigPath = "flam.broker.defaults.brokers.redis.block"
-
-	// DefaultClaimIdleConfigPath is the path of the default of
-	// [ConfigFieldClaimIdle], "30s" unless set.
-	DefaultClaimIdleConfigPath = "flam.broker.defaults.brokers.redis.claim_idle"
-
-	// DefaultMaxLenConfigPath is the path of the default of
-	// [ConfigFieldMaxLen], 0 unless set.
-	DefaultMaxLenConfigPath = "flam.broker.defaults.brokers.redis.max_len"
 )
 
 // Fields of the entries a broker adds to a stream.

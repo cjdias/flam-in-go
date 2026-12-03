@@ -13,10 +13,10 @@ var (
 	ErrMissingGatherer = errors.New("metrics gatherer not provided by the container")
 )
 
-// newErrRegister returns the error wrapping the sentinel with the message.
-func newErrRegister(
-	sentinel error,
+// newErrMissingGatherer returns the error wrapping ErrMissingGatherer with
+// the message.
+func newErrMissingGatherer(
 	message string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message)
+	return flam.NewWrappedError(ErrMissingGatherer, message)
 }

@@ -169,6 +169,7 @@ func Test_Bundle(t *testing.T) {
 		testutil.Equal(t, "level", bag.Get(file.DefaultLevelConfigPath), "info")
 		testutil.Equal(t, "serializer", bag.Get(file.DefaultSerializerConfigPath), json.Id)
 		testutil.Equal(t, "disk", bag.Get(file.DefaultDiskConfigPath), local.Id)
+		testutil.Equal(t, "mode", bag.Get(file.DefaultModeConfigPath), "0600")
 		testutil.Equal(t, "streams", bag.Has(log.StreamConfigPath), false)
 	})
 
@@ -237,27 +238,65 @@ func Test_Creator(t *testing.T) {
 			`{"level":"INFO","message":"m","time":"2026-11-02T09:43:00.000+0000"}`+"\n")
 	})
 
-	for name, fields := range map[string]container.Bag{
-		"level":         {file.ConfigFieldLevel: "verbose"},
-		"channels":      {file.ConfigFieldChannels: "a"},
-		"channel":       {file.ConfigFieldChannels: []any{"a", 1}},
-		"empty channel": {file.ConfigFieldChannels: []string{"a", ""}},
-		"serializer":    {file.ConfigFieldSerializer: ""},
-		"disk":          {file.ConfigFieldDisk: 1},
-		"path":          {file.ConfigFieldPath: ""},
-	} {
-		t.Run("should refuse an invalid "+name, func(t *testing.T) {
-			app := newApp(t, nil, false, file.NewBundle())
-			field := strings.Fields(name)[len(strings.Fields(name))-1]
-			if field == "channel" {
-				field = "channels"
-			}
-			_, err := creator(t, app).Create(streamConfig(fields))
-			testutil.Error(t, err, file.ErrInvalidField,
-				"unable to create file log stream: invalid file log stream field",
-				map[string]any{file.ErrorFieldID: "s", file.ErrorFieldField: field})
-		})
-	}
+	t.Run("should create the file with the mode", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			values map[string]any
+			fields container.Bag
+			bundle flam.IBundle
+			want   os.FileMode
+		}{
+			{"of the built-in default", nil, nil, bare{file.NewBundle()}, 0o600},
+			{"of the default of the bundle", nil, nil, file.NewBundle(), 0o600},
+			{"of the default of the configuration", map[string]any{file.DefaultModeConfigPath: "0640"}, nil, file.NewBundle(), 0o640},
+			{"of an int", nil, container.Bag{file.ConfigFieldMode: 0o640}, file.NewBundle(), 0o640},
+			{"of a string", nil, container.Bag{file.ConfigFieldMode: "640"}, file.NewBundle(), 0o640},
+			{"of a file mode", nil, container.Bag{file.ConfigFieldMode: os.FileMode(0o640)}, file.NewBundle(), 0o640},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				app := newApp(t, tc.values, false, tc.bundle)
+				path := filepath.Join(t.TempDir(), "log.txt")
+				fields := container.Bag{factory.ConfigFieldId: "s", file.ConfigFieldDisk: local.Id, file.ConfigFieldPath: path}
+				for k, v := range tc.fields {
+					fields[k] = v
+				}
+				s, err := creator(t, app).Create(fields)
+				testutil.NoError(t, err)
+				testutil.NoError(t, s.Close())
+				info, err := os.Stat(path)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "mode", info.Mode().Perm(), tc.want)
+			})
+		}
+	})
+
+	t.Run("should refuse an invalid field", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			field  string
+			fields container.Bag
+		}{
+			{"unknown level", "level", container.Bag{file.ConfigFieldLevel: "verbose"}},
+			{"channels not a list", "channels", container.Bag{file.ConfigFieldChannels: "a"}},
+			{"channel not a string", "channels", container.Bag{file.ConfigFieldChannels: []any{"a", 1}}},
+			{"empty channel", "channels", container.Bag{file.ConfigFieldChannels: []string{"a", ""}}},
+			{"empty serializer", "serializer", container.Bag{file.ConfigFieldSerializer: ""}},
+			{"disk not a string", "disk", container.Bag{file.ConfigFieldDisk: 1}},
+			{"empty path", "path", container.Bag{file.ConfigFieldPath: ""}},
+			{"mode beyond the permission bits", "mode", container.Bag{file.ConfigFieldMode: 0o1777}},
+			{"negative mode", "mode", container.Bag{file.ConfigFieldMode: -1}},
+			{"mode not octal", "mode", container.Bag{file.ConfigFieldMode: "0800"}},
+			{"mode of another type", "mode", container.Bag{file.ConfigFieldMode: 1.5}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				app := newApp(t, nil, false, file.NewBundle())
+				_, err := creator(t, app).Create(streamConfig(tc.fields))
+				testutil.Error(t, err, file.ErrInvalidField,
+					"unable to create file log stream: invalid file log stream field",
+					map[string]any{file.ErrorFieldID: "s", file.ErrorFieldField: tc.field})
+			})
+		}
+	})
 
 	t.Run("should fail for an unknown serializer", func(t *testing.T) {
 		app := newApp(t, nil, false, file.NewBundle())
@@ -377,15 +416,22 @@ func Test_Stream(t *testing.T) {
 		testutil.NoError(t, s.SetLevel(flam.LogDebug))
 	})
 
-	for _, level := range []flam.LogLevel{-1, 7} {
-		t.Run(fmt.Sprintf("should refuse the level %d", level), func(t *testing.T) {
-			s, _ := newStream(t, nil)
-			testutil.Error(t, s.SetLevel(level), log.ErrInvalidLevel,
-				"unable to set log stream level: invalid log level",
-				map[string]any{log.ErrorFieldID: "s", log.ErrorFieldLevel: level})
-			testutil.Equal(t, "GetLevel()", s.GetLevel(), flam.LogInfo)
-		})
-	}
+	t.Run("should refuse a level out of range", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			level flam.LogLevel
+		}{
+			{"below none", -1}, {"above debug", 7},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				s, _ := newStream(t, nil)
+				testutil.Error(t, s.SetLevel(tc.level), log.ErrInvalidLevel,
+					"unable to set log stream level: invalid log level",
+					map[string]any{log.ErrorFieldID: "s", log.ErrorFieldLevel: tc.level})
+				testutil.Equal(t, "GetLevel()", s.GetLevel(), flam.LogInfo)
+			})
+		}
+	})
 
 	t.Run("should manage its channels", func(t *testing.T) {
 		s, _ := newStream(t, nil)

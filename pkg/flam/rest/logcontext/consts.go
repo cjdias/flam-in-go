@@ -9,14 +9,14 @@ const (
 	// field the extractor stores the id of the request at. It defaults to
 	// [ContextFieldRequestId], and an empty field leaves the id out. It is
 	// read when the extractor is created, with the logger.
-	RequestIdFieldConfigPath = "flam.rest.logcontext.request_id"
+	RequestIdFieldConfigPath = bundleId + ".request_id"
 
 	// PrincipalFieldConfigPath is the configuration path of the context
 	// field the extractor stores the principal of the request at. It
 	// defaults to [ContextFieldPrincipal], and an empty field leaves the
 	// principal out. It is read when the extractor is created, with the
 	// logger.
-	PrincipalFieldConfigPath = "flam.rest.logcontext.principal"
+	PrincipalFieldConfigPath = bundleId + ".principal"
 )
 
 // Default context fields of the extractor.

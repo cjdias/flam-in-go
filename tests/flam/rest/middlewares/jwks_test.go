@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -273,30 +274,21 @@ func jwksBearer(token string) *http.Request {
 // background.
 func jwksUntil(t *testing.T, m flam.IRestMiddleware, token string, served bool) authResult {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		result := authServe(t, jwksBearer(token), m)
-		if result.served == served {
-			return result
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("served = %v after 5s, want %v", result.served, served)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	var result authResult
+	testutil.Eventually(t, fmt.Sprintf("served = %v", served), 5*time.Second, func() bool {
+		result = authServe(t, jwksBearer(token), m)
+		return result.served == served
+	})
+	return result
 }
 
 // jwksWaitCount waits until the identity provider was requested n times
 // for the path, failing the test after 5s.
 func jwksWaitCount(t *testing.T, idp *jwksIdP, path string, n int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for idp.count(path) != n {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s requested %d times, want %d", path, idp.count(path), n)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	testutil.Eventually(t, fmt.Sprintf("%s requested %d times", path, n), 5*time.Second, func() bool {
+		return idp.count(path) == n
+	})
 }
 
 // jwksRejected asserts that the result is the 401 of an invalid token.
@@ -309,18 +301,23 @@ func Test_Jwks_Create(t *testing.T) {
 	clients := &jwksClients{clients: map[string]*http.Client{"idp": http.DefaultClient}}
 
 	t.Run("should create the middleware of a key set or an issuer", func(t *testing.T) {
-		for name, fields := range map[string]container.Bag{
-			"jwks url":         {jwt.ConfigFieldAlgorithms: jwksAlgorithms, jwt.ConfigFieldJWKSURL: "https://idp.example.com/jwks"},
-			"issuer url":       {jwt.ConfigFieldAlgorithms: []any{"RS256"}, jwt.ConfigFieldIssuerURL: "https://idp.example.com/realm"},
-			"client":           {jwt.ConfigFieldAlgorithms: []any{"EdDSA"}, jwt.ConfigFieldJWKSURL: "https://idp.example.com:8443/jwks", jwt.ConfigFieldJWKSClient: "idp"},
-			"durations":        {jwt.ConfigFieldAlgorithms: []any{"ES256"}, jwt.ConfigFieldJWKSURL: "https://idp.example.com/jwks", jwt.ConfigFieldJWKSRefresh: 5 * time.Minute, jwt.ConfigFieldJWKSMinRefresh: "1s", jwt.ConfigFieldJWKSTimeout: "1s"},
-			"empty other keys": {jwt.ConfigFieldAlgorithms: []any{"RS256"}, jwt.ConfigFieldJWKSURL: "https://idp.example.com/jwks", jwt.ConfigFieldSecret: "", jwt.ConfigFieldIssuerURL: ""},
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+		}{
+			{"jwks url", container.Bag{jwt.ConfigFieldAlgorithms: jwksAlgorithms, jwt.ConfigFieldJWKSURL: "https://idp.example.com/jwks"}},
+			{"issuer url", container.Bag{jwt.ConfigFieldAlgorithms: []any{"RS256"}, jwt.ConfigFieldIssuerURL: "https://idp.example.com/realm"}},
+			{"client", container.Bag{jwt.ConfigFieldAlgorithms: []any{"EdDSA"}, jwt.ConfigFieldJWKSURL: "https://idp.example.com:8443/jwks", jwt.ConfigFieldJWKSClient: "idp"}},
+			{"durations", container.Bag{jwt.ConfigFieldAlgorithms: []any{"ES256"}, jwt.ConfigFieldJWKSURL: "https://idp.example.com/jwks", jwt.ConfigFieldJWKSRefresh: 5 * time.Minute, jwt.ConfigFieldJWKSMinRefresh: "1s", jwt.ConfigFieldJWKSTimeout: "1s"}},
+			{"empty other keys", container.Bag{jwt.ConfigFieldAlgorithms: []any{"RS256"}, jwt.ConfigFieldJWKSURL: "https://idp.example.com/jwks", jwt.ConfigFieldSecret: "", jwt.ConfigFieldIssuerURL: ""}},
 		} {
-			m, err := createJwks(t, fields, testutil.NewClock(epoch), clients)
-			if err != nil {
-				t.Fatalf("%s: error = %v", name, err)
-			}
-			testutil.Equal(t, name+" Id()", m.Id(), "main")
+			t.Run(tc.name, func(t *testing.T) {
+				m, err := createJwks(t, tc.fields, testutil.NewClock(epoch), clients)
+				if err != nil {
+					t.Fatalf("error = %v", err)
+				}
+				testutil.Equal(t, "Id()", m.Id(), "main")
+			})
 		}
 	})
 
@@ -333,45 +330,48 @@ func Test_Jwks_Create(t *testing.T) {
 	t.Run("should fail on an invalid field", func(t *testing.T) {
 		url := "https://idp.example.com/jwks"
 		rs256 := []any{"RS256"}
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name    string
 			fields  container.Bag
 			clients flam.IClientFactory
 			field   string
 			cause   string
 		}{
-			"jwks url type":       {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: 1}, clients, jwt.ConfigFieldJWKSURL, "key field not a string"},
-			"issuer url type":     {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldIssuerURL: []any{}}, clients, jwt.ConfigFieldIssuerURL, "key field not a string"},
-			"secret and jwks":     {container.Bag{jwt.ConfigFieldSecret: jwtSecret, jwt.ConfigFieldJWKSURL: url}, clients, jwt.ConfigFieldJWKSURL, "only one of secret, public_key, public_key_file, jwks_url or issuer_url may be set"},
-			"jwks and issuer":     {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url, jwt.ConfigFieldIssuerURL: url}, clients, jwt.ConfigFieldIssuerURL, "only one of secret, public_key, public_key_file, jwks_url or issuer_url may be set"},
-			"http url":            {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: "http://idp.example.com/jwks"}, clients, jwt.ConfigFieldJWKSURL, "url not an absolute https url"},
-			"relative url":        {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: "/jwks"}, clients, jwt.ConfigFieldJWKSURL, "url not an absolute https url"},
-			"no host":             {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldIssuerURL: "https:///realm"}, clients, jwt.ConfigFieldIssuerURL, "url not an absolute https url"},
-			"user info":           {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: "https://user:pass@idp.example.com/jwks"}, clients, jwt.ConfigFieldJWKSURL, "url not an absolute https url"},
-			"query":               {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldIssuerURL: "https://idp.example.com/realm?x=1"}, clients, jwt.ConfigFieldIssuerURL, "url not an absolute https url"},
-			"empty query":         {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldIssuerURL: "https://idp.example.com/realm?"}, clients, jwt.ConfigFieldIssuerURL, "url not an absolute https url"},
-			"fragment":            {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url + "#x"}, clients, jwt.ConfigFieldJWKSURL, "url not an absolute https url"},
-			"unparsable url":      {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: "https://idp.example.com/%zz"}, clients, jwt.ConfigFieldJWKSURL, "url not an absolute https url"},
-			"hmac algorithm":      {container.Bag{jwt.ConfigFieldJWKSURL: url}, clients, jwt.ConfigFieldAlgorithms, "algorithm not fitting the key"},
-			"none algorithm":      {container.Bag{jwt.ConfigFieldAlgorithms: []any{"RS256", "none"}, jwt.ConfigFieldJWKSURL: url}, clients, jwt.ConfigFieldAlgorithms, "unknown or unsigned algorithm"},
-			"refresh zero":        {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url, jwt.ConfigFieldJWKSRefresh: "0s"}, clients, jwt.ConfigFieldJWKSRefresh, ""},
-			"refresh type":        {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url, jwt.ConfigFieldJWKSRefresh: 3600}, clients, jwt.ConfigFieldJWKSRefresh, ""},
-			"min refresh zero":    {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url, jwt.ConfigFieldJWKSMinRefresh: time.Duration(0)}, clients, jwt.ConfigFieldJWKSMinRefresh, ""},
-			"min refresh invalid": {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url, jwt.ConfigFieldJWKSMinRefresh: "soon"}, clients, jwt.ConfigFieldJWKSMinRefresh, ""},
-			"timeout negative":    {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url, jwt.ConfigFieldJWKSTimeout: "-1s"}, clients, jwt.ConfigFieldJWKSTimeout, ""},
-			"client type":         {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url, jwt.ConfigFieldJWKSClient: 1}, clients, jwt.ConfigFieldJWKSClient, ""},
-			"no client factory":   {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url, jwt.ConfigFieldJWKSClient: "idp"}, nil, jwt.ConfigFieldJWKSClient, "no client factory, register the client bundle"},
-			"unknown client":      {container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldIssuerURL: url, jwt.ConfigFieldJWKSClient: "other"}, clients, jwt.ConfigFieldJWKSClient, "boom"},
+			{"jwks url type", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: 1}, clients, jwt.ConfigFieldJWKSURL, "key field not a string"},
+			{"issuer url type", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldIssuerURL: []any{}}, clients, jwt.ConfigFieldIssuerURL, "key field not a string"},
+			{"secret and jwks", container.Bag{jwt.ConfigFieldSecret: jwtSecret, jwt.ConfigFieldJWKSURL: url}, clients, jwt.ConfigFieldJWKSURL, "only one of secret, public_key, public_key_file, jwks_url or issuer_url may be set"},
+			{"jwks and issuer", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url, jwt.ConfigFieldIssuerURL: url}, clients, jwt.ConfigFieldIssuerURL, "only one of secret, public_key, public_key_file, jwks_url or issuer_url may be set"},
+			{"http url", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: "http://idp.example.com/jwks"}, clients, jwt.ConfigFieldJWKSURL, "url not an absolute https url"},
+			{"relative url", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: "/jwks"}, clients, jwt.ConfigFieldJWKSURL, "url not an absolute https url"},
+			{"no host", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldIssuerURL: "https:///realm"}, clients, jwt.ConfigFieldIssuerURL, "url not an absolute https url"},
+			{"user info", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: "https://user:pass@idp.example.com/jwks"}, clients, jwt.ConfigFieldJWKSURL, "url not an absolute https url"},
+			{"query", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldIssuerURL: "https://idp.example.com/realm?x=1"}, clients, jwt.ConfigFieldIssuerURL, "url not an absolute https url"},
+			{"empty query", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldIssuerURL: "https://idp.example.com/realm?"}, clients, jwt.ConfigFieldIssuerURL, "url not an absolute https url"},
+			{"fragment", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url + "#x"}, clients, jwt.ConfigFieldJWKSURL, "url not an absolute https url"},
+			{"unparsable url", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: "https://idp.example.com/%zz"}, clients, jwt.ConfigFieldJWKSURL, "url not an absolute https url"},
+			{"hmac algorithm", container.Bag{jwt.ConfigFieldJWKSURL: url}, clients, jwt.ConfigFieldAlgorithms, "algorithm not fitting the key"},
+			{"none algorithm", container.Bag{jwt.ConfigFieldAlgorithms: []any{"RS256", "none"}, jwt.ConfigFieldJWKSURL: url}, clients, jwt.ConfigFieldAlgorithms, "unknown or unsigned algorithm"},
+			{"refresh zero", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url, jwt.ConfigFieldJWKSRefresh: "0s"}, clients, jwt.ConfigFieldJWKSRefresh, ""},
+			{"refresh type", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url, jwt.ConfigFieldJWKSRefresh: 3600}, clients, jwt.ConfigFieldJWKSRefresh, ""},
+			{"min refresh zero", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url, jwt.ConfigFieldJWKSMinRefresh: time.Duration(0)}, clients, jwt.ConfigFieldJWKSMinRefresh, ""},
+			{"min refresh invalid", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url, jwt.ConfigFieldJWKSMinRefresh: "soon"}, clients, jwt.ConfigFieldJWKSMinRefresh, ""},
+			{"timeout negative", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url, jwt.ConfigFieldJWKSTimeout: "-1s"}, clients, jwt.ConfigFieldJWKSTimeout, ""},
+			{"client type", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url, jwt.ConfigFieldJWKSClient: 1}, clients, jwt.ConfigFieldJWKSClient, ""},
+			{"no client factory", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldJWKSURL: url, jwt.ConfigFieldJWKSClient: "idp"}, nil, jwt.ConfigFieldJWKSClient, "no client factory, register the client bundle"},
+			{"unknown client", container.Bag{jwt.ConfigFieldAlgorithms: rs256, jwt.ConfigFieldIssuerURL: url, jwt.ConfigFieldJWKSClient: "other"}, clients, jwt.ConfigFieldJWKSClient, "boom"},
 		} {
-			_, err := createJwks(t, tc.fields, testutil.NewClock(epoch), tc.clients)
-			if err == nil {
-				t.Fatalf("%s: error = nil", name)
-			}
-			text := "unable to create jwt rest middleware: invalid jwt rest middleware field"
-			if tc.cause != "" {
-				text += ": " + tc.cause
-			}
-			testutil.Error(t, errors.Unwrap(err), jwt.ErrInvalidField, text,
-				map[string]any{jwt.ErrorFieldID: "main", jwt.ErrorFieldField: tc.field})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := createJwks(t, tc.fields, testutil.NewClock(epoch), tc.clients)
+				if err == nil {
+					t.Fatal("error = nil")
+				}
+				text := "unable to create jwt rest middleware: invalid jwt rest middleware field"
+				if tc.cause != "" {
+					text += ": " + tc.cause
+				}
+				testutil.Error(t, errors.Unwrap(err), jwt.ErrInvalidField, text,
+					map[string]any{jwt.ErrorFieldID: "main", jwt.ErrorFieldField: tc.field})
+			})
 		}
 	})
 }
@@ -388,22 +388,25 @@ func Test_Jwks(t *testing.T) {
 			jwksJWK(t, "ed", keys.ed.Public(), map[string]any{"key_ops": []any{"verify"}, "x5c": []any{"ignored"}}),
 		)
 		m := jwksMiddleware(t, idp, testutil.NewClock(epoch), container.Bag{})
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name    string
 			method  gojwt.SigningMethod
 			private any
 			kid     string
 		}{
-			"rs256": {gojwt.SigningMethodRS256, keys.rsa, "rsa"},
-			"ps256": {gojwt.SigningMethodPS256, keys.rsa, "rsa"},
-			"es256": {gojwt.SigningMethodES256, keys.p256, "p256"},
-			"es384": {gojwt.SigningMethodES384, keys.p384, "p384"},
-			"es512": {gojwt.SigningMethodES512, extra.p521, "p521"},
-			"eddsa": {gojwt.SigningMethodEdDSA, keys.ed, "ed"},
+			{"rs256", gojwt.SigningMethodRS256, keys.rsa, "rsa"},
+			{"ps256", gojwt.SigningMethodPS256, keys.rsa, "rsa"},
+			{"es256", gojwt.SigningMethodES256, keys.p256, "p256"},
+			{"es384", gojwt.SigningMethodES384, keys.p384, "p384"},
+			{"es512", gojwt.SigningMethodES512, extra.p521, "p521"},
+			{"eddsa", gojwt.SigningMethodEdDSA, keys.ed, "ed"},
 		} {
-			result := authServe(t, jwksBearer(jwksSign(t, tc.method, tc.private, tc.kid, jwtClaims("alice", nil))), m)
-			testutil.Equal(t, name+" status", result.rec.Code, http.StatusNoContent)
-			testutil.Equal(t, name+" principal", result.principal, "alice")
-			testutil.Equal(t, name+" has claims", result.hasClaims, true)
+			t.Run(tc.name, func(t *testing.T) {
+				result := authServe(t, jwksBearer(jwksSign(t, tc.method, tc.private, tc.kid, jwtClaims("alice", nil))), m)
+				testutil.Equal(t, "status", result.rec.Code, http.StatusNoContent)
+				testutil.Equal(t, "principal", result.principal, "alice")
+				testutil.Equal(t, "has claims", result.hasClaims, true)
+			})
 		}
 		testutil.Equal(t, "fetches", idp.count("/jwks"), 1)
 	})
@@ -418,21 +421,24 @@ func Test_Jwks(t *testing.T) {
 		m := jwksMiddleware(t, idp, testutil.NewClock(epoch), container.Bag{})
 		claims := jwtClaims("alice", nil)
 		public := jwtPKIX(t, &keys.rsa.PublicKey)
-		for name, token := range map[string]string{
-			"no kid":               jwksSign(t, gojwt.SigningMethodES256, keys.p256, nil, claims),
-			"empty kid":            jwksSign(t, gojwt.SigningMethodES256, keys.p256, "", claims),
-			"number kid":           jwksSign(t, gojwt.SigningMethodES256, keys.p256, 7, claims),
-			"other algorithm":      jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa", claims),
-			"other curve":          jwksSign(t, gojwt.SigningMethodES384, keys.p384, "p256", claims),
-			"other family":         jwksSign(t, gojwt.SigningMethodEdDSA, keys.ed, "p256", claims),
-			"other key":            jwksSign(t, gojwt.SigningMethodEdDSA, ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)), "ed", claims),
-			"weak rsa key":         jwksSign(t, gojwt.SigningMethodRS256, keys.rsaWeak, "weak", claims),
-			"hmac with public key": jwksSign(t, gojwt.SigningMethodHS256, []byte(public), "rsa", claims),
-			"unsigned":             jwksSign(t, gojwt.SigningMethodNone, gojwt.UnsafeAllowNoneSignatureType, "ed", claims),
-			"expired":              jwksSign(t, gojwt.SigningMethodEdDSA, keys.ed, "ed", jwtClaims("alice", gojwt.MapClaims{"exp": epoch.Add(-time.Second).Unix()})),
+		for _, tc := range []struct {
+			name  string
+			token string
+		}{
+			{"no kid", jwksSign(t, gojwt.SigningMethodES256, keys.p256, nil, claims)},
+			{"empty kid", jwksSign(t, gojwt.SigningMethodES256, keys.p256, "", claims)},
+			{"number kid", jwksSign(t, gojwt.SigningMethodES256, keys.p256, 7, claims)},
+			{"other algorithm", jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa", claims)},
+			{"other curve", jwksSign(t, gojwt.SigningMethodES384, keys.p384, "p256", claims)},
+			{"other family", jwksSign(t, gojwt.SigningMethodEdDSA, keys.ed, "p256", claims)},
+			{"other key", jwksSign(t, gojwt.SigningMethodEdDSA, ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)), "ed", claims)},
+			{"weak rsa key", jwksSign(t, gojwt.SigningMethodRS256, keys.rsaWeak, "weak", claims)},
+			{"hmac with public key", jwksSign(t, gojwt.SigningMethodHS256, []byte(public), "rsa", claims)},
+			{"unsigned", jwksSign(t, gojwt.SigningMethodNone, gojwt.UnsafeAllowNoneSignatureType, "ed", claims)},
+			{"expired", jwksSign(t, gojwt.SigningMethodEdDSA, keys.ed, "ed", jwtClaims("alice", gojwt.MapClaims{"exp": epoch.Add(-time.Second).Unix()}))},
 		} {
-			t.Run(name, func(t *testing.T) {
-				jwksRejected(t, authServe(t, jwksBearer(token), m))
+			t.Run(tc.name, func(t *testing.T) {
+				jwksRejected(t, authServe(t, jwksBearer(tc.token), m))
 			})
 		}
 	})
@@ -465,27 +471,30 @@ func Test_Jwks(t *testing.T) {
 		)
 		m := jwksMiddleware(t, idp, testutil.NewClock(epoch), container.Bag{})
 		claims := jwtClaims("alice", nil)
-		for name, token := range map[string]string{
-			"enc":          jwksSign(t, gojwt.SigningMethodEdDSA, keys.ed, "enc", claims),
-			"kty":          jwksSign(t, gojwt.SigningMethodEdDSA, keys.ed, "kty", claims),
-			"x25519":       jwksSign(t, gojwt.SigningMethodEdDSA, keys.ed, "x25519", claims),
-			"ed short":     jwksSign(t, gojwt.SigningMethodEdDSA, keys.ed, "ed short", claims),
-			"ed padded":    jwksSign(t, gojwt.SigningMethodEdDSA, keys.ed, "ed padded", claims),
-			"rsa n":        jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa n", claims),
-			"rsa e":        jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa e", claims),
-			"rsa no n":     jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa no n", claims),
-			"rsa no e":     jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa no e", claims),
-			"rsa long e":   jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa long e", claims),
-			"rsa huge":     jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa huge", claims),
-			"ec crv":       jwksSign(t, gojwt.SigningMethodES256, keys.p256, "ec crv", claims),
-			"ec x":         jwksSign(t, gojwt.SigningMethodES256, keys.p256, "ec x", claims),
-			"ec y":         jwksSign(t, gojwt.SigningMethodES256, keys.p256, "ec y", claims),
-			"ec short":     jwksSign(t, gojwt.SigningMethodES256, keys.p256, "ec short", claims),
-			"ec off curve": jwksSign(t, gojwt.SigningMethodES256, keys.p256, "ec off curve", claims),
-			"dup":          jwksSign(t, gojwt.SigningMethodES256, keys.p256, "dup", claims),
+		for _, tc := range []struct {
+			name  string
+			token string
+		}{
+			{"enc", jwksSign(t, gojwt.SigningMethodEdDSA, keys.ed, "enc", claims)},
+			{"kty", jwksSign(t, gojwt.SigningMethodEdDSA, keys.ed, "kty", claims)},
+			{"x25519", jwksSign(t, gojwt.SigningMethodEdDSA, keys.ed, "x25519", claims)},
+			{"ed short", jwksSign(t, gojwt.SigningMethodEdDSA, keys.ed, "ed short", claims)},
+			{"ed padded", jwksSign(t, gojwt.SigningMethodEdDSA, keys.ed, "ed padded", claims)},
+			{"rsa n", jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa n", claims)},
+			{"rsa e", jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa e", claims)},
+			{"rsa no n", jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa no n", claims)},
+			{"rsa no e", jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa no e", claims)},
+			{"rsa long e", jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa long e", claims)},
+			{"rsa huge", jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa huge", claims)},
+			{"ec crv", jwksSign(t, gojwt.SigningMethodES256, keys.p256, "ec crv", claims)},
+			{"ec x", jwksSign(t, gojwt.SigningMethodES256, keys.p256, "ec x", claims)},
+			{"ec y", jwksSign(t, gojwt.SigningMethodES256, keys.p256, "ec y", claims)},
+			{"ec short", jwksSign(t, gojwt.SigningMethodES256, keys.p256, "ec short", claims)},
+			{"ec off curve", jwksSign(t, gojwt.SigningMethodES256, keys.p256, "ec off curve", claims)},
+			{"dup", jwksSign(t, gojwt.SigningMethodES256, keys.p256, "dup", claims)},
 		} {
-			t.Run(name, func(t *testing.T) {
-				jwksRejected(t, authServe(t, jwksBearer(token), m))
+			t.Run(tc.name, func(t *testing.T) {
+				jwksRejected(t, authServe(t, jwksBearer(tc.token), m))
 			})
 		}
 		result := authServe(t, jwksBearer(jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa", claims)), m)
@@ -593,45 +602,48 @@ func Test_Jwks(t *testing.T) {
 			_, _ = w.Write(valid)
 		}))
 		t.Cleanup(plain.Close)
-		for name, handler := range map[string]http.HandlerFunc{
-			"status": func(w http.ResponseWriter, _ *http.Request) {
+		for _, tc := range []struct {
+			name    string
+			handler http.HandlerFunc
+		}{
+			{"status", func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusNotFound)
 				_, _ = w.Write(valid)
-			},
-			"too large": func(w http.ResponseWriter, _ *http.Request) {
+			}},
+			{"too large", func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write(append(valid, strings.Repeat(" ", jwt.JWKSMaxSize+1-len(valid))...))
-			},
-			"truncated": func(w http.ResponseWriter, _ *http.Request) {
+			}},
+			{"truncated", func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Length", strconv.Itoa(len(valid)+10))
 				_, _ = w.Write(valid)
-			},
-			"not json": func(w http.ResponseWriter, _ *http.Request) {
+			}},
+			{"not json", func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write([]byte("<html>"))
-			},
-			"keys not a list": func(w http.ResponseWriter, _ *http.Request) {
+			}},
+			{"keys not a list", func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write([]byte(`{"keys":{}}`))
-			},
-			"no keys": func(w http.ResponseWriter, _ *http.Request) {
+			}},
+			{"no keys", func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write([]byte(`{}`))
-			},
-			"no usable key": func(w http.ResponseWriter, _ *http.Request) {
+			}},
+			{"no usable key", func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write([]byte(`{"keys":[{"kty":"oct","kid":"rsa","k":"c2VjcmV0"}]}`))
-			},
-			"redirect to http": func(w http.ResponseWriter, req *http.Request) {
+			}},
+			{"redirect to http", func(w http.ResponseWriter, req *http.Request) {
 				http.Redirect(w, req, plain.URL+"/jwks", http.StatusFound)
-			},
-			"timeout": func(_ http.ResponseWriter, req *http.Request) {
+			}},
+			{"timeout", func(_ http.ResponseWriter, req *http.Request) {
 				<-req.Context().Done()
-			},
+			}},
 		} {
-			t.Run(name, func(t *testing.T) {
+			t.Run(tc.name, func(t *testing.T) {
 				var hits int
 				var mu sync.Mutex
 				server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 					mu.Lock()
 					hits++
 					mu.Unlock()
-					handler(w, req)
+					tc.handler(w, req)
 				}))
 				t.Cleanup(server.Close)
 				m, err := createJwks(t, container.Bag{
@@ -711,10 +723,13 @@ func Test_Jwks(t *testing.T) {
 			go func() { done <- authServe(t, jwksBearer(rotated), m).served }()
 		}
 		jwksWaitCount(t, idp, "/jwks", 2)
+		// nothing signals that a request waits for the fetch under way, so
+		// only its silence over this time can be observed
+		const waiting = 50 * time.Millisecond
 		select {
 		case <-done:
 			t.Fatal("an unknown key id did not wait for the fetch under way")
-		case <-time.After(50 * time.Millisecond):
+		case <-time.After(waiting):
 		}
 		cached := make(chan bool, 1)
 		go func() { cached <- authServe(t, jwksBearer(token), m).served }()
@@ -773,12 +788,15 @@ func Test_Jwks_Discovery(t *testing.T) {
 		jwksWaitCount(t, idp, "/jwks", 2)
 		testutil.Equal(t, "discoveries", idp.count("/realm/.well-known/openid-configuration"), 1)
 
-		for name, iss := range map[string]any{
-			"other issuer": "issuer",
-			"no issuer":    nil,
+		for _, tc := range []struct {
+			name string
+			iss  any
+		}{
+			{"other issuer", "issuer"},
+			{"no issuer", nil},
 		} {
-			other := jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa", jwtClaims("alice", gojwt.MapClaims{"iss": iss}))
-			t.Run(name, func(t *testing.T) {
+			other := jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa", jwtClaims("alice", gojwt.MapClaims{"iss": tc.iss}))
+			t.Run(tc.name, func(t *testing.T) {
 				jwksRejected(t, authServe(t, jwksBearer(other), m))
 			})
 		}
@@ -805,23 +823,24 @@ func Test_Jwks_Discovery(t *testing.T) {
 	})
 
 	t.Run("should fail the fetch of an invalid discovery document", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name      string
 			path      string
 			discovery func(url string) map[string]any
 		}{
-			"not found": {"/other", nil},
-			"other issuer": {"/realm", func(url string) map[string]any {
+			{"not found", "/other", nil},
+			{"other issuer", "/realm", func(url string) map[string]any {
 				return map[string]any{"issuer": url + "/other", "jwks_uri": url + "/jwks"}
 			}},
-			"http jwks uri": {"/realm", func(url string) map[string]any {
+			{"http jwks uri", "/realm", func(url string) map[string]any {
 				return map[string]any{"issuer": url + "/realm", "jwks_uri": "http://idp.example.com/jwks"}
 			}},
-			"no jwks uri": {"/realm", func(url string) map[string]any { return map[string]any{"issuer": url + "/realm"} }},
-			"wrong jwks uri": {"/realm", func(url string) map[string]any {
+			{"no jwks uri", "/realm", func(url string) map[string]any { return map[string]any{"issuer": url + "/realm"} }},
+			{"wrong jwks uri", "/realm", func(url string) map[string]any {
 				return map[string]any{"issuer": url + "/realm", "jwks_uri": url + "/missing"}
 			}},
 		} {
-			t.Run(name, func(t *testing.T) {
+			t.Run(tc.name, func(t *testing.T) {
 				clock := testutil.NewClock(epoch)
 				idp := newJwksIdP(t, jwksJWK(t, "rsa", &keys.rsa.PublicKey, nil))
 				if tc.discovery != nil {
@@ -836,7 +855,7 @@ func Test_Jwks_Discovery(t *testing.T) {
 				idp.discovery = nil
 				clock.Advance(time.Minute)
 				result := authServe(t, jwksBearer(token), m)
-				testutil.Equal(t, "served once valid", result.served, tc.path == "/realm" && name != "wrong jwks uri")
+				testutil.Equal(t, "served once valid", result.served, tc.path == "/realm" && tc.name != "wrong jwks uri")
 			})
 		}
 	})

@@ -70,6 +70,7 @@ type server struct {
 	status   int    // answered instead of the secrets, unless zero
 	errType  string // of the error answered with the status
 	delay    time.Duration
+	gate     chan struct{} // held until closed, unless nil
 	requests []request
 }
 
@@ -102,12 +103,18 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		securityToken: r.Header.Get("X-Amz-Security-Token"),
 	})
 	sec, found := s.secrets[input.SecretID]
-	status, errType, delay := s.status, s.errType, s.delay
+	status, errType, delay, gate := s.status, s.errType, s.delay, s.gate
 	s.mu.Unlock()
 
 	if delay > 0 {
 		select {
 		case <-time.After(delay):
+		case <-r.Context().Done():
+		}
+	}
+	if gate != nil {
+		select {
+		case <-gate:
 		case <-r.Context().Done():
 		}
 	}
@@ -144,6 +151,15 @@ func (s *server) store(name string, sec secret) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.secrets[name] = sec
+}
+
+// hold holds the responses of the server until the returned release is
+// called.
+func (s *server) hold() (release func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.gate = make(chan struct{})
+	return sync.OnceFunc(func() { close(s.gate) })
 }
 
 // received returns a copy of the requests received.
@@ -386,52 +402,79 @@ func Test_Bundle(t *testing.T) {
 func Test_Creator(t *testing.T) {
 	t.Run("should accept its driver only", func(t *testing.T) {
 		c := creators(t, container.Bag{}, testutil.NewClock(time.Unix(0, 0)))[0]
-		for driver, want := range map[string]bool{
-			awssm.Driver:                       true,
-			"":                                 false,
-			"awssm":                            false,
-			"flam.secrets.stores.driver.vault": false,
+		for _, tc := range []struct {
+			name   string
+			driver string
+			want   bool
+		}{
+			{"its driver", awssm.Driver, true},
+			{"no driver", "", false},
+			{"its id", "awssm", false},
+			{"another driver", "flam.secrets.stores.driver.vault", false},
 		} {
-			testutil.Equal(t, driver, c.Accept(container.Bag{factory.ConfigFieldDriver: driver}), want)
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Accept()", c.Accept(container.Bag{factory.ConfigFieldDriver: tc.driver}), tc.want)
+			})
 		}
 	})
 
 	t.Run("should refuse the invalid fields", func(t *testing.T) {
-		for field, values := range map[string][]any{
-			awssm.ConfigFieldRegion:          {1},
-			awssm.ConfigFieldEndpoint:        {1, "localhost:4566", "ftp://aws", "http://", "http://%zz"},
-			awssm.ConfigFieldProfile:         {1},
-			awssm.ConfigFieldAccessKeyID:     {1},
-			awssm.ConfigFieldSecretAccessKey: {1},
-			awssm.ConfigFieldSessionToken:    {1},
-			awssm.ConfigFieldVersionStage:    {1, ""},
-			awssm.ConfigFieldTimeout:         {"soon", "-1s", 10},
-			awssm.ConfigFieldCacheTTL:        {"soon", -time.Second},
-			awssm.ConfigFieldMaxAttempts:     {"3", 0, -1},
+		for _, tc := range []struct {
+			name  string
+			field string
+			value any
+		}{
+			{"numeric region", awssm.ConfigFieldRegion, 1},
+			{"numeric endpoint", awssm.ConfigFieldEndpoint, 1},
+			{"endpoint without scheme", awssm.ConfigFieldEndpoint, "localhost:4566"},
+			{"endpoint of another scheme", awssm.ConfigFieldEndpoint, "ftp://aws"},
+			{"endpoint without host", awssm.ConfigFieldEndpoint, "http://"},
+			{"unparsable endpoint", awssm.ConfigFieldEndpoint, "http://%zz"},
+			{"numeric profile", awssm.ConfigFieldProfile, 1},
+			{"numeric access key id", awssm.ConfigFieldAccessKeyID, 1},
+			{"numeric secret access key", awssm.ConfigFieldSecretAccessKey, 1},
+			{"numeric session token", awssm.ConfigFieldSessionToken, 1},
+			{"numeric version stage", awssm.ConfigFieldVersionStage, 1},
+			{"empty version stage", awssm.ConfigFieldVersionStage, ""},
+			{"unparsable timeout", awssm.ConfigFieldTimeout, "soon"},
+			{"negative timeout", awssm.ConfigFieldTimeout, "-1s"},
+			{"zero timeout", awssm.ConfigFieldTimeout, "0s"},
+			{"numeric timeout", awssm.ConfigFieldTimeout, 10},
+			{"unparsable cache ttl", awssm.ConfigFieldCacheTTL, "soon"},
+			{"negative cache ttl", awssm.ConfigFieldCacheTTL, -time.Second},
+			{"text max attempts", awssm.ConfigFieldMaxAttempts, "3"},
+			{"zero max attempts", awssm.ConfigFieldMaxAttempts, 0},
+			{"negative max attempts", awssm.ConfigFieldMaxAttempts, -1},
 		} {
-			for _, value := range values {
-				_, err := create(t, container.Bag{field: value})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, container.Bag{tc.field: tc.value})
 				testutil.Error(t, err, awssm.ErrInvalidField,
 					"unable to create awssm secret store: invalid awssm secret store field",
-					map[string]any{awssm.ErrorFieldID: "awssm", awssm.ErrorFieldField: field})
-			}
+					map[string]any{awssm.ErrorFieldID: "awssm", awssm.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
 	t.Run("should refuse incomplete static credentials", func(t *testing.T) {
-		for field, fields := range map[string]container.Bag{
-			awssm.ConfigFieldAccessKeyID:     {awssm.ConfigFieldSecretAccessKey: secretAccessKey},
-			awssm.ConfigFieldSecretAccessKey: {awssm.ConfigFieldAccessKeyID: accessKeyID},
+		for _, tc := range []struct {
+			name   string
+			field  string
+			fields container.Bag
+		}{
+			{"secret access key alone", awssm.ConfigFieldAccessKeyID,
+				container.Bag{awssm.ConfigFieldSecretAccessKey: secretAccessKey}},
+			{"access key id alone", awssm.ConfigFieldSecretAccessKey,
+				container.Bag{awssm.ConfigFieldAccessKeyID: accessKeyID}},
+			{"session token alone", awssm.ConfigFieldSecretAccessKey,
+				container.Bag{awssm.ConfigFieldSessionToken: "token"}},
 		} {
-			_, err := create(t, fields)
-			checkError(t, err, awssm.ErrInvalidField, map[string]any{
-				awssm.ErrorFieldID: "awssm", awssm.ErrorFieldField: field,
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, tc.fields)
+				checkError(t, err, awssm.ErrInvalidField, map[string]any{
+					awssm.ErrorFieldID: "awssm", awssm.ErrorFieldField: tc.field,
+				})
 			})
 		}
-		_, err := create(t, container.Bag{awssm.ConfigFieldSessionToken: "token"})
-		checkError(t, err, awssm.ErrInvalidField, map[string]any{
-			awssm.ErrorFieldID: "awssm", awssm.ErrorFieldField: awssm.ConfigFieldSecretAccessKey,
-		})
 	})
 
 	t.Run("should take the built-in defaults without the bundle defaults", func(t *testing.T) {
@@ -507,16 +550,22 @@ func Test_Store_Get(t *testing.T) {
 			"prod/db": `{"username": "app", "password": "s3cret", "port": 5432, "tls": true, "opts": {"a": [1, 2.5]}, "none": null}`,
 		})
 		s := mustCreate(t, srv, nil)
-		for key, want := range map[string]string{
-			"prod/db#password": "s3cret",
-			"prod/db#port":     "5432",
-			"prod/db#tls":      "true",
-			"prod/db#opts":     `{"a":[1,2.5]}`,
-			"prod/db#none":     "null",
+		for _, tc := range []struct {
+			name string
+			key  string
+			want string
+		}{
+			{"string field", "prod/db#password", "s3cret"},
+			{"number field", "prod/db#port", "5432"},
+			{"boolean field", "prod/db#tls", "true"},
+			{"object field", "prod/db#opts", `{"a":[1,2.5]}`},
+			{"null field", "prod/db#none", "null"},
 		} {
-			value, err := s.Get(ctx, key)
-			testutil.NoError(t, err)
-			testutil.Equal(t, key, value, want)
+			t.Run(tc.name, func(t *testing.T) {
+				value, err := s.Get(ctx, tc.key)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "value", value, tc.want)
+			})
 		}
 	})
 
@@ -548,10 +597,16 @@ func Test_Store_Get(t *testing.T) {
 	t.Run("should refuse the invalid keys", func(t *testing.T) {
 		srv := newServer(t, nil)
 		s := mustCreate(t, srv, nil)
-		for _, key := range []string{"", "#field", "db#"} {
-			_, err := s.Get(ctx, key)
-			testutil.Error(t, err, secrets.ErrInvalidKey,
-				"unable to get awssm secret: invalid secret key", keyContext(key))
+		for _, tc := range []struct{ name, key string }{
+			{"empty key", ""},
+			{"field without name", "#field"},
+			{"name with an empty field", "db#"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := s.Get(ctx, tc.key)
+				testutil.Error(t, err, secrets.ErrInvalidKey,
+					"unable to get awssm secret: invalid secret key", keyContext(tc.key))
+			})
 		}
 		testutil.Equal(t, "requests", len(srv.received()), 0)
 	})
@@ -559,9 +614,15 @@ func Test_Store_Get(t *testing.T) {
 	t.Run("should fail for a missing secret or field", func(t *testing.T) {
 		srv := newServer(t, map[string]string{"db": `{"user": "app"}`})
 		s := mustCreate(t, srv, nil)
-		for _, key := range []string{"missing", "missing#password", "db#password"} {
-			_, err := s.Get(ctx, key)
-			testutil.Error(t, err, secrets.ErrNotFound, "unable to get awssm secret: secret not found", keyContext(key))
+		for _, tc := range []struct{ name, key string }{
+			{"missing secret", "missing"},
+			{"field of a missing secret", "missing#password"},
+			{"missing field", "db#password"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := s.Get(ctx, tc.key)
+				testutil.Error(t, err, secrets.ErrNotFound, "unable to get awssm secret: secret not found", keyContext(tc.key))
+			})
 		}
 	})
 
@@ -570,10 +631,17 @@ func Test_Store_Get(t *testing.T) {
 			"plain": "s3cret", "array": `["s3cret"]`, "null": "null", "trailing": `{"a": "s3cret"} {}`,
 		})
 		s := mustCreate(t, srv, nil)
-		for _, name := range []string{"plain", "array", "null", "trailing"} {
-			_, err := s.Get(ctx, name+"#a")
-			testutil.Error(t, err, awssm.ErrFormat,
-				"unable to get awssm secret: awssm secret is not a JSON object", keyContext(name+"#a"))
+		for _, tc := range []struct{ name, secret string }{
+			{"plain text", "plain"},
+			{"JSON array", "array"},
+			{"JSON null", "null"},
+			{"object with trailing data", "trailing"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := s.Get(ctx, tc.secret+"#a")
+				testutil.Error(t, err, awssm.ErrFormat,
+					"unable to get awssm secret: awssm secret is not a JSON object", keyContext(tc.secret+"#a"))
+			})
 		}
 	})
 
@@ -613,10 +681,38 @@ func Test_Store_Get(t *testing.T) {
 		checkError(t, err, awssm.ErrRequest, keyContext("db"))
 	})
 
-	t.Run("should not bound the read with a zero timeout, and accept a nil context", func(t *testing.T) {
+	t.Run("should share the request of a secret being read, waiting within the context", func(t *testing.T) {
+		srv := newServer(t, map[string]string{"db": `{"password": "s3cret"}`})
+		release := srv.hold()
+		t.Cleanup(release)
+		s := mustCreate(t, srv, container.Bag{awssm.ConfigFieldCacheTTL: "0s"})
+		type result struct {
+			value string
+			err   error
+		}
+		first := make(chan result, 1)
+		go func() {
+			value, err := s.Get(context.Background(), "db#password")
+			first <- result{value, err}
+		}()
+		testutil.Eventually(t, "request", time.Second, func() bool { return len(srv.received()) == 1 })
+
+		canceled, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err := s.GetMap(canceled, "db")
+		checkError(t, err, awssm.ErrRequest, keyContext("db"))
+		testutil.Equal(t, "canceled", errors.Is(err, context.Canceled), true)
+
+		release()
+		got := <-first
+		testutil.NoError(t, got.err)
+		testutil.Equal(t, "Get()", got.value, "s3cret")
+		testutil.Equal(t, "requests", len(srv.received()), 1)
+	})
+
+	t.Run("should accept a nil context", func(t *testing.T) {
 		srv := newServer(t, map[string]string{"db": "s3cret"})
-		srv.fail(0, "", 50*time.Millisecond)
-		s := mustCreate(t, srv, container.Bag{awssm.ConfigFieldTimeout: "0s"})
+		s := mustCreate(t, srv, nil)
 		var nilCtx context.Context
 		value, err := s.Get(nilCtx, "db")
 		testutil.NoError(t, err)
@@ -657,10 +753,15 @@ func Test_Store_GetMap(t *testing.T) {
 
 	t.Run("should refuse the invalid names", func(t *testing.T) {
 		s := mustCreate(t, newServer(t, nil), nil)
-		for _, name := range []string{"", "db#password"} {
-			_, err := s.GetMap(ctx, name)
-			testutil.Error(t, err, secrets.ErrInvalidKey,
-				"unable to get awssm secrets: invalid secret key", keyContext(name))
+		for _, tc := range []struct{ name, key string }{
+			{"empty name", ""},
+			{"name with a field", "db#password"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := s.GetMap(ctx, tc.key)
+				testutil.Error(t, err, secrets.ErrInvalidKey,
+					"unable to get awssm secrets: invalid secret key", keyContext(tc.key))
+			})
 		}
 	})
 

@@ -174,12 +174,17 @@ func Test_ContextCopy(t *testing.T) {
 		ctx := flam.NewError("message", map[string]any{
 			"bag": container.Bag{}, "map": map[string]any{}, "named": namedMap{}, "namedAnys": namedSlice{},
 		}).Context()
-		for key, want := range map[string]string{
-			"bag": "container.Bag", "map": "map[string]interface {}", "named": "flam.namedMap", "namedAnys": "flam.namedSlice",
+		for _, tc := range []struct{ key, want string }{
+			{"bag", "container.Bag"},
+			{"map", "map[string]interface {}"},
+			{"named", "flam.namedMap"},
+			{"namedAnys", "flam.namedSlice"},
 		} {
-			if got := fmt.Sprintf("%T", ctx[key]); got != want {
-				t.Errorf("Context()[%q] has type %s, want %s", key, got, want)
-			}
+			t.Run(tc.key, func(t *testing.T) {
+				if got := fmt.Sprintf("%T", ctx[tc.key]); got != tc.want {
+					t.Errorf("Context()[%q] has type %s, want %s", tc.key, got, tc.want)
+				}
+			})
 		}
 	})
 
@@ -205,20 +210,25 @@ func Test_ContextCopy(t *testing.T) {
 		}
 	})
 
-	t.Run("should share every other value", func(t *testing.T) {
+	t.Run("should copy the maps and slices of any type, sharing pointers", func(t *testing.T) {
 		ptr := &struct{ n int }{n: 1}
 		intKeys := map[int]any{1: "v"}
 		stringValues := map[string]string{"k": "v"}
 		ints := []int{1}
 		nested := [][]any{{"v"}}
 		maps := []map[string]any{{"k": "v"}}
-		ctx := flam.NewError("message", map[string]any{
+		e := flam.NewError("message", map[string]any{
 			"ptr": ptr, "intKeys": intKeys, "stringValues": stringValues, "ints": ints, "nested": nested, "maps": maps,
-		}).Context()
-		if ctx["ptr"] != any(ptr) || !testutil.SamePointer(ctx["intKeys"], intKeys) ||
-			!testutil.SamePointer(ctx["stringValues"], stringValues) || !testutil.SamePointer(ctx["ints"], ints) ||
-			!testutil.SamePointer(ctx["nested"], nested) || !testutil.SamePointer(ctx["maps"], maps) {
-			t.Error("a value of a type that is not copied was copied")
+		})
+		intKeys[1], stringValues["k"], ints[0] = "changed", "changed", 2
+		nested[0][0], maps[0]["k"] = "changed", "changed"
+
+		testutil.Context(t, e, map[string]any{
+			"ptr": ptr, "intKeys": map[int]any{1: "v"}, "stringValues": map[string]string{"k": "v"}, "ints": []int{1},
+			"nested": [][]any{{"v"}}, "maps": []map[string]any{{"k": "v"}},
+		})
+		if e.Context()["ptr"] != any(ptr) {
+			t.Error("a pointer was copied")
 		}
 	})
 
@@ -331,13 +341,20 @@ func Test_NewWrappedError(t *testing.T) {
 	})
 
 	t.Run("should treat nil values in a non-nil error interface as no cause", func(t *testing.T) {
-		for name, cause := range map[string]error{
-			"nil *Error": (*flam.Error)(nil), "nil pointer": (*ptrError)(nil), "nil map": mapError(nil),
-			"nil slice": sliceError(nil), "nil func": funcError(nil), "nil chan": chanError(nil),
+		for _, tc := range []struct {
+			name  string
+			cause error
+		}{
+			{"nil *Error", (*flam.Error)(nil)},
+			{"nil pointer", (*ptrError)(nil)},
+			{"nil map", mapError(nil)},
+			{"nil slice", sliceError(nil)},
+			{"nil func", funcError(nil)},
+			{"nil chan", chanError(nil)},
 		} {
-			t.Run(name, func(t *testing.T) {
+			t.Run(tc.name, func(t *testing.T) {
 				var e *flam.Error
-				testutil.NotPanics(t, "NewWrapped()", func() { e = flam.NewWrappedError(cause, "message") })
+				testutil.NotPanics(t, "NewWrapped()", func() { e = flam.NewWrappedError(tc.cause, "message") })
 				testutil.NotPanics(t, "Error()", func() { testutil.Equal(t, "Error()", e.Error(), "message") })
 				if got := e.Unwrap(); got != nil {
 					t.Errorf("Unwrap() = %#v, want a nil interface", got)
@@ -347,25 +364,28 @@ func Test_NewWrappedError(t *testing.T) {
 	})
 
 	t.Run("should keep causes that are non-nil values", func(t *testing.T) {
-		tests := map[string]struct {
+		tests := []struct {
+			name  string
 			cause error
 			want  string
 		}{
-			"pointer":             {&ptrError{msg: "ptr"}, "message: ptr"},
-			"struct value":        {valueError{msg: "value"}, "message: value"},
-			"zero struct value":   {valueError{}, "message: "},
-			"string value":        {stringError("string"), "message: string"},
-			"empty non-nil map":   {mapError{}, "message: map error"},
-			"empty non-nil slice": {sliceError{}, "message: slice error"},
-			"non-nil func":        {funcError(func() string { return "func" }), "message: func"},
-			"non-nil chan":        {make(chanError), "message: chan error"},
+			{"pointer", &ptrError{msg: "ptr"}, "message: ptr"},
+			{"struct value", valueError{msg: "value"}, "message: value"},
+			{"zero struct value", valueError{}, "message: "},
+			{"string value", stringError("string"), "message: string"},
+			{"empty non-nil map", mapError{}, "message: map error"},
+			{"empty non-nil slice", sliceError{}, "message: slice error"},
+			{"non-nil func", funcError(func() string { return "func" }), "message: func"},
+			{"non-nil chan", make(chanError), "message: chan error"},
 		}
-		for name, tc := range tests {
-			e := flam.NewWrappedError(tc.cause, "message")
-			testutil.Equal(t, name+" Error()", e.Error(), tc.want)
-			if e.Unwrap() == nil {
-				t.Errorf("%s: Unwrap() = nil, want the cause", name)
-			}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				e := flam.NewWrappedError(tc.cause, "message")
+				testutil.Equal(t, "Error()", e.Error(), tc.want)
+				if e.Unwrap() == nil {
+					t.Error("Unwrap() = nil, want the cause")
+				}
+			})
 		}
 	})
 
@@ -472,21 +492,29 @@ func Test_Error_NilAndZero(t *testing.T) {
 	var nilErr *flam.Error
 	zero := &flam.Error{}
 
-	for name, e := range map[string]*flam.Error{"nil receiver": nilErr, "zero value": zero} {
-		t.Run(name, func(t *testing.T) {
-			testutil.NotPanics(t, "methods", func() {
-				testutil.Equal(t, "Error()", e.Error(), "")
-				if e.Unwrap() != nil {
-					t.Error("Unwrap() is not nil")
-				}
-				ctx := e.Context()
-				if ctx == nil || len(ctx) != 0 {
-					t.Fatalf("Context() = %#v, want an empty non-nil map", ctx)
-				}
-				ctx["k"] = "v" // writable
+	t.Run("should have an empty text, no cause and an empty writable context", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			e    *flam.Error
+		}{
+			{"nil receiver", nilErr},
+			{"zero value", zero},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.NotPanics(t, "methods", func() {
+					testutil.Equal(t, "Error()", tc.e.Error(), "")
+					if tc.e.Unwrap() != nil {
+						t.Error("Unwrap() is not nil")
+					}
+					ctx := tc.e.Context()
+					if ctx == nil || len(ctx) != 0 {
+						t.Fatalf("Context() = %#v, want an empty non-nil map", ctx)
+					}
+					ctx["k"] = "v" // writable
+				})
 			})
-		})
-	}
+		}
+	})
 
 	t.Run("should derive from a zero value with With", func(t *testing.T) {
 		e := zero.With("k", "v")
@@ -523,17 +551,21 @@ func Test_Error_NilAndZero(t *testing.T) {
 }
 
 func Test_Error_Text(t *testing.T) {
-	e := flam.NewWrappedError(errors.New("cause"), "message", map[string]any{"key": "value"})
-	testutil.Equal(t, "Error()", e.Error(), "message: cause") // the context is not in the text
-	testutil.Equal(t, "%v", fmt.Sprintf("%v", e), "message: cause")
-	testutil.Equal(t, "%s", fmt.Sprintf("%s", e), "message: cause")
-	testutil.Equal(t, "%q", fmt.Sprintf("%q", e), `"message: cause"`)
+	t.Run("should print the message and the cause, without the context", func(t *testing.T) {
+		e := flam.NewWrappedError(errors.New("cause"), "message", map[string]any{"key": "value"})
+		testutil.Equal(t, "Error()", e.Error(), "message: cause") // the context is not in the text
+		testutil.Equal(t, "%v", fmt.Sprintf("%v", e), "message: cause")
+		testutil.Equal(t, "%s", fmt.Sprintf("%s", e), "message: cause")
+		testutil.Equal(t, "%q", fmt.Sprintf("%q", e), `"message: cause"`)
+	})
 
-	inner := errors.New("inner")
-	middle := flam.NewWrappedError(inner, "middle")
-	if flam.NewWrappedError(middle, "outer").Unwrap() != middle {
-		t.Error("Unwrap() did not go back a single level")
-	}
+	t.Run("should unwrap a single level of the chain", func(t *testing.T) {
+		inner := errors.New("inner")
+		middle := flam.NewWrappedError(inner, "middle")
+		if flam.NewWrappedError(middle, "outer").Unwrap() != middle {
+			t.Error("Unwrap() did not go back a single level")
+		}
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -700,18 +732,20 @@ func Test_Error_With(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func Test_Error_ConcurrentUse(t *testing.T) {
-	base := flam.NewWrappedError(errors.New("cause"), "message", map[string]any{"nested": map[string]any{"k": "v"}})
-	var wg sync.WaitGroup
-	for i := range 32 {
-		wg.Go(func() {
-			_ = base.Error()
-			_ = base.Unwrap()
-			base.Context()["nested"].(map[string]any)["k"] = i
-			if base.With("worker", i).Context()["worker"] != i {
-				t.Errorf("worker %d: With() lost its field", i)
-			}
-		})
-	}
-	wg.Wait()
-	testutil.Context(t, base, map[string]any{"nested": map[string]any{"k": "v"}})
+	t.Run("should be safe for concurrent use, its context staying unchanged", func(t *testing.T) {
+		base := flam.NewWrappedError(errors.New("cause"), "message", map[string]any{"nested": map[string]any{"k": "v"}})
+		var wg sync.WaitGroup
+		for i := range 32 {
+			wg.Go(func() {
+				_ = base.Error()
+				_ = base.Unwrap()
+				base.Context()["nested"].(map[string]any)["k"] = i
+				if base.With("worker", i).Context()["worker"] != i {
+					t.Errorf("worker %d: With() lost its field", i)
+				}
+			})
+		}
+		wg.Wait()
+		testutil.Context(t, base, map[string]any{"nested": map[string]any{"k": "v"}})
+	})
 }

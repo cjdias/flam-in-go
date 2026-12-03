@@ -1,6 +1,8 @@
 package testutil_test
 
 import (
+	"fmt"
+	"runtime"
 	"testing"
 	"time"
 
@@ -72,9 +74,11 @@ func Test_Clock_Timer(t *testing.T) {
 	t.Run("should fire at once for a non-positive duration", func(t *testing.T) {
 		c := testutil.NewClock(start)
 		for _, d := range []time.Duration{0, -time.Second} {
-			v, ok := pending(c.NewTimer(d).C())
-			testutil.Equal(t, "fired", ok, true)
-			testutil.Equal(t, "value", v, start.Add(d))
+			t.Run(d.String(), func(t *testing.T) {
+				v, ok := pending(c.NewTimer(d).C())
+				testutil.Equal(t, "fired", ok, true)
+				testutil.Equal(t, "value", v, start.Add(d))
+			})
 		}
 	})
 
@@ -140,18 +144,19 @@ func Test_Clock_Timer(t *testing.T) {
 		testutil.Equal(t, "Stop() after running", timer.Stop(), false)
 	})
 
-	t.Run("should send once with After and block Sleep until Advance", func(t *testing.T) {
+	t.Run("should send once with After", func(t *testing.T) {
 		c := testutil.NewClock(start)
 		ch := c.After(time.Minute)
 		c.Advance(time.Minute)
 		v, _ := pending(ch)
 		testutil.Equal(t, "After()", v, start.Add(time.Minute))
+	})
 
+	t.Run("should block Sleep until Advance", func(t *testing.T) {
+		c := testutil.NewClock(start)
 		slept := make(chan struct{})
 		go func() { c.Sleep(time.Minute); close(slept) }()
-		for c.Timers() == 0 {
-			time.Sleep(time.Millisecond)
-		}
+		testutil.Eventually(t, "the timer of Sleep()", time.Second, func() bool { return c.Timers() > 0 })
 		select {
 		case <-slept:
 			t.Fatal("Sleep() returned before Advance()")
@@ -159,7 +164,10 @@ func Test_Clock_Timer(t *testing.T) {
 		}
 		c.Advance(time.Minute)
 		<-slept
-		c.Sleep(0) // returns at once
+	})
+
+	t.Run("should return at once from Sleep for a duration of zero", func(t *testing.T) {
+		testutil.NewClock(start).Sleep(0)
 	})
 }
 
@@ -204,6 +212,10 @@ func Test_Clock_Ticker(t *testing.T) {
 		testutil.Panics(t, "NewTicker(0)", func() { c.NewTicker(0) })
 		ticker := c.NewTicker(time.Minute)
 		testutil.Panics(t, "Reset(-1)", func() { ticker.Reset(-1) })
+	})
+
+	t.Run("should return a nil Tick channel for a non-positive period, and tick otherwise", func(t *testing.T) {
+		c := testutil.NewClock(start)
 		if c.Tick(0) != nil {
 			t.Fatal("Tick(0) is not nil")
 		}
@@ -212,4 +224,57 @@ func Test_Clock_Ticker(t *testing.T) {
 		_, ok := pending(ch)
 		testutil.Equal(t, "Tick() ticked", ok, true)
 	})
+}
+
+func Test_Eventually(t *testing.T) {
+	t.Run("should return once the condition holds", func(t *testing.T) {
+		calls := 0
+		testutil.Eventually(t, "the third call", time.Second, func() bool {
+			calls++
+			return calls == 3
+		})
+		testutil.Equal(t, "calls", calls, 3)
+	})
+
+	t.Run("should not poll a condition holding at once", func(t *testing.T) {
+		calls := 0
+		testutil.Eventually(t, "the first call", time.Second, func() bool {
+			calls++
+			return true
+		})
+		testutil.Equal(t, "calls", calls, 1)
+	})
+
+	t.Run("should fail and stop the test once the timeout passed", func(t *testing.T) {
+		rec := &recorder{}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			testutil.Eventually(rec, "never", 5*time.Millisecond, func() bool { return false })
+			rec.returned = true
+		}()
+		<-done
+		testutil.Equal(t, "failed", rec.Failed(), true)
+		testutil.Equal(t, "message", rec.message, "never not reached within 5ms")
+		testutil.Equal(t, "returned", rec.returned, false)
+	})
+}
+
+// recorder is a testing.TB recording a fatal failure, ending the goroutine
+// that reports it as the testing package does.
+type recorder struct {
+	testing.TB
+	message  string
+	failed   bool
+	returned bool
+}
+
+func (r *recorder) Helper() {}
+
+func (r *recorder) Failed() bool { return r.failed }
+
+func (r *recorder) Fatalf(format string, args ...any) {
+	r.failed = true
+	r.message = fmt.Sprintf(format, args...)
+	runtime.Goexit()
 }

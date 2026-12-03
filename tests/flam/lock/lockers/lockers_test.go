@@ -169,19 +169,7 @@ func (h *harness) expire(d time.Duration) {
 // the waits of Acquire create them from goroutines of their own.
 func waitTimers(t *testing.T, clock *testutil.Clock, n int) {
 	t.Helper()
-	eventually(t, fmt.Sprintf("%d timers", n), func() bool { return clock.Timers() == n })
-}
-
-// eventually waits for the condition, failing the test after 5s.
-func eventually(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	testutil.Eventually(t, fmt.Sprintf("%d timers", n), 5*time.Second, func() bool { return clock.Timers() == n })
 }
 
 // isLost reports whether the lost channel of the lock is closed.
@@ -249,29 +237,44 @@ func keyErr(id, key string) map[string]any {
 }
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "LockerConfigPath", lock.LockerConfigPath, "flam.lock.lockers")
-	testutil.Equal(t, "LockerCreatorGroup", lock.LockerCreatorGroup, "flam.lock.lockers.creator")
-	testutil.Equal(t, "ConfigFieldRetryInterval", lock.ConfigFieldRetryInterval, "retry_interval")
-	testutil.Equal(t, "ConfigFieldRetryJitter", lock.ConfigFieldRetryJitter, "retry_jitter")
-	testutil.Equal(t, "ConfigFieldAutoRefresh", lock.ConfigFieldAutoRefresh, "auto_refresh")
-	testutil.Equal(t, "DefaultRetryIntervalConfigPath", lock.DefaultRetryIntervalConfigPath, "flam.lock.defaults.lockers.retry_interval")
-	testutil.Equal(t, "DefaultRetryJitterConfigPath", lock.DefaultRetryJitterConfigPath, "flam.lock.defaults.lockers.retry_jitter")
-	testutil.Equal(t, "DefaultAutoRefreshConfigPath", lock.DefaultAutoRefreshConfigPath, "flam.lock.defaults.lockers.auto_refresh")
-	testutil.Equal(t, "DefaultRetryInterval", lock.DefaultRetryInterval, 100*time.Millisecond)
-	testutil.Equal(t, "DefaultRetryJitter", lock.DefaultRetryJitter, 50*time.Millisecond)
-	testutil.Equal(t, "DefaultAutoRefresh", lock.DefaultAutoRefresh, true)
-	testutil.Equal(t, "ErrorFieldID", lock.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldKey", lock.ErrorFieldKey, "key")
-	for sentinel, text := range map[error]string{
-		lock.ErrInvalidKey:  "invalid lock key",
-		lock.ErrInvalidTTL:  "invalid lock ttl",
-		lock.ErrNotAcquired: "lock not acquired",
-		lock.ErrNotHeld:     "lock not held",
-		lock.ErrStorage:     "lock storage failure",
-		lock.ErrClosed:      "locker closed",
-	} {
-		testutil.Equal(t, "sentinel", sentinel.Error(), text)
-	}
+	t.Run("should declare the configuration paths and fields", func(t *testing.T) {
+		testutil.Equal(t, "LockerConfigPath", lock.LockerConfigPath, "flam.lock.lockers")
+		testutil.Equal(t, "LockerDefaultsConfigPath", lock.LockerDefaultsConfigPath, "flam.lock.defaults.lockers")
+		testutil.Equal(t, "LockerCreatorGroup", lock.LockerCreatorGroup, "flam.lock.lockers.creator")
+		testutil.Equal(t, "ConfigFieldRetryInterval", lock.ConfigFieldRetryInterval, "retry_interval")
+		testutil.Equal(t, "ConfigFieldRetryJitter", lock.ConfigFieldRetryJitter, "retry_jitter")
+		testutil.Equal(t, "ConfigFieldAutoRefresh", lock.ConfigFieldAutoRefresh, "auto_refresh")
+		testutil.Equal(t, "DefaultRetryIntervalConfigPath", lock.DefaultRetryIntervalConfigPath, "flam.lock.defaults.lockers.retry_interval")
+		testutil.Equal(t, "DefaultRetryJitterConfigPath", lock.DefaultRetryJitterConfigPath, "flam.lock.defaults.lockers.retry_jitter")
+		testutil.Equal(t, "DefaultAutoRefreshConfigPath", lock.DefaultAutoRefreshConfigPath, "flam.lock.defaults.lockers.auto_refresh")
+	})
+
+	t.Run("should declare the defaults", func(t *testing.T) {
+		testutil.Equal(t, "DefaultRetryInterval", lock.DefaultRetryInterval, 100*time.Millisecond)
+		testutil.Equal(t, "DefaultRetryJitter", lock.DefaultRetryJitter, 50*time.Millisecond)
+		testutil.Equal(t, "DefaultAutoRefresh", lock.DefaultAutoRefresh, true)
+	})
+
+	t.Run("should declare the error fields", func(t *testing.T) {
+		testutil.Equal(t, "ErrorFieldID", lock.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldKey", lock.ErrorFieldKey, "key")
+	})
+
+	t.Run("should declare the sentinels with their messages", func(t *testing.T) {
+		for _, c := range []struct {
+			sentinel error
+			text     string
+		}{
+			{lock.ErrInvalidKey, "invalid lock key"},
+			{lock.ErrInvalidTTL, "invalid lock ttl"},
+			{lock.ErrNotAcquired, "lock not acquired"},
+			{lock.ErrNotHeld, "lock not held"},
+			{lock.ErrStorage, "lock storage failure"},
+			{lock.ErrClosed, "locker closed"},
+		} {
+			testutil.Equal(t, "sentinel", c.sentinel.Error(), c.text)
+		}
+	})
 }
 
 func Test_Bundles(t *testing.T) {
@@ -333,14 +336,20 @@ func Test_Bundles(t *testing.T) {
 	})
 
 	t.Run("should provide the creators", func(t *testing.T) {
-		for id, b := range map[string]flam.IBundle{
-			"flam.lock.lockers.redis":  redis.NewBundle(),
-			"flam.lock.lockers.memory": memory.NewBundle(),
+		for _, c := range []struct {
+			name   string
+			id     string
+			bundle flam.IBundle
+		}{
+			{"redis locker", "flam.lock.lockers.redis", redis.NewBundle()},
+			{"memory locker", "flam.lock.lockers.memory", memory.NewBundle()},
 		} {
-			testutil.Equal(t, "Id()", b.Id(), id)
-			app := testutil.NewApp()
-			testutil.NoError(t, app.RegisterBundle(b))
-			testutil.Equal(t, "calls", app.Calls(), []string{"bundle:" + id, "provider/1"})
+			t.Run(c.name, func(t *testing.T) {
+				testutil.Equal(t, "Id()", c.bundle.Id(), c.id)
+				app := testutil.NewApp()
+				testutil.NoError(t, app.RegisterBundle(c.bundle))
+				testutil.Equal(t, "calls", app.Calls(), []string{"bundle:" + c.id, "provider/1"})
+			})
 		}
 	})
 

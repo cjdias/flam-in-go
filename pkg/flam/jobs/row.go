@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/plugin/dbresolver"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/migration"
@@ -65,12 +66,13 @@ func (Row) TableName() string {
 
 // Migrate creates or updates the [Table] table of the database, as the
 // queues do when created unless their [ConfigFieldMigrate] field is false,
-// failing with the error wrapping [ErrMigrate].
+// failing with the error wrapping [ErrMigrate]. It reads the schema from
+// the write sources, never from a read replica.
 func Migrate(
 	db *gorm.DB,
 ) error {
-	if err := db.AutoMigrate(&Row{}); err != nil {
-		return newErr(ErrMigrate, migrateMessage, err)
+	if err := db.Clauses(dbresolver.Write).AutoMigrate(&Row{}); err != nil {
+		return newErrMigrate(migrateMessage, err)
 	}
 	return nil
 }

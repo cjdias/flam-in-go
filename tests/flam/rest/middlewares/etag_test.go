@@ -79,13 +79,21 @@ func Test_Etag_Bundle(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			rest.MiddlewareConfigPath + "." + etag.Id: container.Bag{factory.ConfigFieldDriver: etag.Driver},
-			etag.DefaultMaxSizeConfigPath:             1048576,
-			etag.DefaultStrongConfigPath:              false,
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{rest.MiddlewareConfigPath + "." + etag.Id, container.Bag{factory.ConfigFieldDriver: etag.Driver}},
+			{etag.DefaultMaxSizeConfigPath, 1048576},
+			{etag.DefaultStrongConfigPath, false},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.path, func(t *testing.T) {
+				testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+			})
 		}
+	})
+
+	t.Run("should declare the constants", func(t *testing.T) {
 		for got, want := range map[string]string{
 			etag.Driver:                   "flam.rest.middlewares.driver.etag",
 			etag.DefaultMaxSizeConfigPath: "flam.rest.defaults.middlewares.etag.max_size",
@@ -97,6 +105,10 @@ func Test_Etag_Bundle(t *testing.T) {
 		}
 		testutil.Equal(t, "Id", etag.Id, "etag")
 		testutil.Equal(t, "TagLength", etag.TagLength, 16)
+	})
+
+	t.Run("should fail to configure over a scalar", func(t *testing.T) {
+		b := etag.NewBundle()
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
 		}
@@ -127,69 +139,75 @@ func Test_Etag(t *testing.T) {
 
 	t.Run("should answer the matching conditional requests with a 304", func(t *testing.T) {
 		tag, strong := tagOf("hello"), strongTagOf("hello")
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name        string
 			method      string
 			ifNoneMatch []string
 			status      int
 		}{
-			"strong":           {http.MethodGet, []string{strong}, http.StatusNotModified},
-			"weak":             {http.MethodGet, []string{"W/" + strong}, http.StatusNotModified},
-			"listed":           {http.MethodGet, []string{`"a", W/"b",` + strong}, http.StatusNotModified},
-			"second header":    {http.MethodGet, []string{`"a"`, " " + strong}, http.StatusNotModified},
-			"any":              {http.MethodGet, []string{"*"}, http.StatusNotModified},
-			"HEAD":             {http.MethodHead, []string{strong}, http.StatusNotModified},
-			"other":            {http.MethodGet, []string{`"a", W/"b"`}, http.StatusOK},
-			"empty":            {http.MethodGet, []string{" , "}, http.StatusOK},
-			"unquoted":         {http.MethodGet, []string{"abc, " + strong}, http.StatusOK},
-			"weak unquoted":    {http.MethodGet, []string{"W/abc, " + strong}, http.StatusOK},
-			"weak alone":       {http.MethodGet, []string{"W/"}, http.StatusOK},
-			"unterminated":     {http.MethodGet, []string{`"abc`}, http.StatusOK},
-			"no header":        {http.MethodGet, nil, http.StatusOK},
-			"prefix of tag":    {http.MethodGet, []string{strong[:10] + `"`}, http.StatusOK},
-			"tag without list": {http.MethodGet, []string{strong + strong}, http.StatusNotModified},
+			{"strong", http.MethodGet, []string{strong}, http.StatusNotModified},
+			{"weak", http.MethodGet, []string{"W/" + strong}, http.StatusNotModified},
+			{"listed", http.MethodGet, []string{`"a", W/"b",` + strong}, http.StatusNotModified},
+			{"second header", http.MethodGet, []string{`"a"`, " " + strong}, http.StatusNotModified},
+			{"any", http.MethodGet, []string{"*"}, http.StatusNotModified},
+			{"HEAD", http.MethodHead, []string{strong}, http.StatusNotModified},
+			{"other", http.MethodGet, []string{`"a", W/"b"`}, http.StatusOK},
+			{"empty", http.MethodGet, []string{" , "}, http.StatusOK},
+			{"unquoted", http.MethodGet, []string{"abc, " + strong}, http.StatusOK},
+			{"weak unquoted", http.MethodGet, []string{"W/abc, " + strong}, http.StatusOK},
+			{"weak alone", http.MethodGet, []string{"W/"}, http.StatusOK},
+			{"unterminated", http.MethodGet, []string{`"abc`}, http.StatusOK},
+			{"no header", http.MethodGet, nil, http.StatusOK},
+			{"prefix of tag", http.MethodGet, []string{strong[:10] + `"`}, http.StatusOK},
+			{"tag without list", http.MethodGet, []string{strong + strong}, http.StatusNotModified},
 		} {
-			rec := httptest.NewRecorder()
-			var status int
-			serveEtag(newEtag(t, container.Bag{}), rec, tc.method, func(w http.ResponseWriter, req *http.Request) {
-				writeText(http.Header{"Content-Length": {"5"}, "Content-Encoding": {"identity"}, "Last-Modified": {"x"}, "Cache-Control": {"no-cache"}}, "hello")(w, req)
-				status = w.(flam.IRestResponseWriter).Status()
-			}, tc.ifNoneMatch...)
-			testutil.Equal(t, name+" status", rec.Code, tc.status)
-			testutil.Equal(t, name+" recorded status", status, http.StatusOK)
-			if tc.status == http.StatusOK {
-				testutil.Equal(t, name+" body", rec.Body.String(), "hello")
-				testutil.Equal(t, name+" header", rec.Header(), http.Header{
-					"Content-Type": {"text/plain"}, "Content-Length": {"5"}, "Content-Encoding": {"identity"},
-					"Last-Modified": {"x"}, "Cache-Control": {"no-cache"}, "Etag": {tag},
-				})
-				continue
-			}
-			testutil.Equal(t, name+" body", rec.Body.Len(), 0)
-			testutil.Equal(t, name+" header", rec.Header(), http.Header{"Cache-Control": {"no-cache"}, "Etag": {tag}})
+			t.Run(tc.name, func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				var status int
+				serveEtag(newEtag(t, container.Bag{}), rec, tc.method, func(w http.ResponseWriter, req *http.Request) {
+					writeText(http.Header{"Content-Length": {"5"}, "Content-Encoding": {"identity"}, "Last-Modified": {"x"}, "Cache-Control": {"no-cache"}}, "hello")(w, req)
+					status = w.(flam.IRestResponseWriter).Status()
+				}, tc.ifNoneMatch...)
+				testutil.Equal(t, "status", rec.Code, tc.status)
+				testutil.Equal(t, "recorded status", status, http.StatusOK)
+				if tc.status == http.StatusOK {
+					testutil.Equal(t, "body", rec.Body.String(), "hello")
+					testutil.Equal(t, "header", rec.Header(), http.Header{
+						"Content-Type": {"text/plain"}, "Content-Length": {"5"}, "Content-Encoding": {"identity"},
+						"Last-Modified": {"x"}, "Cache-Control": {"no-cache"}, "Etag": {tag},
+					})
+					return
+				}
+				testutil.Equal(t, "body", rec.Body.Len(), 0)
+				testutil.Equal(t, "header", rec.Header(), http.Header{"Cache-Control": {"no-cache"}, "Etag": {tag}})
+			})
 		}
 	})
 
 	t.Run("should tag with weak tags unless strong", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name   string
 			fields container.Bag
 			values map[string]any
 			tag    string
 		}{
-			"default":        {container.Bag{}, nil, tagOf("hello")},
-			"strong":         {container.Bag{etag.ConfigFieldStrong: true}, nil, strongTagOf("hello")},
-			"weak":           {container.Bag{etag.ConfigFieldStrong: false}, map[string]any{etag.DefaultStrongConfigPath: true}, tagOf("hello")},
-			"strong default": {container.Bag{}, map[string]any{etag.DefaultStrongConfigPath: true}, strongTagOf("hello")},
+			{"default", container.Bag{}, nil, tagOf("hello")},
+			{"strong", container.Bag{etag.ConfigFieldStrong: true}, nil, strongTagOf("hello")},
+			{"weak", container.Bag{etag.ConfigFieldStrong: false}, map[string]any{etag.DefaultStrongConfigPath: true}, tagOf("hello")},
+			{"strong default", container.Bag{}, map[string]any{etag.DefaultStrongConfigPath: true}, strongTagOf("hello")},
 		} {
-			m, err := createEtag(t, tc.fields, tc.values)
-			testutil.NoError(t, err)
-			rec := httptest.NewRecorder()
-			serveEtag(m, rec, http.MethodGet, writeText(nil, "hello"))
-			testutil.Equal(t, name+" tag", rec.Header().Get("ETag"), tc.tag)
-			for _, ifNoneMatch := range []string{tagOf("hello"), strongTagOf("hello")} {
-				rec = httptest.NewRecorder()
-				serveEtag(m, rec, http.MethodGet, writeText(nil, "hello"), ifNoneMatch)
-				testutil.Equal(t, name+" status of "+ifNoneMatch, rec.Code, http.StatusNotModified)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				m, err := createEtag(t, tc.fields, tc.values)
+				testutil.NoError(t, err)
+				rec := httptest.NewRecorder()
+				serveEtag(m, rec, http.MethodGet, writeText(nil, "hello"))
+				testutil.Equal(t, "tag", rec.Header().Get("ETag"), tc.tag)
+				for _, ifNoneMatch := range []string{tagOf("hello"), strongTagOf("hello")} {
+					rec = httptest.NewRecorder()
+					serveEtag(m, rec, http.MethodGet, writeText(nil, "hello"), ifNoneMatch)
+					testutil.Equal(t, "status of "+ifNoneMatch, rec.Code, http.StatusNotModified)
+				}
+			})
 		}
 	})
 
@@ -235,43 +253,46 @@ func Test_Etag(t *testing.T) {
 	})
 
 	t.Run("should keep the tag the handler set", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name        string
 			before      bool
 			ifNoneMatch []string
 			status      int
 		}{
-			"before, unconditional": {true, nil, http.StatusOK},
-			"before, matching":      {true, []string{`"own"`}, http.StatusNotModified},
-			"before, other":         {true, []string{`"other"`}, http.StatusOK},
-			"after, unconditional":  {false, nil, http.StatusOK},
-			"after, matching":       {false, []string{`"own"`}, http.StatusNotModified},
+			{"before, unconditional", true, nil, http.StatusOK},
+			{"before, matching", true, []string{`"own"`}, http.StatusNotModified},
+			{"before, other", true, []string{`"other"`}, http.StatusOK},
+			{"after, unconditional", false, nil, http.StatusOK},
+			{"after, matching", false, []string{`"own"`}, http.StatusNotModified},
 		} {
-			rec := httptest.NewRecorder()
-			var sent int
-			var n int
-			serveEtag(newEtag(t, container.Bag{}), rec, http.MethodGet, func(w http.ResponseWriter, _ *http.Request) {
-				if tc.before {
-					w.Header().Set("ETag", `W/"own"`)
+			t.Run(tc.name, func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				var sent int
+				var n int
+				serveEtag(newEtag(t, container.Bag{}), rec, http.MethodGet, func(w http.ResponseWriter, _ *http.Request) {
+					if tc.before {
+						w.Header().Set("ETag", `W/"own"`)
+					}
+					n, _ = w.Write([]byte("hello"))
+					sent = rec.Body.Len()
+					if !tc.before {
+						w.Header().Set("ETag", `W/"own"`)
+					}
+				}, tc.ifNoneMatch...)
+				testutil.Equal(t, "status", rec.Code, tc.status)
+				testutil.Equal(t, "written", n, 5)
+				testutil.Equal(t, "tag", rec.Header().Get("ETag"), `W/"own"`)
+				if tc.before && tc.status == http.StatusOK {
+					testutil.Equal(t, "unbuffered", sent, 5)
+				} else {
+					testutil.Equal(t, "buffered", sent, 0)
 				}
-				n, _ = w.Write([]byte("hello"))
-				sent = rec.Body.Len()
-				if !tc.before {
-					w.Header().Set("ETag", `W/"own"`)
+				if tc.status == http.StatusOK {
+					testutil.Equal(t, "body", rec.Body.String(), "hello")
+				} else {
+					testutil.Equal(t, "body", rec.Body.Len(), 0)
 				}
-			}, tc.ifNoneMatch...)
-			testutil.Equal(t, name+" status", rec.Code, tc.status)
-			testutil.Equal(t, name+" written", n, 5)
-			testutil.Equal(t, name+" tag", rec.Header().Get("ETag"), `W/"own"`)
-			if tc.before && tc.status == http.StatusOK {
-				testutil.Equal(t, name+" unbuffered", sent, 5)
-			} else {
-				testutil.Equal(t, name+" buffered", sent, 0)
-			}
-			if tc.status == http.StatusOK {
-				testutil.Equal(t, name+" body", rec.Body.String(), "hello")
-			} else {
-				testutil.Equal(t, name+" body", rec.Body.Len(), 0)
-			}
+			})
 		}
 	})
 
@@ -301,26 +322,29 @@ func Test_Etag(t *testing.T) {
 	})
 
 	t.Run("should send as they are the other responses", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name   string
 			method string
 			status int
 		}{
-			"POST":      {http.MethodPost, http.StatusOK},
-			"created":   {http.MethodGet, http.StatusCreated},
-			"not found": {http.MethodGet, http.StatusNotFound},
+			{"POST", http.MethodPost, http.StatusOK},
+			{"created", http.MethodGet, http.StatusCreated},
+			{"not found", http.MethodGet, http.StatusNotFound},
 		} {
-			rec := httptest.NewRecorder()
-			var sent int
-			serveEtag(newEtag(t, container.Bag{}), rec, tc.method, func(w http.ResponseWriter, _ *http.Request) {
-				w.WriteHeader(tc.status)
-				w.WriteHeader(http.StatusTeapot)
-				_, _ = w.Write([]byte("hello"))
-				sent = rec.Body.Len()
-			}, "*")
-			testutil.Equal(t, name+" status", rec.Code, tc.status)
-			testutil.Equal(t, name+" unbuffered", sent, 5)
-			testutil.Equal(t, name+" tag", rec.Header().Get("ETag"), "")
-			testutil.Equal(t, name+" body", rec.Body.String(), "hello")
+			t.Run(tc.name, func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				var sent int
+				serveEtag(newEtag(t, container.Bag{}), rec, tc.method, func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(tc.status)
+					w.WriteHeader(http.StatusTeapot)
+					_, _ = w.Write([]byte("hello"))
+					sent = rec.Body.Len()
+				}, "*")
+				testutil.Equal(t, "status", rec.Code, tc.status)
+				testutil.Equal(t, "unbuffered", sent, 5)
+				testutil.Equal(t, "tag", rec.Header().Get("ETag"), "")
+				testutil.Equal(t, "body", rec.Body.String(), "hello")
+			})
 		}
 	})
 
@@ -334,12 +358,20 @@ func Test_Etag(t *testing.T) {
 
 	t.Run("should send untagged a body longer than the maximum size", func(t *testing.T) {
 		m := newEtag(t, container.Bag{etag.ConfigFieldMaxSize: 4})
-		for name, parts := range map[string][]int{"whole": nil, "parts": {2, 2}} {
-			rec := httptest.NewRecorder()
-			serveEtag(m, rec, http.MethodGet, writeText(nil, "hello", parts...), "*")
-			testutil.Equal(t, name+" status", rec.Code, http.StatusOK)
-			testutil.Equal(t, name+" tag", rec.Header().Get("ETag"), "")
-			testutil.Equal(t, name+" body", rec.Body.String(), "hello")
+		for _, tc := range []struct {
+			name  string
+			parts []int
+		}{
+			{"whole", nil},
+			{"parts", []int{2, 2}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				serveEtag(m, rec, http.MethodGet, writeText(nil, "hello", tc.parts...), "*")
+				testutil.Equal(t, "status", rec.Code, http.StatusOK)
+				testutil.Equal(t, "tag", rec.Header().Get("ETag"), "")
+				testutil.Equal(t, "body", rec.Body.String(), "hello")
+			})
 		}
 
 		rec := httptest.NewRecorder()
@@ -389,23 +421,31 @@ func Test_Etag(t *testing.T) {
 	})
 
 	t.Run("should fail the writes failing", func(t *testing.T) {
-		for name, parts := range map[string][]int{"spilled": {3}, "plain": {3, 2}} {
-			var errs []error
-			serveEtag(newEtag(t, container.Bag{etag.ConfigFieldMaxSize: 4}), failingRecorder{httptest.NewRecorder()}, http.MethodGet,
-				func(w http.ResponseWriter, _ *http.Request) {
-					data := []byte("hello world")
-					for _, size := range parts {
-						n, err := w.Write(data[:size])
-						if err != nil {
-							testutil.Equal(t, name+" written", n, 0)
+		for _, tc := range []struct {
+			name  string
+			parts []int
+		}{
+			{"spilled", []int{3}},
+			{"plain", []int{3, 2}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var errs []error
+				serveEtag(newEtag(t, container.Bag{etag.ConfigFieldMaxSize: 4}), failingRecorder{httptest.NewRecorder()}, http.MethodGet,
+					func(w http.ResponseWriter, _ *http.Request) {
+						data := []byte("hello world")
+						for _, size := range tc.parts {
+							n, err := w.Write(data[:size])
+							if err != nil {
+								testutil.Equal(t, "written", n, 0)
+							}
+							errs = append(errs, err)
+							data = data[size:]
 						}
+						_, err := w.Write(data)
 						errs = append(errs, err)
-						data = data[size:]
-					}
-					_, err := w.Write(data)
-					errs = append(errs, err)
-				})
-			testutil.Equal(t, name+" error", errors.Is(errs[len(errs)-1], errBoom), true)
+					})
+				testutil.Equal(t, "error", errors.Is(errs[len(errs)-1], errBoom), true)
+			})
 		}
 	})
 
@@ -437,22 +477,26 @@ func Test_Etag(t *testing.T) {
 		testutil.Equal(t, "body", rec.Body.String(), "hello")
 	})
 
-	t.Run("should take the field, then its defaults", func(t *testing.T) {
+	t.Run("should take the default maximum size when the field is missing", func(t *testing.T) {
 		m, err := createEtag(t, container.Bag{}, map[string]any{etag.DefaultMaxSizeConfigPath: 2})
 		testutil.NoError(t, err)
 		rec := httptest.NewRecorder()
 		serveEtag(m, rec, http.MethodGet, writeText(nil, "abc"))
 		testutil.Equal(t, "default tag", rec.Header().Get("ETag"), "")
+	})
 
-		m, err = createEtag(t, container.Bag{etag.ConfigFieldMaxSize: 3}, map[string]any{etag.DefaultMaxSizeConfigPath: 2})
+	t.Run("should take the maximum size field over its default", func(t *testing.T) {
+		m, err := createEtag(t, container.Bag{etag.ConfigFieldMaxSize: 3}, map[string]any{etag.DefaultMaxSizeConfigPath: 2})
 		testutil.NoError(t, err)
-		rec = httptest.NewRecorder()
+		rec := httptest.NewRecorder()
 		serveEtag(m, rec, http.MethodGet, writeText(nil, "abc"))
 		testutil.Equal(t, "field tag", rec.Header().Get("ETag"), tagOf("abc"))
+	})
 
-		m, err = create(t, bare{etag.NewBundle()}, etag.Driver, container.Bag{}, nil, deps{})
+	t.Run("should use the built-in maximum size when the default is missing", func(t *testing.T) {
+		m, err := create(t, bare{etag.NewBundle()}, etag.Driver, container.Bag{}, nil, deps{})
 		testutil.NoError(t, err)
-		rec = httptest.NewRecorder()
+		rec := httptest.NewRecorder()
 		big := string(make([]byte, 1<<20))
 		serveEtag(m, rec, http.MethodGet, writeText(nil, big))
 		testutil.Equal(t, "built-in tag", rec.Header().Get("ETag"), tagOf(big))
@@ -461,22 +505,27 @@ func Test_Etag(t *testing.T) {
 		testutil.Equal(t, "built-in longer tag", rec.Header().Get("ETag"), "")
 	})
 
-	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for _, value := range []any{0, -1, "1", 1.5} {
-			_, err := createEtag(t, container.Bag{etag.ConfigFieldMaxSize: value}, nil)
-			testutil.Error(t, errors.Unwrap(err), etag.ErrInvalidField,
-				"unable to create etag rest middleware: invalid etag rest middleware field",
-				map[string]any{etag.ErrorFieldID: "main", etag.ErrorFieldField: etag.ConfigFieldMaxSize})
-		}
-		_, err := createEtag(t, container.Bag{}, map[string]any{etag.DefaultMaxSizeConfigPath: "x"})
-		testutil.Error(t, errors.Unwrap(err), etag.ErrInvalidField,
-			"unable to create etag rest middleware: invalid etag rest middleware field",
-			map[string]any{etag.ErrorFieldID: "main", etag.ErrorFieldField: etag.ConfigFieldMaxSize})
-		for _, value := range []any{"true", 1} {
-			_, err = createEtag(t, container.Bag{etag.ConfigFieldStrong: value}, nil)
-			testutil.Error(t, errors.Unwrap(err), etag.ErrInvalidField,
-				"unable to create etag rest middleware: invalid etag rest middleware field",
-				map[string]any{etag.ErrorFieldID: "main", etag.ErrorFieldField: etag.ConfigFieldStrong})
+	t.Run("should fail with an invalid field or default", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+			values map[string]any
+			field  string
+		}{
+			{"zero maximum size", container.Bag{etag.ConfigFieldMaxSize: 0}, nil, etag.ConfigFieldMaxSize},
+			{"negative maximum size", container.Bag{etag.ConfigFieldMaxSize: -1}, nil, etag.ConfigFieldMaxSize},
+			{"string maximum size", container.Bag{etag.ConfigFieldMaxSize: "1"}, nil, etag.ConfigFieldMaxSize},
+			{"fractional maximum size", container.Bag{etag.ConfigFieldMaxSize: 1.5}, nil, etag.ConfigFieldMaxSize},
+			{"string maximum size default", container.Bag{}, map[string]any{etag.DefaultMaxSizeConfigPath: "x"}, etag.ConfigFieldMaxSize},
+			{"string strong", container.Bag{etag.ConfigFieldStrong: "true"}, nil, etag.ConfigFieldStrong},
+			{"number strong", container.Bag{etag.ConfigFieldStrong: 1}, nil, etag.ConfigFieldStrong},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := createEtag(t, tc.fields, tc.values)
+				testutil.Error(t, errors.Unwrap(err), etag.ErrInvalidField,
+					"unable to create etag rest middleware: invalid etag rest middleware field",
+					map[string]any{etag.ErrorFieldID: "main", etag.ErrorFieldField: tc.field})
+			})
 		}
 	})
 

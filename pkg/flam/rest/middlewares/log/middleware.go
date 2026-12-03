@@ -138,7 +138,8 @@ func (m *middleware) read(
 
 // body stores the body in the bag, with the truncation flag when it is
 // truncated, or else its JSON decoding when JSON bodies are decoded, the
-// content type is JSON and it decodes.
+// content type is JSON and it decodes, the values of its keys listed by
+// the redacted params being redacted, in the decoding as in the body.
 func (m *middleware) body(
 	bag container.Bag,
 	body []byte,
@@ -153,9 +154,40 @@ func (m *middleware) body(
 	if m.parseJSON && isJSON {
 		var decoded any
 		if json.Unmarshal(body, &decoded) == nil {
+			if m.redact(decoded) {
+				// a decoded JSON value always encodes
+				redacted, _ := json.Marshal(decoded)
+				bag[ContextFieldBody] = string(redacted)
+			}
 			bag[ContextFieldBodyJSON] = decoded
 		}
 	}
+}
+
+// redact replaces, in place, the values of the keys of the objects of the
+// decoded JSON value listed by the redacted params, whatever their case,
+// with [RedactedValue], walking down the nested objects and arrays,
+// reporting whether it replaced any.
+func (m *middleware) redact(
+	decoded any,
+) bool {
+	redacted := false
+	switch v := decoded.(type) {
+	case map[string]any:
+		for key, item := range v {
+			if _, ok := m.redactParams[strings.ToLower(key)]; ok {
+				v[key] = RedactedValue
+				redacted = true
+				continue
+			}
+			redacted = m.redact(item) || redacted
+		}
+	case []any:
+		for _, item := range v {
+			redacted = m.redact(item) || redacted
+		}
+	}
+	return redacted
 }
 
 // headers returns the bag of the headers, each name holding its value, or

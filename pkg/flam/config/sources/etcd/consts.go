@@ -2,10 +2,60 @@ package etcd
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/config"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.config.sources.etcd"
+
+// Configuration paths of the values taken by the fields missing from a
+// source configuration.
+const (
+	// DefaultPriorityConfigPath is the path of the default of
+	// [ConfigFieldPriority], 0 unless changed.
+	DefaultPriorityConfigPath = config.SourceDefaultsConfigPath + ".etcd.priority"
+
+	// DefaultReloadConfigPath is the path of the default of
+	// [ConfigFieldReload], true unless changed.
+	DefaultReloadConfigPath = config.SourceDefaultsConfigPath + ".etcd.reload"
+
+	// DefaultEndpointsConfigPath is the path of the default of
+	// [ConfigFieldEndpoints], ["127.0.0.1:2379"] unless changed.
+	DefaultEndpointsConfigPath = config.SourceDefaultsConfigPath + ".etcd.endpoints"
+
+	// DefaultUsernameConfigPath is the path of the default of
+	// [ConfigFieldUsername], empty unless changed.
+	DefaultUsernameConfigPath = config.SourceDefaultsConfigPath + ".etcd.username"
+
+	// DefaultPasswordConfigPath is the path of the default of
+	// [ConfigFieldPassword], empty unless changed.
+	DefaultPasswordConfigPath = config.SourceDefaultsConfigPath + ".etcd.password"
+
+	// DefaultParserConfigPath is the path of the default of
+	// [ConfigFieldParser], "json" unless changed.
+	DefaultParserConfigPath = config.SourceDefaultsConfigPath + ".etcd.parser"
+
+	// DefaultTimeoutConfigPath is the path of the default of
+	// [ConfigFieldTimeout], 10 seconds unless changed.
+	DefaultTimeoutConfigPath = config.SourceDefaultsConfigPath + ".etcd.timeout"
+
+	// DefaultCAFileConfigPath is the path of the default of
+	// [ConfigFieldCAFile], empty unless changed.
+	DefaultCAFileConfigPath = config.SourceDefaultsConfigPath + ".etcd.ca_file"
+
+	// DefaultCertFileConfigPath is the path of the default of
+	// [ConfigFieldCertFile], empty unless changed.
+	DefaultCertFileConfigPath = config.SourceDefaultsConfigPath + ".etcd.cert_file"
+
+	// DefaultKeyFileConfigPath is the path of the default of
+	// [ConfigFieldKeyFile], empty unless changed.
+	DefaultKeyFileConfigPath = config.SourceDefaultsConfigPath + ".etcd.key_file"
+
+	// DefaultSkipVerifyConfigPath is the path of the default of
+	// [ConfigFieldSkipVerify], false unless changed.
+	DefaultSkipVerifyConfigPath = config.SourceDefaultsConfigPath + ".etcd.skip_verify"
+)
 
 // Driver is the driver name of the etcd sources, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -73,54 +123,6 @@ const (
 	// ConfigFieldSkipVerify is the field holding the bool telling whether
 	// the certificates of the cluster are not verified.
 	ConfigFieldSkipVerify = "skip_verify"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// source configuration.
-const (
-	// DefaultPriorityConfigPath is the path of the default of
-	// [ConfigFieldPriority], 0 unless changed.
-	DefaultPriorityConfigPath = "flam.config.defaults.sources.etcd.priority"
-
-	// DefaultReloadConfigPath is the path of the default of
-	// [ConfigFieldReload], true unless changed.
-	DefaultReloadConfigPath = "flam.config.defaults.sources.etcd.reload"
-
-	// DefaultEndpointsConfigPath is the path of the default of
-	// [ConfigFieldEndpoints], ["127.0.0.1:2379"] unless changed.
-	DefaultEndpointsConfigPath = "flam.config.defaults.sources.etcd.endpoints"
-
-	// DefaultUsernameConfigPath is the path of the default of
-	// [ConfigFieldUsername], empty unless changed.
-	DefaultUsernameConfigPath = "flam.config.defaults.sources.etcd.username"
-
-	// DefaultPasswordConfigPath is the path of the default of
-	// [ConfigFieldPassword], empty unless changed.
-	DefaultPasswordConfigPath = "flam.config.defaults.sources.etcd.password"
-
-	// DefaultParserConfigPath is the path of the default of
-	// [ConfigFieldParser], "json" unless changed.
-	DefaultParserConfigPath = "flam.config.defaults.sources.etcd.parser"
-
-	// DefaultTimeoutConfigPath is the path of the default of
-	// [ConfigFieldTimeout], 10 seconds unless changed.
-	DefaultTimeoutConfigPath = "flam.config.defaults.sources.etcd.timeout"
-
-	// DefaultCAFileConfigPath is the path of the default of
-	// [ConfigFieldCAFile], empty unless changed.
-	DefaultCAFileConfigPath = "flam.config.defaults.sources.etcd.ca_file"
-
-	// DefaultCertFileConfigPath is the path of the default of
-	// [ConfigFieldCertFile], empty unless changed.
-	DefaultCertFileConfigPath = "flam.config.defaults.sources.etcd.cert_file"
-
-	// DefaultKeyFileConfigPath is the path of the default of
-	// [ConfigFieldKeyFile], empty unless changed.
-	DefaultKeyFileConfigPath = "flam.config.defaults.sources.etcd.key_file"
-
-	// DefaultSkipVerifyConfigPath is the path of the default of
-	// [ConfigFieldSkipVerify], false unless changed.
-	DefaultSkipVerifyConfigPath = "flam.config.defaults.sources.etcd.skip_verify"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator and

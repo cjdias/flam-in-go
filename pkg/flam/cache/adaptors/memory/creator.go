@@ -84,14 +84,14 @@ func (c *creator) Create(
 
 	serializer, err := c.serializers.Get(serializerID)
 	if err != nil {
-		return nil, newErrJoined(ErrSerializer, creatorCreateMessage, id, ErrorFieldSerializer, serializerID, err)
+		return nil, newErrSerializer(creatorCreateMessage, id, serializerID, err)
 	}
 	keyGenerator, err := c.keyGenerators.Get(keyGeneratorID)
 	if err != nil {
-		return nil, newErrJoined(ErrKeyGenerator, creatorCreateMessage, id, ErrorFieldKeyGenerator, keyGeneratorID, err)
+		return nil, newErrKeyGenerator(creatorCreateMessage, id, keyGeneratorID, err)
 	}
 	if c.clock == nil {
-		return nil, newErrNil(ErrClock, creatorCreateMessage, id)
+		return nil, newErrClock(creatorCreateMessage, id)
 	}
 	return NewAdaptor(id, keyGenerator, serializer, c.clock, maxEntries, sweepPeriod)
 }

@@ -38,6 +38,8 @@ func (b *bundleImpl) Config(
 	for path, value := range map[string]any{
 		rest.MiddlewareConfigPath + "." + Id: container.Bag{factory.ConfigFieldDriver: Driver},
 		DefaultTimeoutConfigPath:             defaultTimeout.String(),
+		DefaultChannelConfigPath:             defaultChannel,
+		DefaultLevelConfigPath:               defaultLevel.String(),
 	} {
 		if err := bag.Set(path, value); err != nil {
 			return err

@@ -1,7 +1,21 @@
 package redis
 
+import "github.com/cjdias/flam-in-go/pkg/flam/lock"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.lock.lockers.redis"
+
+// Configuration paths of the values taken by the fields missing from a
+// locker configuration.
+const (
+	// DefaultConnectionConfigPath is the path of the default of
+	// [ConfigFieldConnection], "default" unless set.
+	DefaultConnectionConfigPath = lock.LockerDefaultsConfigPath + ".redis.connection"
+
+	// DefaultPrefixConfigPath is the path of the default of
+	// [ConfigFieldPrefix], "lock:" unless set.
+	DefaultPrefixConfigPath = lock.LockerDefaultsConfigPath + ".redis.prefix"
+)
 
 // Driver is the driver name of the redis lockers, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -20,18 +34,6 @@ const (
 	// ConfigFieldPrefix is the field holding the prefix of the Redis keys
 	// of the locks, which may be empty.
 	ConfigFieldPrefix = "prefix"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// locker configuration.
-const (
-	// DefaultConnectionConfigPath is the path of the default of
-	// [ConfigFieldConnection], "default" unless set.
-	DefaultConnectionConfigPath = "flam.lock.defaults.lockers.redis.connection"
-
-	// DefaultPrefixConfigPath is the path of the default of
-	// [ConfigFieldPrefix], "lock:" unless set.
-	DefaultPrefixConfigPath = "flam.lock.defaults.lockers.redis.prefix"
 )
 
 // FenceSuffix is the suffix of the Redis key holding the fence of a lock,

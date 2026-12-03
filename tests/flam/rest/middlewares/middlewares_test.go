@@ -157,19 +157,31 @@ func Test_Bundles(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			rest.MiddlewareConfigPath + "." + envelope.Id: container.Bag{factory.ConfigFieldDriver: envelope.Driver},
-			envelope.DefaultChannelConfigPath:             "flam.rest",
-			envelope.DefaultLevelConfigPath:               "error",
-			envelope.DefaultExposeErrorsConfigPath:        false,
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{rest.MiddlewareConfigPath + "." + envelope.Id, container.Bag{factory.ConfigFieldDriver: envelope.Driver}},
+			{envelope.DefaultChannelConfigPath, "flam.rest"},
+			{envelope.DefaultLevelConfigPath, "error"},
+			{envelope.DefaultExposeErrorsConfigPath, false},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.path, func(t *testing.T) {
+				testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+			})
 		}
+	})
+
+	t.Run("should declare the envelope constants", func(t *testing.T) {
 		testutil.Equal(t, "Id", envelope.Id, "envelope")
 		testutil.Equal(t, "Driver", envelope.Driver, "flam.rest.middlewares.driver.envelope")
 		testutil.Equal(t, "default channel path", envelope.DefaultChannelConfigPath, "flam.rest.defaults.middlewares.envelope.channel")
 		testutil.Equal(t, "default level path", envelope.DefaultLevelConfigPath, "flam.rest.defaults.middlewares.envelope.level")
 		testutil.Equal(t, "default expose errors path", envelope.DefaultExposeErrorsConfigPath, "flam.rest.defaults.middlewares.envelope.expose_errors")
+	})
+
+	t.Run("should fail to configure the envelope middleware over a scalar", func(t *testing.T) {
+		b := envelope.NewBundle()
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
 		}
@@ -181,19 +193,31 @@ func Test_Bundles(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			rest.MiddlewareConfigPath + "." + log.Id: container.Bag{factory.ConfigFieldDriver: log.Driver},
-			log.DefaultChannelConfigPath:             "flam.rest",
-			log.DefaultLevelRequestConfigPath:        "info",
-			log.DefaultLevelResponseConfigPath:       "info",
-			log.DefaultLevelErrorConfigPath:          "error",
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{rest.MiddlewareConfigPath + "." + log.Id, container.Bag{factory.ConfigFieldDriver: log.Driver}},
+			{log.DefaultChannelConfigPath, "flam.rest"},
+			{log.DefaultLevelRequestConfigPath, "info"},
+			{log.DefaultLevelResponseConfigPath, "info"},
+			{log.DefaultLevelErrorConfigPath, "error"},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.path, func(t *testing.T) {
+				testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+			})
 		}
+	})
+
+	t.Run("should declare the log constants", func(t *testing.T) {
 		testutil.Equal(t, "Id", log.Id, "log")
 		testutil.Equal(t, "Driver", log.Driver, "flam.rest.middlewares.driver.log")
 		testutil.Equal(t, "default channel path", log.DefaultChannelConfigPath, "flam.rest.defaults.middlewares.log.channel")
 		testutil.Equal(t, "default level error path", log.DefaultLevelErrorConfigPath, "flam.rest.defaults.middlewares.log.level_error")
+	})
+
+	t.Run("should fail to configure the log middleware over a scalar", func(t *testing.T) {
+		b := log.NewBundle()
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
 		}

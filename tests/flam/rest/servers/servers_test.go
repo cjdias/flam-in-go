@@ -1,6 +1,7 @@
 package servers
 
 import (
+	"bufio"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -149,6 +150,24 @@ func newRegister(group string) *register {
 	return &register{group: group, entered: make(chan struct{}), release: make(chan struct{})}
 }
 
+// streamRegister registers the endpoint of its group streaming events at
+// GET /events, sending a "ready" event, then waiting for the stream to be
+// done.
+type streamRegister struct{ group string }
+
+func (r streamRegister) Group() string { return r.group }
+
+func (r streamRegister) Register(router flam.IRestRouter) error {
+	return router.Handle(flam.RestEndpoint{Id: 3, Pattern: "GET /events", Streaming: true}, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		stream, err := rest.NewEventStream(w, req)
+		if err != nil {
+			return
+		}
+		_ = stream.Send("", "", "ready")
+		<-stream.Done()
+	}))
+}
+
 // newApp returns an app with the config and rest bundles, the standard
 // server driver, the "rec" logger, the "a", "b" and "bad" middlewares, the
 // registers, and the configuration holding the values.
@@ -208,11 +227,7 @@ func running(t *testing.T, s flam.IRestServer, ctx context.Context) <-chan error
 	t.Helper()
 	done := make(chan error, 1)
 	go func() { done <- s.Run(ctx) }()
-	for deadline := time.Now().Add(5 * time.Second); strings.HasSuffix(s.Address(), ":0"); time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the server did not listen")
-		}
-	}
+	testutil.Eventually(t, "the server listening", 5*time.Second, func() bool { return !strings.HasSuffix(s.Address(), ":0") })
 	return done
 }
 
@@ -240,67 +255,79 @@ func fetch(t *testing.T, client *http.Client, url string) (string, http.Header) 
 }
 
 func Test_Declarations(t *testing.T) {
-	for name, tc := range map[string][2]string{
-		"Driver":                             {standard.Driver, "flam.rest.servers.driver.standard"},
-		"ConfigFieldAddress":                 {standard.ConfigFieldAddress, "address"},
-		"ConfigFieldGroup":                   {standard.ConfigFieldGroup, "group"},
-		"ConfigFieldLogger":                  {standard.ConfigFieldLogger, "logger"},
-		"ConfigFieldMiddlewares":             {standard.ConfigFieldMiddlewares, "middlewares"},
-		"ConfigFieldCertFile":                {standard.ConfigFieldCertFile, "cert_file"},
-		"ConfigFieldKeyFile":                 {standard.ConfigFieldKeyFile, "key_file"},
-		"ConfigFieldReadHeaderTimeout":       {standard.ConfigFieldReadHeaderTimeout, "read_header_timeout"},
-		"ConfigFieldShutdownTimeout":         {standard.ConfigFieldShutdownTimeout, "shutdown_timeout"},
-		"ConfigFieldReadTimeout":             {standard.ConfigFieldReadTimeout, "read_timeout"},
-		"ConfigFieldWriteTimeout":            {standard.ConfigFieldWriteTimeout, "write_timeout"},
-		"ConfigFieldIdleTimeout":             {standard.ConfigFieldIdleTimeout, "idle_timeout"},
-		"ConfigFieldMaxHeaderBytes":          {standard.ConfigFieldMaxHeaderBytes, "max_header_bytes"},
-		"DefaultReadTimeoutConfigPath":       {standard.DefaultReadTimeoutConfigPath, "flam.rest.defaults.servers.standard.read_timeout"},
-		"DefaultWriteTimeoutConfigPath":      {standard.DefaultWriteTimeoutConfigPath, "flam.rest.defaults.servers.standard.write_timeout"},
-		"DefaultIdleTimeoutConfigPath":       {standard.DefaultIdleTimeoutConfigPath, "flam.rest.defaults.servers.standard.idle_timeout"},
-		"DefaultMaxHeaderBytesConfigPath":    {standard.DefaultMaxHeaderBytesConfigPath, "flam.rest.defaults.servers.standard.max_header_bytes"},
-		"DefaultAddressConfigPath":           {standard.DefaultAddressConfigPath, "flam.rest.defaults.servers.standard.address"},
-		"DefaultReadHeaderTimeoutConfigPath": {standard.DefaultReadHeaderTimeoutConfigPath, "flam.rest.defaults.servers.standard.read_header_timeout"},
-		"DefaultShutdownTimeoutConfigPath":   {standard.DefaultShutdownTimeoutConfigPath, "flam.rest.defaults.servers.standard.shutdown_timeout"},
-		"ErrorFieldID":                       {standard.ErrorFieldID, "id"},
-		"ErrorFieldField":                    {standard.ErrorFieldField, "field"},
-		"ErrorFieldLogger":                   {standard.ErrorFieldLogger, "logger"},
-		"ErrorFieldMiddleware":               {standard.ErrorFieldMiddleware, "middleware"},
-		"ErrorFieldAddress":                  {standard.ErrorFieldAddress, "address"},
-	} {
-		testutil.Equal(t, name, tc[0], tc[1])
-	}
-	for name, err := range map[string]error{
-		"ErrInvalidField": standard.ErrInvalidField,
-		"ErrLogger":       standard.ErrLogger,
-		"ErrMiddleware":   standard.ErrMiddleware,
-		"ErrCertificate":  standard.ErrCertificate,
-		"ErrRegister":     standard.ErrRegister,
-		"ErrRunning":      standard.ErrRunning,
-		"ErrServe":        standard.ErrServe,
-		"ErrShutdown":     standard.ErrShutdown,
-	} {
-		if err == nil {
-			t.Errorf("%s = nil", name)
+	t.Run("should declare the constants", func(t *testing.T) {
+		for name, tc := range map[string][2]string{
+			"Driver":                             {standard.Driver, "flam.rest.servers.driver.standard"},
+			"ConfigFieldAddress":                 {standard.ConfigFieldAddress, "address"},
+			"ConfigFieldGroup":                   {standard.ConfigFieldGroup, "group"},
+			"ConfigFieldLogger":                  {standard.ConfigFieldLogger, "logger"},
+			"ConfigFieldMiddlewares":             {standard.ConfigFieldMiddlewares, "middlewares"},
+			"ConfigFieldCertFile":                {standard.ConfigFieldCertFile, "cert_file"},
+			"ConfigFieldKeyFile":                 {standard.ConfigFieldKeyFile, "key_file"},
+			"ConfigFieldReadHeaderTimeout":       {standard.ConfigFieldReadHeaderTimeout, "read_header_timeout"},
+			"ConfigFieldShutdownTimeout":         {standard.ConfigFieldShutdownTimeout, "shutdown_timeout"},
+			"ConfigFieldReadTimeout":             {standard.ConfigFieldReadTimeout, "read_timeout"},
+			"ConfigFieldWriteTimeout":            {standard.ConfigFieldWriteTimeout, "write_timeout"},
+			"ConfigFieldIdleTimeout":             {standard.ConfigFieldIdleTimeout, "idle_timeout"},
+			"ConfigFieldMaxHeaderBytes":          {standard.ConfigFieldMaxHeaderBytes, "max_header_bytes"},
+			"DefaultReadTimeoutConfigPath":       {standard.DefaultReadTimeoutConfigPath, "flam.rest.defaults.servers.standard.read_timeout"},
+			"DefaultWriteTimeoutConfigPath":      {standard.DefaultWriteTimeoutConfigPath, "flam.rest.defaults.servers.standard.write_timeout"},
+			"DefaultIdleTimeoutConfigPath":       {standard.DefaultIdleTimeoutConfigPath, "flam.rest.defaults.servers.standard.idle_timeout"},
+			"DefaultMaxHeaderBytesConfigPath":    {standard.DefaultMaxHeaderBytesConfigPath, "flam.rest.defaults.servers.standard.max_header_bytes"},
+			"DefaultAddressConfigPath":           {standard.DefaultAddressConfigPath, "flam.rest.defaults.servers.standard.address"},
+			"DefaultReadHeaderTimeoutConfigPath": {standard.DefaultReadHeaderTimeoutConfigPath, "flam.rest.defaults.servers.standard.read_header_timeout"},
+			"DefaultShutdownTimeoutConfigPath":   {standard.DefaultShutdownTimeoutConfigPath, "flam.rest.defaults.servers.standard.shutdown_timeout"},
+			"ErrorFieldID":                       {standard.ErrorFieldID, "id"},
+			"ErrorFieldField":                    {standard.ErrorFieldField, "field"},
+			"ErrorFieldLogger":                   {standard.ErrorFieldLogger, "logger"},
+			"ErrorFieldMiddleware":               {standard.ErrorFieldMiddleware, "middleware"},
+			"ErrorFieldAddress":                  {standard.ErrorFieldAddress, "address"},
+		} {
+			testutil.Equal(t, name, tc[0], tc[1])
 		}
-	}
+	})
+
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		for name, err := range map[string]error{
+			"ErrInvalidField": standard.ErrInvalidField,
+			"ErrLogger":       standard.ErrLogger,
+			"ErrMiddleware":   standard.ErrMiddleware,
+			"ErrCertificate":  standard.ErrCertificate,
+			"ErrRegister":     standard.ErrRegister,
+			"ErrRunning":      standard.ErrRunning,
+			"ErrServe":        standard.ErrServe,
+			"ErrShutdown":     standard.ErrShutdown,
+		} {
+			if err == nil {
+				t.Errorf("%s = nil", name)
+			}
+		}
+	})
 }
 
 func Test_Bundle(t *testing.T) {
-	testutil.Equal(t, "aggregate Id()", servers.NewBundle().Id(), "flam.rest.servers")
-	b := standard.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.rest.servers.standard")
+	t.Run("should have the ids of the aggregate and the standard bundles", func(t *testing.T) {
+		testutil.Equal(t, "aggregate Id()", servers.NewBundle().Id(), "flam.rest.servers")
+		testutil.Equal(t, "Id()", standard.NewBundle().Id(), "flam.rest.servers.standard")
+	})
 
-	bag := container.Bag{}
-	testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-	testutil.Equal(t, "address", bag.Get(standard.DefaultAddressConfigPath), ":8080")
-	testutil.Equal(t, "read header timeout", bag.Get(standard.DefaultReadHeaderTimeoutConfigPath), "10s")
-	testutil.Equal(t, "shutdown timeout", bag.Get(standard.DefaultShutdownTimeoutConfigPath), "10s")
-	testutil.Equal(t, "read timeout", bag.Get(standard.DefaultReadTimeoutConfigPath), "30s")
-	testutil.Equal(t, "write timeout", bag.Get(standard.DefaultWriteTimeoutConfigPath), "0s")
-	testutil.Equal(t, "idle timeout", bag.Get(standard.DefaultIdleTimeoutConfigPath), "2m0s")
-	testutil.Equal(t, "max header bytes", bag.Get(standard.DefaultMaxHeaderBytesConfigPath), 1<<20)
+	t.Run("should configure the defaults of the standard server", func(t *testing.T) {
+		b := standard.NewBundle()
+		bag := container.Bag{}
+		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
+		testutil.Equal(t, "address", bag.Get(standard.DefaultAddressConfigPath), ":8080")
+		testutil.Equal(t, "read header timeout", bag.Get(standard.DefaultReadHeaderTimeoutConfigPath), "10s")
+		testutil.Equal(t, "shutdown timeout", bag.Get(standard.DefaultShutdownTimeoutConfigPath), "10s")
+		testutil.Equal(t, "read timeout", bag.Get(standard.DefaultReadTimeoutConfigPath), "30s")
+		testutil.Equal(t, "write timeout", bag.Get(standard.DefaultWriteTimeoutConfigPath), "0s")
+		testutil.Equal(t, "idle timeout", bag.Get(standard.DefaultIdleTimeoutConfigPath), "2m0s")
+		testutil.Equal(t, "max header bytes", bag.Get(standard.DefaultMaxHeaderBytesConfigPath), 1<<20)
+	})
 
-	testutil.Equal(t, "conflict", b.(flam.IConfigurableBundle).Config(container.Bag{"flam": 1}) != nil, true)
+	t.Run("should fail to configure over a scalar", func(t *testing.T) {
+		b := standard.NewBundle()
+		testutil.Equal(t, "conflict", b.(flam.IConfigurableBundle).Config(container.Bag{"flam": 1}) != nil, true)
+	})
 }
 
 func Test_Creator(t *testing.T) {
@@ -345,39 +372,40 @@ func Test_Creator(t *testing.T) {
 		testutil.Equal(t, "reports", len(reports), 3)
 	})
 
-	for name, tc := range map[string]struct {
+	for _, tc := range []struct {
+		name     string
 		fields   map[string]any
 		defaults map[string]any
 		field    string
 	}{
-		"address type":             {map[string]any{standard.ConfigFieldAddress: 1}, nil, standard.ConfigFieldAddress},
-		"empty address":            {map[string]any{standard.ConfigFieldAddress: ""}, nil, standard.ConfigFieldAddress},
-		"address default":          {nil, map[string]any{standard.DefaultAddressConfigPath: 1}, standard.ConfigFieldAddress},
-		"group type":               {map[string]any{standard.ConfigFieldGroup: 1}, nil, standard.ConfigFieldGroup},
-		"empty group":              {map[string]any{standard.ConfigFieldGroup: ""}, nil, standard.ConfigFieldGroup},
-		"logger type":              {map[string]any{standard.ConfigFieldLogger: 1}, nil, standard.ConfigFieldLogger},
-		"logger default":           {nil, map[string]any{rest.DefaultLoggerConfigPath: 1}, standard.ConfigFieldLogger},
-		"middlewares type":         {map[string]any{standard.ConfigFieldMiddlewares: "a"}, nil, standard.ConfigFieldMiddlewares},
-		"middleware type":          {map[string]any{standard.ConfigFieldMiddlewares: []any{"a", 1}}, nil, standard.ConfigFieldMiddlewares},
-		"middlewares default":      {nil, map[string]any{rest.DefaultMiddlewaresConfigPath: 1}, standard.ConfigFieldMiddlewares},
-		"cert type":                {map[string]any{standard.ConfigFieldCertFile: 1}, nil, standard.ConfigFieldCertFile},
-		"key type":                 {map[string]any{standard.ConfigFieldKeyFile: 1}, nil, standard.ConfigFieldKeyFile},
-		"cert without key":         {map[string]any{standard.ConfigFieldCertFile: "c"}, nil, standard.ConfigFieldKeyFile},
-		"key without cert":         {map[string]any{standard.ConfigFieldKeyFile: "k"}, nil, standard.ConfigFieldKeyFile},
-		"read timeout type":        {map[string]any{standard.ConfigFieldReadHeaderTimeout: 1}, nil, standard.ConfigFieldReadHeaderTimeout},
-		"read timeout text":        {map[string]any{standard.ConfigFieldReadHeaderTimeout: "soon"}, nil, standard.ConfigFieldReadHeaderTimeout},
-		"negative read timeout":    {map[string]any{standard.ConfigFieldReadHeaderTimeout: "-1s"}, nil, standard.ConfigFieldReadHeaderTimeout},
-		"read timeout default":     {nil, map[string]any{standard.DefaultReadHeaderTimeoutConfigPath: "x"}, standard.ConfigFieldReadHeaderTimeout},
-		"shutdown timeout":         {map[string]any{standard.ConfigFieldShutdownTimeout: -time.Second}, nil, standard.ConfigFieldShutdownTimeout},
-		"shutdown timeout default": {nil, map[string]any{standard.DefaultShutdownTimeoutConfigPath: "x"}, standard.ConfigFieldShutdownTimeout},
-		"read timeout":             {map[string]any{standard.ConfigFieldReadTimeout: "x"}, nil, standard.ConfigFieldReadTimeout},
-		"write timeout":            {map[string]any{standard.ConfigFieldWriteTimeout: "-1s"}, nil, standard.ConfigFieldWriteTimeout},
-		"idle timeout":             {map[string]any{standard.ConfigFieldIdleTimeout: 3}, nil, standard.ConfigFieldIdleTimeout},
-		"max header bytes type":    {map[string]any{standard.ConfigFieldMaxHeaderBytes: "1"}, nil, standard.ConfigFieldMaxHeaderBytes},
-		"zero max header bytes":    {map[string]any{standard.ConfigFieldMaxHeaderBytes: 0}, nil, standard.ConfigFieldMaxHeaderBytes},
-		"service id":               {nil, map[string]any{rest.ServiceIdConfigPath: "7"}, rest.ServiceIdConfigPath},
+		{"address type", map[string]any{standard.ConfigFieldAddress: 1}, nil, standard.ConfigFieldAddress},
+		{"empty address", map[string]any{standard.ConfigFieldAddress: ""}, nil, standard.ConfigFieldAddress},
+		{"address default", nil, map[string]any{standard.DefaultAddressConfigPath: 1}, standard.ConfigFieldAddress},
+		{"group type", map[string]any{standard.ConfigFieldGroup: 1}, nil, standard.ConfigFieldGroup},
+		{"empty group", map[string]any{standard.ConfigFieldGroup: ""}, nil, standard.ConfigFieldGroup},
+		{"logger type", map[string]any{standard.ConfigFieldLogger: 1}, nil, standard.ConfigFieldLogger},
+		{"logger default", nil, map[string]any{rest.DefaultLoggerConfigPath: 1}, standard.ConfigFieldLogger},
+		{"middlewares type", map[string]any{standard.ConfigFieldMiddlewares: "a"}, nil, standard.ConfigFieldMiddlewares},
+		{"middleware type", map[string]any{standard.ConfigFieldMiddlewares: []any{"a", 1}}, nil, standard.ConfigFieldMiddlewares},
+		{"middlewares default", nil, map[string]any{rest.DefaultMiddlewaresConfigPath: 1}, standard.ConfigFieldMiddlewares},
+		{"cert type", map[string]any{standard.ConfigFieldCertFile: 1}, nil, standard.ConfigFieldCertFile},
+		{"key type", map[string]any{standard.ConfigFieldKeyFile: 1}, nil, standard.ConfigFieldKeyFile},
+		{"cert without key", map[string]any{standard.ConfigFieldCertFile: "c"}, nil, standard.ConfigFieldKeyFile},
+		{"key without cert", map[string]any{standard.ConfigFieldKeyFile: "k"}, nil, standard.ConfigFieldKeyFile},
+		{"read timeout type", map[string]any{standard.ConfigFieldReadHeaderTimeout: 1}, nil, standard.ConfigFieldReadHeaderTimeout},
+		{"read timeout text", map[string]any{standard.ConfigFieldReadHeaderTimeout: "soon"}, nil, standard.ConfigFieldReadHeaderTimeout},
+		{"negative read timeout", map[string]any{standard.ConfigFieldReadHeaderTimeout: "-1s"}, nil, standard.ConfigFieldReadHeaderTimeout},
+		{"read timeout default", nil, map[string]any{standard.DefaultReadHeaderTimeoutConfigPath: "x"}, standard.ConfigFieldReadHeaderTimeout},
+		{"shutdown timeout", map[string]any{standard.ConfigFieldShutdownTimeout: -time.Second}, nil, standard.ConfigFieldShutdownTimeout},
+		{"shutdown timeout default", nil, map[string]any{standard.DefaultShutdownTimeoutConfigPath: "x"}, standard.ConfigFieldShutdownTimeout},
+		{"read timeout", map[string]any{standard.ConfigFieldReadTimeout: "x"}, nil, standard.ConfigFieldReadTimeout},
+		{"write timeout", map[string]any{standard.ConfigFieldWriteTimeout: "-1s"}, nil, standard.ConfigFieldWriteTimeout},
+		{"idle timeout", map[string]any{standard.ConfigFieldIdleTimeout: 3}, nil, standard.ConfigFieldIdleTimeout},
+		{"max header bytes type", map[string]any{standard.ConfigFieldMaxHeaderBytes: "1"}, nil, standard.ConfigFieldMaxHeaderBytes},
+		{"zero max header bytes", map[string]any{standard.ConfigFieldMaxHeaderBytes: 0}, nil, standard.ConfigFieldMaxHeaderBytes},
+		{"service id", nil, map[string]any{rest.ServiceIdConfigPath: "7"}, rest.ServiceIdConfigPath},
 	} {
-		t.Run("should fail with an invalid "+name, func(t *testing.T) {
+		t.Run("should fail with an invalid "+tc.name, func(t *testing.T) {
 			values := map[string]any{rest.ServerConfigPath + ".api": apiConfig(tc.fields)}
 			for path, value := range tc.defaults {
 				values[path] = value
@@ -398,19 +426,20 @@ func Test_Creator(t *testing.T) {
 		})
 	}
 
-	for name, tc := range map[string]struct {
+	for _, tc := range []struct {
+		name     string
 		fields   map[string]any
 		sentinel error
 		ctx      map[string]any
 	}{
-		"unknown logger":     {map[string]any{standard.ConfigFieldLogger: "none"}, standard.ErrLogger, map[string]any{standard.ErrorFieldLogger: "none"}},
-		"failing logger":     {map[string]any{standard.ConfigFieldLogger: "bad"}, standard.ErrLogger, map[string]any{standard.ErrorFieldLogger: "bad"}},
-		"unknown middleware": {map[string]any{standard.ConfigFieldMiddlewares: []string{"a", "none"}}, standard.ErrMiddleware, map[string]any{standard.ErrorFieldMiddleware: "none"}},
-		"failing middleware": {map[string]any{standard.ConfigFieldMiddlewares: []string{"bad"}}, standard.ErrMiddleware, map[string]any{standard.ErrorFieldMiddleware: "bad"}},
-		"nil middleware":     {map[string]any{standard.ConfigFieldMiddlewares: []string{"nil"}}, standard.ErrMiddleware, map[string]any{}},
-		"missing cert files": {map[string]any{standard.ConfigFieldCertFile: "none.pem", standard.ConfigFieldKeyFile: "none.key"}, standard.ErrCertificate, map[string]any{}},
+		{"unknown logger", map[string]any{standard.ConfigFieldLogger: "none"}, standard.ErrLogger, map[string]any{standard.ErrorFieldLogger: "none"}},
+		{"failing logger", map[string]any{standard.ConfigFieldLogger: "bad"}, standard.ErrLogger, map[string]any{standard.ErrorFieldLogger: "bad"}},
+		{"unknown middleware", map[string]any{standard.ConfigFieldMiddlewares: []string{"a", "none"}}, standard.ErrMiddleware, map[string]any{standard.ErrorFieldMiddleware: "none"}},
+		{"failing middleware", map[string]any{standard.ConfigFieldMiddlewares: []string{"bad"}}, standard.ErrMiddleware, map[string]any{standard.ErrorFieldMiddleware: "bad"}},
+		{"nil middleware", map[string]any{standard.ConfigFieldMiddlewares: []string{"nil"}}, standard.ErrMiddleware, map[string]any{}},
+		{"missing cert files", map[string]any{standard.ConfigFieldCertFile: "none.pem", standard.ConfigFieldKeyFile: "none.key"}, standard.ErrCertificate, map[string]any{}},
 	} {
-		t.Run("should fail with "+name, func(t *testing.T) {
+		t.Run("should fail with "+tc.name, func(t *testing.T) {
 			a, _ := newApp(t, map[string]any{rest.ServerConfigPath + ".api": apiConfig(tc.fields)})
 			_, err := get(t, a, "api")
 			var e *flam.Error
@@ -543,11 +572,17 @@ func Test_Server(t *testing.T) {
 		testutil.NoError(t, wait(t, done))
 	})
 
-	for name, logger := range map[string]string{"with logger": "rec", "without logger": ""} {
-		t.Run("should fail to listen "+name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		logger string
+	}{
+		{"with logger", "rec"},
+		{"without logger", ""},
+	} {
+		t.Run("should fail to listen "+tc.name, func(t *testing.T) {
 			a, r := newApp(t, map[string]any{rest.ServerConfigPath + ".api": apiConfig(map[string]any{
 				standard.ConfigFieldAddress: "127.0.0.1:x",
-				standard.ConfigFieldLogger:  logger,
+				standard.ConfigFieldLogger:  tc.logger,
 			})})
 			s, _ := get(t, a, "api")
 			err := s.Run(context.Background())
@@ -557,7 +592,7 @@ func Test_Server(t *testing.T) {
 			}
 			testutil.Context(t, e, map[string]any{standard.ErrorFieldID: "api", standard.ErrorFieldAddress: "127.0.0.1:x"})
 			testutil.Equal(t, "IsRunning()", s.IsRunning(), false)
-			if logger != "" {
+			if tc.logger != "" {
 				reports, errs := r.recorded()
 				testutil.Equal(t, "reports", reports, []string{"error:api", "done:api"})
 				testutil.Equal(t, "errors", errs, []error{err})
@@ -565,11 +600,17 @@ func Test_Server(t *testing.T) {
 		})
 	}
 
-	for name, logger := range map[string]string{"with logger": "rec", "without logger": ""} {
-		t.Run("should close the requests not ending in time "+name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		logger string
+	}{
+		{"with logger", "rec"},
+		{"without logger", ""},
+	} {
+		t.Run("should close the requests not ending in time "+tc.name, func(t *testing.T) {
 			reg := newRegister("api")
 			a, r := newApp(t, map[string]any{rest.ServerConfigPath + ".api": apiConfig(map[string]any{
-				standard.ConfigFieldLogger:          logger,
+				standard.ConfigFieldLogger:          tc.logger,
 				standard.ConfigFieldShutdownTimeout: "10ms",
 			})}, reg)
 			s, _ := get(t, a, "api")
@@ -593,7 +634,7 @@ func Test_Server(t *testing.T) {
 			}
 			close(reg.release)
 			testutil.NoError(t, wait(t, done))
-			if logger != "" {
+			if tc.logger != "" {
 				reports, errs := r.recorded()
 				testutil.Equal(t, "reports", reports[1:], []string{"shutdown:api", "error:api", "done:api"})
 				testutil.Equal(t, "errors", errs, []error{err})
@@ -613,11 +654,49 @@ func Test_Server(t *testing.T) {
 			fetched <- body
 		}()
 		<-reg.entered
+		address := s.Address()
 		cancel()
-		time.Sleep(10 * time.Millisecond)
+		// the shutdown closes the listener first, then waits for the
+		// requests under way
+		testutil.Eventually(t, "the listener closed", 5*time.Second, func() bool {
+			conn, err := net.Dial("tcp", address)
+			if err != nil {
+				return true
+			}
+			_ = conn.Close()
+			return false
+		})
 		close(reg.release)
 		testutil.NoError(t, wait(t, done))
 		testutil.Equal(t, "body", <-fetched, "released")
+	})
+
+	t.Run("should end the event streams under way once the shutdown starts", func(t *testing.T) {
+		a, _ := newApp(t, map[string]any{rest.ServerConfigPath + ".api": apiConfig(map[string]any{
+			standard.ConfigFieldShutdownTimeout: "1m",
+		})}, streamRegister{group: "api"})
+		s, _ := get(t, a, "api")
+		done := running(t, s, context.Background())
+		resp, err := http.Get("http://" + s.Address() + "/events")
+		testutil.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		body := bufio.NewReader(resp.Body)
+		line, err := body.ReadString('\n')
+		testutil.NoError(t, err)
+		testutil.Equal(t, "event", line, "data: ready\n")
+
+		closed := make(chan error, 1)
+		go func() { closed <- s.Close() }()
+		select {
+		case err := <-closed:
+			testutil.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("Close() waited for the event stream")
+		}
+		tail, err := io.ReadAll(body)
+		testutil.NoError(t, err)
+		testutil.Equal(t, "end of the stream", string(tail), "\n")
+		testutil.NoError(t, wait(t, done))
 	})
 
 	t.Run("should serve https", func(t *testing.T) {
@@ -648,16 +727,12 @@ func Test_Server(t *testing.T) {
 		testutil.NoError(t, err)
 		_ = resp.Body.Close()
 		testutil.Equal(t, "status", resp.StatusCode, http.StatusBadRequest)
-		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
-			if _, errs := r.recorded(); len(errs) > 0 {
-				if !strings.Contains(errs[0].Error(), "TLS handshake error") || strings.HasSuffix(errs[0].Error(), "\n") {
-					t.Errorf("error = %q, want the TLS handshake error, on one line", errs[0])
-				}
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("no error reported")
-			}
+		testutil.Eventually(t, "an error reported", 5*time.Second, func() bool {
+			_, errs := r.recorded()
+			return len(errs) > 0
+		})
+		if _, errs := r.recorded(); !strings.Contains(errs[0].Error(), "TLS handshake error") || strings.HasSuffix(errs[0].Error(), "\n") {
+			t.Errorf("error = %q, want the TLS handshake error, on one line", errs[0])
 		}
 		testutil.NoError(t, s.Close())
 		testutil.NoError(t, wait(t, done))

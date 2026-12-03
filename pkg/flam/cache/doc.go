@@ -31,8 +31,11 @@
 // A [Loader], returned from [NewLoader], reads the objects through an
 // adaptor as the cache-aside pattern does, loading the objects missing
 // from the cache with a load function, once per key across its concurrent
-// callers, and storing them, with an optional ttl and jitter, while
-// optionally remembering the objects not found for a while:
+// callers, within an optional load timeout, and storing them, with an
+// optional ttl and jitter, while optionally remembering the objects not
+// found for a while. Its loadings run as cache fills, marked on their
+// context by [NewFillContext], so that an adaptor invalidating its values
+// skips storing a value loaded before an invalidation:
 //
 //	users, err := cache.NewLoader(adaptor,
 //		func(ctx context.Context, u *User) error { return repo.Load(ctx, u) },

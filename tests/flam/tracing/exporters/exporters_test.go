@@ -159,15 +159,20 @@ func Test_Bundles(t *testing.T) {
 		testutil.Equal(t, "Id()", b.Id(), "flam.tracing.exporters.otlphttp")
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			tracing.ExporterConfigPath + "." + otlphttp.Id: container.Bag{factory.ConfigFieldDriver: otlphttp.Driver},
-			otlphttp.DefaultEndpointConfigPath:             "",
-			otlphttp.DefaultPathConfigPath:                 "",
-			otlphttp.DefaultInsecureConfigPath:             false,
-			otlphttp.DefaultTimeoutConfigPath:              "10s",
-			otlphttp.DefaultCompressionConfigPath:          "none",
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{tracing.ExporterConfigPath + "." + otlphttp.Id, container.Bag{factory.ConfigFieldDriver: otlphttp.Driver}},
+			{otlphttp.DefaultEndpointConfigPath, ""},
+			{otlphttp.DefaultPathConfigPath, ""},
+			{otlphttp.DefaultInsecureConfigPath, false},
+			{otlphttp.DefaultTimeoutConfigPath, "10s"},
+			{otlphttp.DefaultCompressionConfigPath, "none"},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.path, func(t *testing.T) {
+				testutil.Equal(t, "Get()", bag.Get(tc.path), tc.want)
+			})
 		}
 		testutil.Equal(t, "headers", bag.Has(otlphttp.DefaultHeadersConfigPath), false)
 		testutil.Equal(t, "Id", otlphttp.Id, "otlphttp")
@@ -176,25 +181,29 @@ func Test_Bundles(t *testing.T) {
 
 	t.Run("should fail when a driver cannot be registered", func(t *testing.T) {
 		for _, b := range []flam.IBundle{none.NewBundle(), otlphttp.NewBundle()} {
-			app := testutil.NewApp()
-			app.Fail = func(kind string) error {
-				if kind == "provider" {
-					return errors.New("boom")
+			t.Run(b.Id(), func(t *testing.T) {
+				app := testutil.NewApp()
+				app.Fail = func(kind string) error {
+					if kind == "provider" {
+						return errors.New("boom")
+					}
+					return nil
 				}
-				return nil
-			}
-			if err := app.RegisterBundle(b); err == nil {
-				t.Errorf("%s: RegisterBundle() = nil, want an error", b.Id())
-			}
+				if err := app.RegisterBundle(b); err == nil {
+					t.Error("RegisterBundle() = nil, want an error")
+				}
+			})
 		}
 	})
 
 	t.Run("should fail to configure on a bag refusing the values", func(t *testing.T) {
 		for _, b := range []flam.IBundle{none.NewBundle(), otlphttp.NewBundle()} {
-			bag := container.Bag{"flam": "taken"}
-			if err := b.(flam.IConfigurableBundle).Config(bag); err == nil {
-				t.Errorf("%s: Config() = nil, want an error", b.Id())
-			}
+			t.Run(b.Id(), func(t *testing.T) {
+				bag := container.Bag{"flam": "taken"}
+				if err := b.(flam.IConfigurableBundle).Config(bag); err == nil {
+					t.Error("Config() = nil, want an error")
+				}
+			})
 		}
 	})
 }
@@ -255,31 +264,42 @@ func Test_OTLPHTTP(t *testing.T) {
 	})
 
 	t.Run("should fail on an invalid field", func(t *testing.T) {
-		for field, value := range map[string]any{
-			otlphttp.ConfigFieldEndpoint:    1,
-			otlphttp.ConfigFieldPath:        true,
-			otlphttp.ConfigFieldInsecure:    "yes",
-			otlphttp.ConfigFieldHeaders:     "X-Token: secret",
-			otlphttp.ConfigFieldTimeout:     "0s",
-			otlphttp.ConfigFieldCompression: "zstd",
+		for _, tc := range []struct {
+			name  string
+			field string
+			value any
+		}{
+			{"endpoint not a string", otlphttp.ConfigFieldEndpoint, 1},
+			{"path not a string", otlphttp.ConfigFieldPath, true},
+			{"insecure not a bool", otlphttp.ConfigFieldInsecure, "yes"},
+			{"headers not a map", otlphttp.ConfigFieldHeaders, "X-Token: secret"},
+			{"zero timeout", otlphttp.ConfigFieldTimeout, "0s"},
+			{"unknown compression", otlphttp.ConfigFieldCompression, "zstd"},
 		} {
-			_, err := create(t, container.Bag{factory.ConfigFieldDriver: otlphttp.Driver, field: value}, nil)
-			err = errors.Unwrap(err) // the error of the creator, wrapped by the factory
-			testutil.Error(t, err, otlphttp.ErrInvalidField, "unable to create otlphttp tracing exporter: invalid otlphttp tracing exporter field",
-				map[string]any{otlphttp.ErrorFieldID: "main", otlphttp.ErrorFieldField: field})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, container.Bag{factory.ConfigFieldDriver: otlphttp.Driver, tc.field: tc.value}, nil)
+				err = errors.Unwrap(err) // the error of the creator, wrapped by the factory
+				testutil.Error(t, err, otlphttp.ErrInvalidField, "unable to create otlphttp tracing exporter: invalid otlphttp tracing exporter field",
+					map[string]any{otlphttp.ErrorFieldID: "main", otlphttp.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
 	t.Run("should fail on invalid headers", func(t *testing.T) {
-		for name, headers := range map[string]any{
-			"number": container.Bag{"X-Retries": 3},
-			"list":   []string{"X-Token"},
-			"nested": map[string]any{"X": map[string]any{"Y": "z"}},
+		for _, tc := range []struct {
+			name    string
+			headers any
+		}{
+			{"number", container.Bag{"X-Retries": 3}},
+			{"list", []string{"X-Token"}},
+			{"nested", map[string]any{"X": map[string]any{"Y": "z"}}},
 		} {
-			_, err := create(t, container.Bag{factory.ConfigFieldDriver: otlphttp.Driver, otlphttp.ConfigFieldHeaders: headers}, nil)
-			if !errors.Is(err, otlphttp.ErrInvalidField) {
-				t.Errorf("%s: error = %v, want ErrInvalidField", name, err)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, container.Bag{factory.ConfigFieldDriver: otlphttp.Driver, otlphttp.ConfigFieldHeaders: tc.headers}, nil)
+				if !errors.Is(err, otlphttp.ErrInvalidField) {
+					t.Errorf("error = %v, want ErrInvalidField", err)
+				}
+			})
 		}
 	})
 

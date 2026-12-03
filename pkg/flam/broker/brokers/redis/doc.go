@@ -18,7 +18,8 @@
 //     in the consumer group of the group field, created along with its
 //     stream when missing, delivering each message at least once to one
 //     consumer of each group: an entry whose handler succeeds is
-//     acknowledged with XACK, while an entry whose handler fails, or whose
+//     acknowledged with XACK, even when its subscription stops while its
+//     handler runs, while an entry whose handler fails, or whose
 //     consumer stops, stays pending, to be claimed with XAUTOCLAIM by a
 //     subscription of its group, and delivered again, once idle for the
 //     claim_idle field, a claim_idle of 0 leaving it pending for good. A

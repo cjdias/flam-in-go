@@ -8,17 +8,23 @@ const (
 	// GroupConfigPath is the configuration path of the group of the
 	// servers the endpoints are registered on, a non-empty string,
 	// "health" unless set.
-	GroupConfigPath = "flam.health.endpoints.group"
+	GroupConfigPath = bundleId + ".group"
 
 	// LivenessConfigPath is the configuration path of the path of the
 	// endpoint of the liveness probe, a non-empty string, "/health/live"
 	// unless set.
-	LivenessConfigPath = "flam.health.endpoints.liveness"
+	LivenessConfigPath = bundleId + ".liveness"
 
 	// ReadinessConfigPath is the configuration path of the path of the
 	// endpoint of the readiness probe, a non-empty string,
 	// "/health/ready" unless set.
-	ReadinessConfigPath = "flam.health.endpoints.readiness"
+	ReadinessConfigPath = bundleId + ".readiness"
+
+	// ExposeErrorsConfigPath is the configuration path of a bool telling
+	// whether the reports of the endpoints hold the errors of the failed
+	// checks, which may tell internal addresses, paths or panic values,
+	// false unless set: the failed checks are then only reported down.
+	ExposeErrorsConfigPath = bundleId + ".expose_errors"
 )
 
 // Ids of the endpoints, in the errors they answer with.
@@ -47,4 +53,5 @@ const (
 	defaultGroup     = "health"
 	defaultLiveness  = "/health/live"
 	defaultReadiness = "/health/ready"
+	defaultExpose    = false
 )

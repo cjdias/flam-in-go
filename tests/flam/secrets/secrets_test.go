@@ -49,6 +49,7 @@ func Test_Declarations(t *testing.T) {
 	t.Run("should declare the paths, groups and fields", func(t *testing.T) {
 		for _, c := range []struct{ got, want string }{
 			{secrets.StoreConfigPath, "flam.secrets.stores"},
+			{secrets.StoreDefaultsConfigPath, "flam.secrets.defaults.stores"},
 			{secrets.StoreCreatorGroup, "flam.secrets.stores.creator"},
 			{secrets.ErrorFieldID, "id"},
 			{secrets.ErrorFieldKey, "key"},

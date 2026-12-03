@@ -41,11 +41,21 @@
 //	  "id": "e:2",
 //	  "report": {
 //	    "status": "down",
-//	    "checks": [{"id": "main", "status": "down", "error": "...", "duration": "1.2ms"}]
+//	    "checks": [{"id": "main", "status": "down", "duration": "1.2ms"}]
 //	  }
 //	}
 //
-// As the errors of the checks are written in the reports, the probes
-// should not be exposed to the clients of the application. The responses
-// are not to be cached, as their Cache-Control header tells.
+// The errors of the failed checks, which may tell internal addresses,
+// paths or panic values, are left out of the reports unless
+// [ExposeErrorsConfigPath] holds true, writing them at the "error" field
+// of the checks:
+//
+//	flam:
+//	  health:
+//	    endpoints:
+//	      expose_errors: true
+//
+// The probes should then not be exposed to the clients of the
+// application. The responses are not to be cached, as their
+// Cache-Control header tells.
 package endpoints

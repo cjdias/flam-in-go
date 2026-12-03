@@ -58,23 +58,23 @@ func (c *creator) Create(
 
 	perSecond, ok := creatorRate(c.field(bag, ConfigFieldRate, DefaultRateConfigPath, defaultRate))
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldRate)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldRate)
 	}
 	burst, ok := c.field(bag, ConfigFieldBurst, DefaultBurstConfigPath, defaultBurst).(int)
 	if !ok || burst < 1 {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldBurst)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldBurst)
 	}
 	maxKeys, ok := c.field(bag, ConfigFieldMaxKeys, DefaultMaxKeysConfigPath, defaultMaxKeys).(int)
 	if !ok || maxKeys < 1 {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldMaxKeys)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldMaxKeys)
 	}
 	header, ok := c.field(bag, ConfigFieldTrustedProxyHeader, DefaultTrustedProxyHeaderConfigPath, defaultTrustedProxyHeader).(string)
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldTrustedProxyHeader)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldTrustedProxyHeader)
 	}
 	prefix, ok := c.field(bag, ConfigFieldIPv6Prefix, DefaultIPv6PrefixConfigPath, defaultIPv6Prefix).(int)
 	if !ok || prefix < 0 || prefix > 128 {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldIPv6Prefix)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldIPv6Prefix)
 	}
 
 	return &middleware{

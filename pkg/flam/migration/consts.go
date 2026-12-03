@@ -8,32 +8,56 @@ const bundleId = "flam.migration"
 const (
 	// MigratorConfigPath is the configuration path holding one migrator
 	// configuration per migrator id, as read by the migrator factory.
-	MigratorConfigPath = "flam.migration.migrators"
+	MigratorConfigPath = bundleId + ".migrators"
+
+	// MigratorDefaultsConfigPath is the configuration path holding the defaults of the
+	// fields of the migrators.
+	MigratorDefaultsConfigPath = bundleId + ".defaults.migrators"
 
 	// MigratorCreatorGroup is the container group holding the
 	// [flam.IMigratorCreator] values collected by the migrator factory,
 	// among which the one of the bundle returned by [NewBundle].
-	MigratorCreatorGroup = "flam.migration.migrators.creator"
+	MigratorCreatorGroup = bundleId + ".migrators.creator"
 
 	// LoggerConfigPath is the configuration path holding one logger
 	// adaptor configuration per adaptor id, as read by the logger adaptor
 	// factory.
-	LoggerConfigPath = "flam.migration.loggers"
+	LoggerConfigPath = bundleId + ".loggers"
+
+	// LoggerDefaultsConfigPath is the configuration path holding the defaults
+	// of the fields of the logger drivers, one entry per driver, set by their
+	// bundles.
+	LoggerDefaultsConfigPath = bundleId + ".defaults.loggers"
 
 	// LoggerCreatorGroup is the container group the logger adaptor driver
 	// bundles provide their [flam.IMigrationLoggerAdaptorCreator] in,
 	// collected by the logger adaptor factory.
-	LoggerCreatorGroup = "flam.migration.loggers.creator"
+	LoggerCreatorGroup = bundleId + ".loggers.creator"
 
 	// MigrationGroup is the container group the application provides its
 	// [flam.IMigration] values in, each migrator taking those of its group.
-	MigrationGroup = "flam.migration.migrations"
+	MigrationGroup = bundleId + ".migrations"
 
 	// BootConfigPath is the configuration path of a bool telling whether
 	// the migration bundle, when the application boots, applies every
 	// pending migration of every migrator configured at
 	// [MigratorConfigPath]. It defaults to false.
-	BootConfigPath = "flam.migration.boot"
+	BootConfigPath = bundleId + ".boot"
+)
+
+// Configuration paths of the values taken by the fields missing from a
+// migrator configuration.
+const (
+	// DefaultConnectionConfigPath is the path of the default of
+	// [ConfigFieldConnection], unset unless configured.
+	DefaultConnectionConfigPath = MigratorDefaultsConfigPath + ".connection"
+
+	// DefaultLoggerConfigPath is the path of the default of
+	// [ConfigFieldLogger], set by the bundle of
+	// [github.com/cjdias/flam-in-go/pkg/flam/migration/loggers/standard] to
+	// its adaptor, and unset otherwise: the migrators then have no logger
+	// adaptor.
+	DefaultLoggerConfigPath = MigratorDefaultsConfigPath + ".logger"
 )
 
 // Driver is the driver name of the migrators created by the creator of the
@@ -56,21 +80,6 @@ const (
 	// of the migrator, in the logger adaptor factory. An empty id leaves
 	// the migrator without logger adaptor.
 	ConfigFieldLogger = "logger"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// migrator configuration.
-const (
-	// DefaultConnectionConfigPath is the path of the default of
-	// [ConfigFieldConnection], unset unless configured.
-	DefaultConnectionConfigPath = "flam.migration.defaults.migrators.connection"
-
-	// DefaultLoggerConfigPath is the path of the default of
-	// [ConfigFieldLogger], set by the bundle of
-	// [github.com/cjdias/flam-in-go/pkg/flam/migration/loggers/standard] to
-	// its adaptor, and unset otherwise: the migrators then have no logger
-	// adaptor.
-	DefaultLoggerConfigPath = "flam.migration.defaults.migrators.logger"
 )
 
 // RecordTable is the name of the table in which the migrators record the

@@ -7,7 +7,7 @@ const bundleId = "flam.metrics.collectors.database"
 // of the database connections whose statistics are collected, a []string
 // or a []any of strings, every connection configured in the
 // [flam.IDatabaseConnectionFactory] unless set.
-const ConnectionsConfigPath = "flam.metrics.collectors.database.connections"
+const ConnectionsConfigPath = bundleId + ".connections"
 
 // Context fields of the [*flam.Error] values returned by the package.
 const (

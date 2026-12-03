@@ -60,7 +60,7 @@ func (c *creator) Create(
 
 	channel, ok := c.field(bag, ConfigFieldChannel, DefaultChannelConfigPath, defaultChannel).(string)
 	if !ok || channel == "" {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldChannel)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldChannel)
 	}
 	levels := map[string]flam.LogLevel{}
 	for field, def := range map[string]struct {
@@ -74,28 +74,28 @@ func (c *creator) Create(
 		const invalid = flam.LogLevel(-1)
 		level := flam.LogNone.From(c.field(bag, field, def.path, def.level), invalid)
 		if level == invalid {
-			return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, field)
+			return nil, newErrInvalidField(creatorCreateMessage, id, field)
 		}
 		levels[field] = level
 	}
 	parseJSON, ok := c.field(bag, ConfigFieldParseJSON, DefaultParseJSONConfigPath, defaultParseJSON).(bool)
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldParseJSON)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldParseJSON)
 	}
 	maxBody, ok := c.field(bag, ConfigFieldMaxBody, DefaultMaxBodyConfigPath, defaultMaxBody).(int)
 	if !ok || maxBody < 0 {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldMaxBody)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldMaxBody)
 	}
 	redactHeaders, ok := creatorNames(c.field(bag, ConfigFieldRedactHeaders, DefaultRedactHeadersConfigPath, defaultRedactHeaders()))
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldRedactHeaders)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldRedactHeaders)
 	}
 	redactParams, ok := creatorNames(c.field(bag, ConfigFieldRedactParams, DefaultRedactParamsConfigPath, defaultRedactParams()))
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldRedactParams)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldRedactParams)
 	}
 	if c.logger == nil {
-		return nil, newErrCreate(ErrMissingLogger, creatorCreateMessage, id, "")
+		return nil, newErrMissingLogger(creatorCreateMessage, id)
 	}
 
 	return &middleware{

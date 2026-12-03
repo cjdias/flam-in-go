@@ -2,6 +2,9 @@ package nats
 
 import (
 	"errors"
+	"fmt"
+
+	"github.com/cjdias/flam-in-go/pkg/flam"
 )
 
 var (
@@ -21,3 +24,41 @@ var (
 	// created or updated with its subjects.
 	ErrStream = errors.New("unable to create nats broker stream")
 )
+
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
+	message string,
+	id string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrConnect returns the error wrapping ErrConnect, joined with the cause,
+// with the message and the ErrorFieldID and ErrorFieldURL context fields.
+func newErrConnect(
+	message string,
+	id string,
+	url string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrConnect, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldURL, url)
+}
+
+// newErrStream returns the error wrapping ErrStream, joined with the cause,
+// with the message and the ErrorFieldID and ErrorFieldStream context fields.
+func newErrStream(
+	message string,
+	id string,
+	stream string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrStream, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldStream, stream)
+}

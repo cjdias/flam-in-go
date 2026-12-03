@@ -26,15 +26,29 @@ var (
 	ErrForbidden = errors.New("insufficient permissions")
 )
 
-// newErrCreate returns the error wrapping the sentinel with the message and
-// the ErrorFieldID and ErrorFieldField context fields.
-func newErrCreate(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
 	message string,
 	id string,
 	field string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrInvalidField, message).
 		With(ErrorFieldID, id).
 		With(ErrorFieldField, field)
+}
+
+// newErrInvalidRuleField returns the error wrapping ErrInvalidField with
+// the message and the ErrorFieldID, ErrorFieldField and ErrorFieldRule
+// context fields, for a field of a rule.
+func newErrInvalidRuleField(
+	message string,
+	id string,
+	field string,
+	rule int,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field).
+		With(ErrorFieldRule, rule)
 }

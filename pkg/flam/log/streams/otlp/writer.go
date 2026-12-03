@@ -14,6 +14,7 @@ import (
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/value"
 )
 
 // writer is the base.Writer of a stream, emitting the record of the entry
@@ -84,13 +85,22 @@ var severities = map[flam.LogLevel]otellog.Severity{
 }
 
 // valueOf returns the attribute value of a context value, as documented
-// by the package.
+// by the package. A nil error, Stringer or bag, such as a nil pointer
+// given as an error, is an empty value, as nil, so that its methods are
+// never called on a nil receiver, which may panic.
 func valueOf(
 	val any,
 ) attribute.Value {
 	switch v := val.(type) {
 	case nil:
 		return attribute.Value{}
+	case error, fmt.Stringer, flam.IBag:
+		if value.IsNil(v) {
+			return attribute.Value{}
+		}
+	}
+
+	switch v := val.(type) {
 	case string:
 		return attribute.StringValue(v)
 	case bool:

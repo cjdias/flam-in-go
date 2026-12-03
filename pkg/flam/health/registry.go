@@ -23,13 +23,11 @@ func newRegistry(
 ) (flam.IHealthRegistry, error) {
 	timeout, ok := settings.Duration(config.Get(TimeoutConfigPath, defaultTimeout))
 	if !ok {
-		return nil, flam.NewWrappedError(ErrInvalidField, registryNewMessage).
-			With(ErrorFieldField, TimeoutConfigPath)
+		return nil, newErrInvalidField(registryNewMessage, TimeoutConfigPath)
 	}
 	cache, ok := settings.Duration(config.Get(CacheConfigPath, defaultCache))
 	if !ok {
-		return nil, flam.NewWrappedError(ErrInvalidField, registryNewMessage).
-			With(ErrorFieldField, CacheConfigPath)
+		return nil, newErrInvalidField(registryNewMessage, CacheConfigPath)
 	}
 	return &registry{
 		clock:   clock,
@@ -37,11 +35,12 @@ func newRegistry(
 		cache:   cache,
 		checks:  map[string]flam.IHealthCheck{},
 		results: map[string]result{},
+		flights: map[string]*flight{},
 	}, nil
 }
 
 // registry is the [flam.IHealthRegistry] provided by the bundle, while mu
-// guards its checks and their cached results.
+// guards its checks, their cached results, and their runs under way.
 type registry struct {
 	clock   flam.IClock
 	timeout time.Duration
@@ -50,6 +49,16 @@ type registry struct {
 	mu      sync.Mutex
 	checks  map[string]flam.IHealthCheck
 	results map[string]result
+	flights map[string]*flight
+}
+
+// flight is a run of a check under way, shared by the probes, so that a
+// check never runs twice at once, and a check outliving its timeout does
+// not make every later probe start another goroutine.
+type flight struct {
+	ctx  context.Context // the context of the run, done on its timeout
+	done chan struct{}   // closed once the run ended, with err set
+	err  error
 }
 
 // result is the cached report of a check, with the time it ended at.
@@ -90,7 +99,7 @@ func (r *registry) Add(
 	check flam.IHealthCheck,
 ) error {
 	if value.IsNil(check) {
-		return newErr(ErrNilCheck, registryAddMessage, "", nil)
+		return newErrNilCheck(registryAddMessage, "")
 	}
 	id := check.Id()
 	if err := validate(registryAddMessage, id, check.Kind()); err != nil {
@@ -101,7 +110,7 @@ func (r *registry) Add(
 	defer r.mu.Unlock()
 
 	if _, ok := r.checks[id]; ok {
-		return newErr(ErrDuplicateCheck, registryAddMessage, id, nil)
+		return newErrDuplicateCheck(registryAddMessage, id)
 	}
 	r.checks[id] = check
 	return nil
@@ -216,35 +225,66 @@ func (r *registry) run(
 	return report
 }
 
-// wait runs the check on a goroutine of its own, and waits for it until
-// its context is done: the context of the probe, or the timeout of the
-// registry, whose cause, an error wrapping ErrTimeout, is then returned.
-// A check that does not end with its context keeps running, its result
-// being dropped.
+// wait waits for the run of the check under way, or else starts one,
+// unless the context of the probe is done, until the run ends, its
+// context is done, on the timeout of the registry, whose cause, an error
+// wrapping ErrTimeout, is then returned, or the context of the probe is
+// done, whose cause is then returned. A check that does not end with its
+// context keeps running, the probes meanwhile failing with its timeout
+// at once, without running it again.
 func (r *registry) wait(
 	ctx context.Context,
 	check flam.IHealthCheck,
 ) error {
-	id := check.Id()
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	if r.timeout > 0 {
-		timer := r.clock.AfterFunc(r.timeout, func() {
-			cancel(newErr(ErrTimeout, registryCheckMessage, id, nil))
-		})
-		defer timer.Stop()
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
 	}
-
-	done := make(chan error, 1)
-	go func() {
-		done <- call(ctx, id, check)
-	}()
+	f := r.flight(ctx, check)
 	select {
-	case err := <-done:
-		return err
+	case <-f.done:
+		return f.err
+	case <-f.ctx.Done():
+		return context.Cause(f.ctx)
 	case <-ctx.Done():
 		return context.Cause(ctx)
 	}
+}
+
+// flight returns the run of the check under way, or else starts one on a
+// goroutine of its own, with a context keeping the values of the context
+// of the probe, but not its cancellation, as other probes may share the
+// run, cancelled on the timeout of the registry.
+func (r *registry) flight(
+	ctx context.Context,
+	check flam.IHealthCheck,
+) *flight {
+	id := check.Id()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if f, ok := r.flights[id]; ok {
+		return f
+	}
+	// the context is only cancelled on the timeout, so that it is done
+	// only once the run timed out: as its parent is never done, it holds
+	// no resource once the run ended.
+	runCtx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
+	expire := func() { cancel(newErrTimeout(registryCheckMessage, id)) }
+	stop := func() bool { return false }
+	if r.timeout > 0 {
+		stop = r.clock.AfterFunc(r.timeout, expire).Stop
+	}
+	f := &flight{ctx: runCtx, done: make(chan struct{})}
+	r.flights[id] = f
+	go func() {
+		f.err = call(runCtx, id, check)
+		stop()
+		r.mu.Lock()
+		delete(r.flights, id)
+		r.mu.Unlock()
+		close(f.done)
+	}()
+	return f
 }
 
 // call calls the check, returning the error of its panic, if any.

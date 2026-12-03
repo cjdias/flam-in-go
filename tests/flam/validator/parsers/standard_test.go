@@ -147,47 +147,74 @@ func creatorError(t *testing.T, err, sentinel error, text string, ctx map[string
 }
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "Id", standard.Id, "standard")
-	testutil.Equal(t, "Driver", standard.Driver, "flam.validator.parsers.driver.standard")
-	testutil.Equal(t, "ConfigFieldAnnotation", standard.ConfigFieldAnnotation, "annotation")
-	testutil.Equal(t, "ConfigFieldTranslator", standard.ConfigFieldTranslator, "translator")
-	testutil.Equal(t, "DefaultTranslatorConfigPath", standard.DefaultTranslatorConfigPath, "flam.validator.defaults.parsers.standard.translator")
-	testutil.Equal(t, "ErrorFieldID", standard.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldField", standard.ErrorFieldField, "field")
-	testutil.Equal(t, "ErrorFieldTranslator", standard.ErrorFieldTranslator, "translator")
-	testutil.Equal(t, "ErrorFieldLocale", standard.ErrorFieldLocale, "locale")
-	for name, err := range map[string]error{
-		"ErrInvalidField": standard.ErrInvalidField,
-		"ErrTranslator":   standard.ErrTranslator,
-		"ErrLocale":       standard.ErrLocale,
-		"ErrNilValidate":  standard.ErrNilValidate,
-		"ErrRegister":     standard.ErrRegister,
-	} {
-		if err == nil {
-			t.Errorf("%s = nil", name)
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "Id", standard.Id, "standard")
+		testutil.Equal(t, "Driver", standard.Driver, "flam.validator.parsers.driver.standard")
+		testutil.Equal(t, "ConfigFieldAnnotation", standard.ConfigFieldAnnotation, "annotation")
+		testutil.Equal(t, "ConfigFieldTranslator", standard.ConfigFieldTranslator, "translator")
+		testutil.Equal(t, "DefaultTranslatorConfigPath", standard.DefaultTranslatorConfigPath, "flam.validator.defaults.parsers.standard.translator")
+		testutil.Equal(t, "ErrorFieldID", standard.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldField", standard.ErrorFieldField, "field")
+		testutil.Equal(t, "ErrorFieldTranslator", standard.ErrorFieldTranslator, "translator")
+		testutil.Equal(t, "ErrorFieldLocale", standard.ErrorFieldLocale, "locale")
+	})
+
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			err  error
+		}{
+			{"ErrInvalidField", standard.ErrInvalidField},
+			{"ErrTranslator", standard.ErrTranslator},
+			{"ErrLocale", standard.ErrLocale},
+			{"ErrNilValidate", standard.ErrNilValidate},
+			{"ErrRegister", standard.ErrRegister},
+		} {
+			if tc.err == nil {
+				t.Errorf("%s = nil", tc.name)
+			}
 		}
-	}
+	})
 }
 
 func Test_TagCodes(t *testing.T) {
-	codes := standard.TagCodes()
-	testutil.Equal(t, "len", len(codes), 115)
-	seen := map[int]string{}
-	for tag, code := range codes {
-		if code < 1 || code > 115 {
-			t.Errorf("TagCodes()[%q] = %d, want it in [1, 115]", tag, code)
-		}
-		if other, ok := seen[code]; ok {
-			t.Errorf("TagCodes()[%q] = TagCodes()[%q] = %d", tag, other, code)
-		}
-		seen[code] = tag
-	}
-	for tag, code := range map[string]int{"eqcsfield": 1, "cidr": 15, "alpha": 41, "base64": 57, "email": 63, "eq": 88, "gte": 90, "dir": 94, "min": 102, "required": 104, "unique": 115} {
-		testutil.Equal(t, "TagCodes()["+tag+"]", codes[tag], code)
-	}
+	t.Run("should give the codes of the 115 tags", func(t *testing.T) {
+		testutil.Equal(t, "len", len(standard.TagCodes()), 115)
+	})
 
-	codes["required"] = 0
-	testutil.Equal(t, "fresh map", standard.TagCodes()["required"], 104)
+	t.Run("should give every tag a distinct code in [1, 115]", func(t *testing.T) {
+		seen := map[int]string{}
+		for tag, code := range standard.TagCodes() {
+			if code < 1 || code > 115 {
+				t.Errorf("TagCodes()[%q] = %d, want it in [1, 115]", tag, code)
+			}
+			if other, ok := seen[code]; ok {
+				t.Errorf("TagCodes()[%q] = TagCodes()[%q] = %d", tag, other, code)
+			}
+			seen[code] = tag
+		}
+	})
+
+	t.Run("should give the code of the tag", func(t *testing.T) {
+		codes := standard.TagCodes()
+		for _, tc := range []struct {
+			tag  string
+			code int
+		}{
+			{"eqcsfield", 1}, {"cidr", 15}, {"alpha", 41}, {"base64", 57}, {"email", 63}, {"eq", 88},
+			{"gte", 90}, {"dir", 94}, {"min", 102}, {"required", 104}, {"unique", 115},
+		} {
+			t.Run(tc.tag, func(t *testing.T) {
+				testutil.Equal(t, "TagCodes()["+tc.tag+"]", codes[tc.tag], tc.code)
+			})
+		}
+	})
+
+	t.Run("should return a fresh map on every call", func(t *testing.T) {
+		codes := standard.TagCodes()
+		codes["required"] = 0
+		testutil.Equal(t, "fresh map", standard.TagCodes()["required"], 104)
+	})
 }
 
 func Test_Bundles(t *testing.T) {
@@ -229,28 +256,39 @@ func Test_Bundles(t *testing.T) {
 func Test_NewParser(t *testing.T) {
 	t.Run("should leave the messages untranslated without translator", func(t *testing.T) {
 		var nilTranslator flam.ITranslator = (*struct{ flam.ITranslator })(nil)
-		for _, tr := range []flam.ITranslator{nil, nilTranslator} {
-			p := newParser(t, "paramId", tr)
-			testutil.Equal(t, "Id()", p.Id(), "main")
-			testutil.Equal(t, "Parse()", parse(t, p, user{Name: "ann", Email: "ann@example.com"}), []flam.ValidationError{{
-				ParamName:    "Age",
-				ErrorId:      90,
-				ErrorMessage: "Key: 'user.Age' Error:Field validation for 'Age' failed on the 'gte' tag",
-			}})
+		for _, tc := range []struct {
+			name       string
+			translator flam.ITranslator
+		}{
+			{"nil", nil},
+			{"typed nil", nilTranslator},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				p := newParser(t, "paramId", tc.translator)
+				testutil.Equal(t, "Id()", p.Id(), "main")
+				testutil.Equal(t, "Parse()", parse(t, p, user{Name: "ann", Email: "ann@example.com"}), []flam.ValidationError{{
+					ParamName:    "Age",
+					ErrorId:      90,
+					ErrorMessage: "Key: 'user.Age' Error:Field validation for 'Age' failed on the 'gte' tag",
+				}})
+			})
 		}
 	})
 
 	t.Run("should translate the messages into the locale of the translator", func(t *testing.T) {
-		for locale, want := range map[locales.Translator][]string{
-			en.New(): {"Name is a required field", "Email must be a valid email address", "Age must be 18 or greater"},
-			pt.New(): {"Name é obrigatório", "Email deve ser um endereço de e-mail válido", "Age deve ser maior ou igual a 18"},
-			es.New(): {"Name es un campo requerido", "Email debe ser una dirección de correo electrónico válida", "Age debe ser 18 o mayor"},
-			fr.New(): {"Name est un champ obligatoire", "Email doit être une adresse email valide", "Age doit être 18 ou plus"},
-			de.New(): {"Name ist ein Pflichtfeld", "Email muss eine gültige E-Mail-Adresse sein", "Age muss 18 oder größer sein"},
+		for _, tc := range []struct {
+			locale locales.Translator
+			want   []string
+		}{
+			{en.New(), []string{"Name is a required field", "Email must be a valid email address", "Age must be 18 or greater"}},
+			{pt.New(), []string{"Name é obrigatório", "Email deve ser um endereço de e-mail válido", "Age deve ser maior ou igual a 18"}},
+			{es.New(), []string{"Name es un campo requerido", "Email debe ser una dirección de correo electrónico válida", "Age debe ser 18 o mayor"}},
+			{fr.New(), []string{"Name est un champ obligatoire", "Email doit être une adresse email valide", "Age doit être 18 ou plus"}},
+			{de.New(), []string{"Name ist ein Pflichtfeld", "Email muss eine gültige E-Mail-Adresse sein", "Age muss 18 oder größer sein"}},
 		} {
-			t.Run(locale.Locale(), func(t *testing.T) {
-				p := newParser(t, "paramId", newTranslator(t, locale))
-				testutil.Equal(t, "messages", messages(parse(t, p, user{Email: "ann"})), want)
+			t.Run(tc.locale.Locale(), func(t *testing.T) {
+				p := newParser(t, "paramId", newTranslator(t, tc.locale))
+				testutil.Equal(t, "messages", messages(parse(t, p, user{Email: "ann"})), tc.want)
 			})
 		}
 	})
@@ -267,10 +305,18 @@ func Test_NewParser(t *testing.T) {
 
 func Test_Register(t *testing.T) {
 	t.Run("should fail on a nil validate", func(t *testing.T) {
-		for _, tr := range []flam.ITranslator{nil, newTranslator(t, en.New())} {
-			err := newParser(t, "paramId", tr).Register(nil)
-			testutil.Error(t, err, standard.ErrNilValidate, "unable to register standard validation parser messages: nil standard validation parser validate",
-				map[string]any{standard.ErrorFieldID: "main"})
+		for _, tc := range []struct {
+			name       string
+			translator flam.ITranslator
+		}{
+			{"untranslated", nil},
+			{"translated", newTranslator(t, en.New())},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				err := newParser(t, "paramId", tc.translator).Register(nil)
+				testutil.Error(t, err, standard.ErrNilValidate, "unable to register standard validation parser messages: nil standard validation parser validate",
+					map[string]any{standard.ErrorFieldID: "main"})
+			})
 		}
 	})
 
@@ -378,9 +424,11 @@ func Test_Parse(t *testing.T) {
 			Items   string
 		}
 		for _, value := range []any{nil, 7, []int{}, struct{}{}, mismatch{}, &mismatch{}} {
-			got := p.Parse(value, verrs)
-			testutil.Equal(t, "names", []string{got[0].ParamName, got[1].ParamName}, []string{"Billing", "Items[0].Sku"})
-			testutil.Equal(t, "ids", []int{got[0].ParamId, got[1].ParamId}, []int{0, 0})
+			t.Run(fmt.Sprintf("%T", value), func(t *testing.T) {
+				got := p.Parse(value, verrs)
+				testutil.Equal(t, "names", []string{got[0].ParamName, got[1].ParamName}, []string{"Billing", "Items[0].Sku"})
+				testutil.Equal(t, "ids", []int{got[0].ParamId, got[1].ParamId}, []int{0, 0})
+			})
 		}
 	})
 
@@ -473,29 +521,35 @@ func Test_Creator(t *testing.T) {
 		})
 	})
 
-	for name, tc := range map[string]struct {
-		values map[string]any
-		field  string
-	}{
-		"an annotation that is not a string": {
-			map[string]any{validator.ParserConfigPath + ".standard." + standard.ConfigFieldAnnotation: 7},
-			standard.ConfigFieldAnnotation,
-		},
-		"a translator that is not a string": {
-			map[string]any{validator.ParserConfigPath + ".standard." + standard.ConfigFieldTranslator: 7},
-			standard.ConfigFieldTranslator,
-		},
-		"a default translator that is not a string": {
-			map[string]any{standard.DefaultTranslatorConfigPath: 7},
-			standard.ConfigFieldTranslator,
-		},
-	} {
-		t.Run("should fail on "+name, func(t *testing.T) {
-			_, err := newDriverParser(t, standard.Id, tc.values, false)
-			creatorError(t, err, standard.ErrInvalidField, "unable to create standard validation parser: invalid standard validation parser field",
-				map[string]any{standard.ErrorFieldID: standard.Id, standard.ErrorFieldField: tc.field})
-		})
-	}
+	t.Run("should fail on a field that is not a string", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			values map[string]any
+			field  string
+		}{
+			{
+				"annotation",
+				map[string]any{validator.ParserConfigPath + ".standard." + standard.ConfigFieldAnnotation: 7},
+				standard.ConfigFieldAnnotation,
+			},
+			{
+				"translator",
+				map[string]any{validator.ParserConfigPath + ".standard." + standard.ConfigFieldTranslator: 7},
+				standard.ConfigFieldTranslator,
+			},
+			{
+				"default translator",
+				map[string]any{standard.DefaultTranslatorConfigPath: 7},
+				standard.ConfigFieldTranslator,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := newDriverParser(t, standard.Id, tc.values, false)
+				creatorError(t, err, standard.ErrInvalidField, "unable to create standard validation parser: invalid standard validation parser field",
+					map[string]any{standard.ErrorFieldID: standard.Id, standard.ErrorFieldField: tc.field})
+			})
+		}
+	})
 
 	t.Run("should fail on an unknown translator", func(t *testing.T) {
 		_, err := newDriverParser(t, standard.Id, map[string]any{standard.DefaultTranslatorConfigPath: "xx"}, false)

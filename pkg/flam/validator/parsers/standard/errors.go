@@ -75,14 +75,13 @@ func newErrLocale(
 		With(ErrorFieldLocale, locale)
 }
 
-// newErrNil returns the error wrapping the sentinel of a nil argument with
-// the message and the ErrorFieldID context field.
-func newErrNil(
-	sentinel error,
+// newErrNilValidate returns the error wrapping ErrNilValidate with the
+// message and the ErrorFieldID context field.
+func newErrNilValidate(
 	message string,
 	id string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrNilValidate, message).
 		With(ErrorFieldID, id)
 }
 

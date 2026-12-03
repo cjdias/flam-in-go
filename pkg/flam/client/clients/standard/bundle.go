@@ -50,6 +50,7 @@ func (b *bundleImpl) Config(
 		DefaultTracingConfigPath:           defaultTracing,
 		DefaultMetricsConfigPath:           defaultMetrics,
 		DefaultNamespaceConfigPath:         defaultNamespace,
+		DefaultBucketsConfigPath:           defaultBuckets(),
 	} {
 		if err := bag.Set(path, value); err != nil {
 			return err

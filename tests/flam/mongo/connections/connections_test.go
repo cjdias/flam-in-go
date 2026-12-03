@@ -191,63 +191,80 @@ func waitHandshake(t *testing.T, done <-chan handshake) handshake {
 }
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "Driver", standard.Driver, "flam.mongo.connections.driver.standard")
-	testutil.Equal(t, "ErrorFieldID", standard.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldField", standard.ErrorFieldField, "field")
-	for got, want := range map[string]string{
-		standard.ConfigFieldURI:                    "uri",
-		standard.ConfigFieldDatabase:               "database",
-		standard.ConfigFieldAppName:                "app_name",
-		standard.ConfigFieldUsername:               "username",
-		standard.ConfigFieldPassword:               "password",
-		standard.ConfigFieldAuthSource:             "auth_source",
-		standard.ConfigFieldAuthMechanism:          "auth_mechanism",
-		standard.ConfigFieldConnectTimeout:         "connect_timeout",
-		standard.ConfigFieldServerSelectionTimeout: "server_selection_timeout",
-		standard.ConfigFieldTimeout:                "timeout",
-		standard.ConfigFieldHeartbeatInterval:      "heartbeat_interval",
-		standard.ConfigFieldMaxConnIdleTime:        "max_conn_idle_time",
-		standard.ConfigFieldMaxPoolSize:            "max_pool_size",
-		standard.ConfigFieldMinPoolSize:            "min_pool_size",
-		standard.ConfigFieldMaxConnecting:          "max_connecting",
-		standard.ConfigFieldTLS:                    "tls",
-		standard.ConfigFieldTLSCAFile:              "tls_ca_file",
-		standard.ConfigFieldTLSCertFile:            "tls_cert_file",
-		standard.ConfigFieldTLSKeyFile:             "tls_key_file",
-		standard.ConfigFieldTLSServerName:          "tls_server_name",
-		standard.ConfigFieldTLSInsecure:            "tls_insecure",
-		standard.ConfigFieldPing:                   "ping",
-		standard.DefaultURIConfigPath:              "flam.mongo.defaults.connections.standard.uri",
-		standard.DefaultDatabaseConfigPath:         "flam.mongo.defaults.connections.standard.database",
-		standard.DefaultAppNameConfigPath:          "flam.mongo.defaults.connections.standard.app_name",
-		standard.DefaultUsernameConfigPath:         "flam.mongo.defaults.connections.standard.username",
-		standard.DefaultPasswordConfigPath:         "flam.mongo.defaults.connections.standard.password",
-		standard.DefaultPingConfigPath:             "flam.mongo.defaults.connections.standard.ping",
-	} {
-		testutil.Equal(t, "declaration", got, want)
-	}
+	t.Run("should declare the driver and the error fields", func(t *testing.T) {
+		testutil.Equal(t, "Driver", standard.Driver, "flam.mongo.connections.driver.standard")
+		testutil.Equal(t, "ErrorFieldID", standard.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldField", standard.ErrorFieldField, "field")
+	})
+
+	t.Run("should declare the config fields and paths", func(t *testing.T) {
+		for _, d := range []struct{ got, want string }{
+			{standard.ConfigFieldURI, "uri"},
+			{standard.ConfigFieldDatabase, "database"},
+			{standard.ConfigFieldAppName, "app_name"},
+			{standard.ConfigFieldUsername, "username"},
+			{standard.ConfigFieldPassword, "password"},
+			{standard.ConfigFieldAuthSource, "auth_source"},
+			{standard.ConfigFieldAuthMechanism, "auth_mechanism"},
+			{standard.ConfigFieldConnectTimeout, "connect_timeout"},
+			{standard.ConfigFieldServerSelectionTimeout, "server_selection_timeout"},
+			{standard.ConfigFieldTimeout, "timeout"},
+			{standard.ConfigFieldHeartbeatInterval, "heartbeat_interval"},
+			{standard.ConfigFieldMaxConnIdleTime, "max_conn_idle_time"},
+			{standard.ConfigFieldMaxPoolSize, "max_pool_size"},
+			{standard.ConfigFieldMinPoolSize, "min_pool_size"},
+			{standard.ConfigFieldMaxConnecting, "max_connecting"},
+			{standard.ConfigFieldTLS, "tls"},
+			{standard.ConfigFieldTLSCAFile, "tls_ca_file"},
+			{standard.ConfigFieldTLSCertFile, "tls_cert_file"},
+			{standard.ConfigFieldTLSKeyFile, "tls_key_file"},
+			{standard.ConfigFieldTLSServerName, "tls_server_name"},
+			{standard.ConfigFieldTLSInsecure, "tls_insecure"},
+			{standard.ConfigFieldPing, "ping"},
+			{standard.ConfigFieldCloseTimeout, "close_timeout"},
+			{standard.DefaultURIConfigPath, "flam.mongo.defaults.connections.standard.uri"},
+			{standard.DefaultDatabaseConfigPath, "flam.mongo.defaults.connections.standard.database"},
+			{standard.DefaultAppNameConfigPath, "flam.mongo.defaults.connections.standard.app_name"},
+			{standard.DefaultUsernameConfigPath, "flam.mongo.defaults.connections.standard.username"},
+			{standard.DefaultPasswordConfigPath, "flam.mongo.defaults.connections.standard.password"},
+			{standard.DefaultPingConfigPath, "flam.mongo.defaults.connections.standard.ping"},
+			{standard.DefaultCloseTimeoutConfigPath, "flam.mongo.defaults.connections.standard.close_timeout"},
+		} {
+			testutil.Equal(t, d.want, d.got, d.want)
+		}
+	})
 }
 
 func Test_Bundle(t *testing.T) {
-	t.Run("should provide the creator and the defaults", func(t *testing.T) {
-		b := standard.NewBundle()
-		testutil.Equal(t, "Id()", b.Id(), "flam.mongo.connections.standard")
+	t.Run("should have its id", func(t *testing.T) {
+		testutil.Equal(t, "Id()", standard.NewBundle().Id(), "flam.mongo.connections.standard")
+	})
 
+	t.Run("should configure the defaults", func(t *testing.T) {
 		bag := container.Bag{}
-		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			standard.DefaultURIConfigPath:      "mongodb://127.0.0.1:27017",
-			standard.DefaultDatabaseConfigPath: "flam",
-			standard.DefaultAppNameConfigPath:  "",
-			standard.DefaultUsernameConfigPath: "",
-			standard.DefaultPasswordConfigPath: "",
-			standard.DefaultPingConfigPath:     false,
+		testutil.NoError(t, standard.NewBundle().(flam.IConfigurableBundle).Config(bag))
+		for _, tc := range []struct {
+			name string
+			path string
+			want any
+		}{
+			{"uri", standard.DefaultURIConfigPath, "mongodb://127.0.0.1:27017"},
+			{"database", standard.DefaultDatabaseConfigPath, "flam"},
+			{"app name", standard.DefaultAppNameConfigPath, ""},
+			{"username", standard.DefaultUsernameConfigPath, ""},
+			{"password", standard.DefaultPasswordConfigPath, ""},
+			{"ping", standard.DefaultPingConfigPath, false},
+			{"close timeout", standard.DefaultCloseTimeoutConfigPath, 10 * time.Second},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+			})
 		}
+	})
 
+	t.Run("should provide the creator", func(t *testing.T) {
 		app := testutil.NewApp()
-		testutil.NoError(t, app.RegisterBundle(b))
+		testutil.NoError(t, app.RegisterBundle(standard.NewBundle()))
 		testutil.Equal(t, "calls", app.Calls(), []string{"bundle:flam.mongo.connections.standard", "provider/1"})
 	})
 
@@ -299,6 +316,7 @@ func Test_Creator(t *testing.T) {
 			standard.ConfigFieldTLS:                    false,
 			standard.ConfigFieldTLSCAFile:              "missing.pem",
 			standard.ConfigFieldPing:                   false,
+			standard.ConfigFieldCloseTimeout:           "5s",
 		}, nil)
 		testutil.NoError(t, err)
 		testutil.Equal(t, "Database().Name()", conn.Database().Name(), "app")
@@ -322,55 +340,66 @@ func Test_Creator(t *testing.T) {
 	})
 
 	t.Run("should fail with the client options the driver refuses", func(t *testing.T) {
-		for name, fields := range map[string]container.Bag{
-			"uri":                {standard.ConfigFieldURI: "nope://host"},
-			"heartbeat interval": {standard.ConfigFieldHeartbeatInterval: "100ms"},
-			"pool sizes":         {standard.ConfigFieldMinPoolSize: 5, standard.ConfigFieldMaxPoolSize: 1},
-			"auth mechanism":     {standard.ConfigFieldAuthMechanism: "NOPE"},
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+		}{
+			{"unknown uri scheme", container.Bag{standard.ConfigFieldURI: "nope://host"}},
+			{"heartbeat interval under the minimum", container.Bag{standard.ConfigFieldHeartbeatInterval: "100ms"}},
+			{"min pool size over the max", container.Bag{standard.ConfigFieldMinPoolSize: 5, standard.ConfigFieldMaxPoolSize: 1}},
+			{"unknown auth mechanism", container.Bag{standard.ConfigFieldAuthMechanism: "NOPE"}},
 		} {
-			_, err := create(t, fields, nil)
-			if !strings.HasPrefix(errors.Unwrap(err).Error(), "unable to create standard mongo connection: unable to connect standard mongo connection: ") {
-				t.Errorf("%s: Get() = %v, want the error of the driver", name, err)
-			}
-			assertError(t, err, standard.ErrConnect, map[string]any{standard.ErrorFieldID: "main"})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, tc.fields, nil)
+				if !strings.HasPrefix(errors.Unwrap(err).Error(), "unable to create standard mongo connection: unable to connect standard mongo connection: ") {
+					t.Errorf("Get() = %v, want the error of the driver", err)
+				}
+				assertError(t, err, standard.ErrConnect, map[string]any{standard.ErrorFieldID: "main"})
+			})
 		}
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
 		for _, tc := range []struct {
+			name  string
 			field string
 			value any
 		}{
-			{standard.ConfigFieldURI, ""},
-			{standard.ConfigFieldURI, 1},
-			{standard.ConfigFieldDatabase, ""},
-			{standard.ConfigFieldAppName, 1},
-			{standard.ConfigFieldUsername, 1},
-			{standard.ConfigFieldPassword, 1},
-			{standard.ConfigFieldAuthSource, 1},
-			{standard.ConfigFieldAuthMechanism, 1},
-			{standard.ConfigFieldConnectTimeout, "-1s"},
-			{standard.ConfigFieldServerSelectionTimeout, "soon"},
-			{standard.ConfigFieldTimeout, 1},
-			{standard.ConfigFieldHeartbeatInterval, "x"},
-			{standard.ConfigFieldMaxConnIdleTime, "x"},
-			{standard.ConfigFieldMaxPoolSize, -1},
-			{standard.ConfigFieldMinPoolSize, 1.5},
-			{standard.ConfigFieldMaxConnecting, "1"},
-			{standard.ConfigFieldMaxPoolSize, uint64(math.MaxUint32) + 1},
-			{standard.ConfigFieldTLS, "yes"},
-			{standard.ConfigFieldTLSCAFile, 1},
-			{standard.ConfigFieldTLSCertFile, 1},
-			{standard.ConfigFieldTLSKeyFile, 1},
-			{standard.ConfigFieldTLSServerName, 1},
-			{standard.ConfigFieldTLSInsecure, "no"},
-			{standard.ConfigFieldPing, "no"},
+			{"empty uri", standard.ConfigFieldURI, ""},
+			{"uri not a string", standard.ConfigFieldURI, 1},
+			{"empty database", standard.ConfigFieldDatabase, ""},
+			{"app name not a string", standard.ConfigFieldAppName, 1},
+			{"username not a string", standard.ConfigFieldUsername, 1},
+			{"password not a string", standard.ConfigFieldPassword, 1},
+			{"auth source not a string", standard.ConfigFieldAuthSource, 1},
+			{"auth mechanism not a string", standard.ConfigFieldAuthMechanism, 1},
+			{"negative connect timeout", standard.ConfigFieldConnectTimeout, "-1s"},
+			{"server selection timeout not a duration", standard.ConfigFieldServerSelectionTimeout, "soon"},
+			{"timeout not a duration", standard.ConfigFieldTimeout, 1},
+			{"heartbeat interval not a duration", standard.ConfigFieldHeartbeatInterval, "x"},
+			{"max conn idle time not a duration", standard.ConfigFieldMaxConnIdleTime, "x"},
+			{"negative max pool size", standard.ConfigFieldMaxPoolSize, -1},
+			{"fractional min pool size", standard.ConfigFieldMinPoolSize, 1.5},
+			{"max connecting not a number", standard.ConfigFieldMaxConnecting, "1"},
+			{"max pool size over uint32", standard.ConfigFieldMaxPoolSize, uint64(math.MaxUint32) + 1},
+			{"tls not a bool", standard.ConfigFieldTLS, "yes"},
+			{"tls ca file not a string", standard.ConfigFieldTLSCAFile, 1},
+			{"tls cert file not a string", standard.ConfigFieldTLSCertFile, 1},
+			{"tls key file not a string", standard.ConfigFieldTLSKeyFile, 1},
+			{"tls server name not a string", standard.ConfigFieldTLSServerName, 1},
+			{"tls insecure not a bool", standard.ConfigFieldTLSInsecure, "no"},
+			{"ping not a bool", standard.ConfigFieldPing, "no"},
+			{"close timeout not a duration", standard.ConfigFieldCloseTimeout, "x"},
+			{"zero close timeout", standard.ConfigFieldCloseTimeout, "0s"},
+			{"negative close timeout", standard.ConfigFieldCloseTimeout, "-1s"},
 		} {
-			_, err := create(t, container.Bag{tc.field: tc.value}, nil)
-			testutil.Error(t, errors.Unwrap(err), standard.ErrInvalidField,
-				"unable to create standard mongo connection: invalid standard mongo connection field", map[string]any{
-					standard.ErrorFieldID: "main", standard.ErrorFieldField: tc.field,
-				})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, container.Bag{tc.field: tc.value}, nil)
+				testutil.Error(t, errors.Unwrap(err), standard.ErrInvalidField,
+					"unable to create standard mongo connection: invalid standard mongo connection field", map[string]any{
+						standard.ErrorFieldID: "main", standard.ErrorFieldField: tc.field,
+					})
+			})
 		}
 	})
 
@@ -436,12 +465,14 @@ func Test_Creator_TLS(t *testing.T) {
 			{"certificate without key", container.Bag{standard.ConfigFieldTLSCertFile: cert.certFile}, standard.ConfigFieldTLSCertFile},
 			{"key without certificate", container.Bag{standard.ConfigFieldTLSKeyFile: cert.keyFile}, standard.ConfigFieldTLSCertFile},
 		} {
-			tc.fields[standard.ConfigFieldTLS] = true
-			_, err := create(t, tc.fields, nil)
-			if !strings.HasPrefix(errors.Unwrap(err).Error(), "unable to create standard mongo connection: unable to read standard mongo connection certificates: ") {
-				t.Errorf("%s: Get() = %v, want the error of reading", tc.name, err)
-			}
-			assertError(t, err, standard.ErrTLS, map[string]any{standard.ErrorFieldID: "main", standard.ErrorFieldField: tc.field})
+			t.Run(tc.name, func(t *testing.T) {
+				tc.fields[standard.ConfigFieldTLS] = true
+				_, err := create(t, tc.fields, nil)
+				if !strings.HasPrefix(errors.Unwrap(err).Error(), "unable to create standard mongo connection: unable to read standard mongo connection certificates: ") {
+					t.Errorf("Get() = %v, want the error of reading", err)
+				}
+				assertError(t, err, standard.ErrTLS, map[string]any{standard.ErrorFieldID: "main", standard.ErrorFieldField: tc.field})
+			})
 		}
 	})
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/secrets"
 )
 
 var (
@@ -33,20 +34,39 @@ func newErrInvalidField(
 		With(ErrorFieldField, field)
 }
 
-// newErrKey returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message and the ErrorFieldID and ErrorFieldKey
-// context fields.
-func newErrKey(
-	sentinel error,
+// newErrInvalidKey returns the error wrapping secrets.ErrInvalidKey with the
+// message and the ErrorFieldID and ErrorFieldKey context fields.
+func newErrInvalidKey(
+	message string,
+	id string,
+	key string,
+) *flam.Error {
+	return flam.NewWrappedError(secrets.ErrInvalidKey, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key)
+}
+
+// newErrNotFound returns the error wrapping secrets.ErrNotFound with the
+// message and the ErrorFieldID and ErrorFieldKey context fields.
+func newErrNotFound(
+	message string,
+	id string,
+	key string,
+) *flam.Error {
+	return flam.NewWrappedError(secrets.ErrNotFound, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key)
+}
+
+// newErrRead returns the error wrapping ErrRead, joined with the cause, with
+// the message and the ErrorFieldID and ErrorFieldKey context fields.
+func newErrRead(
 	message string,
 	id string,
 	key string,
 	cause error,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrRead, cause), message).
 		With(ErrorFieldID, id).
 		With(ErrorFieldKey, key)
 }

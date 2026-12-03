@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -201,13 +200,14 @@ func (m *middleware) release(
 	delete(m.inFlight, id)
 }
 
-// selected returns a copy of the headers of the middleware held by the
-// header of a response.
+// selected returns a copy of the headers of the middleware, and of the
+// headers describing the representation of the body, held by the header
+// of a response.
 func (m *middleware) selected(
 	header http.Header,
 ) http.Header {
 	selected := http.Header{}
-	for _, name := range m.headers {
+	for _, name := range slices.Concat(m.headers, middlewareRepresentationHeaders) {
 		if values := header.Values(name); len(values) > 0 {
 			selected[name] = slices.Clone(values)
 		}
@@ -227,11 +227,7 @@ func middlewareHash(
 	if req.Body != nil {
 		var err error
 		if body, err = io.ReadAll(req.Body); err != nil {
-			status := http.StatusBadRequest
-			if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
-				status = http.StatusRequestEntityTooLarge
-			}
-			middlewareFail(w, req, status, ErrReadBody)
+			middlewareFail(w, req, rest.RequestBodyStatus(err), ErrReadBody)
 			return "", false
 		}
 		req.Body = io.NopCloser(bytes.NewReader(body))
@@ -265,3 +261,9 @@ func middlewareFail(
 ) {
 	_ = rest.WriteEnvelope(w, req, envelope.NewEnvelope().WithNewError(status, err))
 }
+
+// middlewareRepresentationHeaders are the headers stored with every
+// response, whatever the headers of the middleware, as they describe the
+// body stored, such as one compressed by a middleware listed after this
+// one, which would not be read back without them.
+var middlewareRepresentationHeaders = []string{"Content-Encoding", "Vary"}

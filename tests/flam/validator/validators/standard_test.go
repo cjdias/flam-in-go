@@ -132,23 +132,31 @@ func creatorError(t *testing.T, err, sentinel error, text string, ctx map[string
 }
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "Id", standard.Id, "standard")
-	testutil.Equal(t, "Driver", standard.Driver, "flam.validator.validators.driver.standard")
-	testutil.Equal(t, "ErrorFieldID", standard.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldField", standard.ErrorFieldField, "field")
-	testutil.Equal(t, "ErrorFieldParser", standard.ErrorFieldParser, "parser")
-	testutil.Equal(t, "ErrorFieldConverter", standard.ErrorFieldConverter, "converter")
-	for name, err := range map[string]error{
-		"ErrInvalidField": standard.ErrInvalidField,
-		"ErrParser":       standard.ErrParser,
-		"ErrConverter":    standard.ErrConverter,
-		"ErrNilParser":    standard.ErrNilParser,
-		"ErrRegister":     standard.ErrRegister,
-	} {
-		if err == nil {
-			t.Errorf("%s = nil", name)
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "Id", standard.Id, "standard")
+		testutil.Equal(t, "Driver", standard.Driver, "flam.validator.validators.driver.standard")
+		testutil.Equal(t, "ErrorFieldID", standard.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldField", standard.ErrorFieldField, "field")
+		testutil.Equal(t, "ErrorFieldParser", standard.ErrorFieldParser, "parser")
+		testutil.Equal(t, "ErrorFieldConverter", standard.ErrorFieldConverter, "converter")
+	})
+
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			err  error
+		}{
+			{"ErrInvalidField", standard.ErrInvalidField},
+			{"ErrParser", standard.ErrParser},
+			{"ErrConverter", standard.ErrConverter},
+			{"ErrNilParser", standard.ErrNilParser},
+			{"ErrRegister", standard.ErrRegister},
+		} {
+			if tc.err == nil {
+				t.Errorf("%s = nil", tc.name)
+			}
 		}
-	}
+	})
 }
 
 func Test_Bundles(t *testing.T) {
@@ -183,13 +191,21 @@ func Test_Bundles(t *testing.T) {
 
 func Test_NewValidator(t *testing.T) {
 	t.Run("should fail on a nil parser", func(t *testing.T) {
-		for _, p := range []flam.IValidationParser{nil, (*parser)(nil)} {
-			v, err := standard.NewValidator("main", p, nil)
-			testutil.Error(t, err, standard.ErrNilParser, "unable to create standard validator: nil standard validator parser",
-				map[string]any{standard.ErrorFieldID: "main"})
-			if v != nil {
-				t.Fatalf("NewValidator() = %v, want nil", v)
-			}
+		for _, tc := range []struct {
+			name   string
+			parser flam.IValidationParser
+		}{
+			{"nil", nil},
+			{"typed nil", (*parser)(nil)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				v, err := standard.NewValidator("main", tc.parser, nil)
+				testutil.Error(t, err, standard.ErrNilParser, "unable to create standard validator: nil standard validator parser",
+					map[string]any{standard.ErrorFieldID: "main"})
+				if v != nil {
+					t.Fatalf("NewValidator() = %v, want nil", v)
+				}
+			})
 		}
 	})
 
@@ -246,19 +262,30 @@ func Test_Validate(t *testing.T) {
 
 	t.Run("should fail on a value that is not a struct", func(t *testing.T) {
 		v := newValidator(t, newParser(t), converter{})
-		for value, typ := range map[any]string{7: "int", "a": "string", (*user)(nil): "*validators.user"} {
-			err, ok := v.Validate(value).(error)
-			if !ok {
-				t.Fatalf("Validate(%v) is not an error", value)
+		for _, tc := range []struct {
+			value any
+			typ   string
+		}{
+			{7, "int"},
+			{"a", "string"},
+			{(*user)(nil), "*validators.user"},
+		} {
+			t.Run(tc.typ, func(t *testing.T) {
+				err, ok := v.Validate(tc.value).(error)
+				if !ok {
+					t.Fatalf("Validate(%v) is not an error", tc.value)
+				}
+				cause := &govalidator.InvalidValidationError{Type: reflect.TypeOf(tc.value)}
+				testutil.Error(t, err, validator.ErrInvalidValue, "unable to validate: invalid validation value: "+cause.Error(),
+					map[string]any{validator.ErrorFieldID: "main", validator.ErrorFieldType: tc.typ})
+			})
+		}
+		t.Run("nil", func(t *testing.T) {
+			err, ok := v.Validate(nil).(error)
+			if !ok || !errors.Is(err, validator.ErrInvalidValue) {
+				t.Fatalf("Validate(nil) = %v, want it to wrap ErrInvalidValue", err)
 			}
-			cause := &govalidator.InvalidValidationError{Type: reflect.TypeOf(value)}
-			testutil.Error(t, err, validator.ErrInvalidValue, "unable to validate: invalid validation value: "+cause.Error(),
-				map[string]any{validator.ErrorFieldID: "main", validator.ErrorFieldType: typ})
-		}
-		err, ok := v.Validate(nil).(error)
-		if !ok || !errors.Is(err, validator.ErrInvalidValue) {
-			t.Fatalf("Validate(nil) = %v, want it to wrap ErrInvalidValue", err)
-		}
+		})
 	})
 
 	t.Run("should be safe for concurrent use", func(t *testing.T) {
@@ -321,36 +348,27 @@ func Test_Creator(t *testing.T) {
 		}
 	})
 
-	for name, tc := range map[string]struct {
-		values        map[string]any
-		withoutParser bool
-		field         string
-	}{
-		"a missing parser": {
-			nil, true, validator.ConfigFieldParser,
-		},
-		"an empty parser": {
-			map[string]any{validator.ValidatorConfigPath + ".standard." + validator.ConfigFieldParser: ""}, false, validator.ConfigFieldParser,
-		},
-		"a parser that is not a string": {
-			map[string]any{validator.ValidatorConfigPath + ".standard." + validator.ConfigFieldParser: 7}, false, validator.ConfigFieldParser,
-		},
-		"a default parser that is not a string": {
-			map[string]any{validator.DefaultParserConfigPath: 7}, false, validator.ConfigFieldParser,
-		},
-		"a converter that is not a string": {
-			map[string]any{validator.ValidatorConfigPath + ".standard." + validator.ConfigFieldConverter: 7}, false, validator.ConfigFieldConverter,
-		},
-		"a default converter that is not a string": {
-			map[string]any{validator.DefaultConverterConfigPath: true}, false, validator.ConfigFieldConverter,
-		},
-	} {
-		t.Run("should fail on "+name, func(t *testing.T) {
-			_, err := newDriverValidator(t, standard.Id, tc.values, tc.withoutParser)
-			creatorError(t, err, standard.ErrInvalidField, "unable to create standard validator: invalid standard validator field",
-				map[string]any{standard.ErrorFieldID: standard.Id, standard.ErrorFieldField: tc.field})
-		})
-	}
+	t.Run("should fail on an invalid field", func(t *testing.T) {
+		for _, tc := range []struct {
+			name          string
+			values        map[string]any
+			withoutParser bool
+			field         string
+		}{
+			{"a missing parser", nil, true, validator.ConfigFieldParser},
+			{"an empty parser", map[string]any{validator.ValidatorConfigPath + ".standard." + validator.ConfigFieldParser: ""}, false, validator.ConfigFieldParser},
+			{"a parser that is not a string", map[string]any{validator.ValidatorConfigPath + ".standard." + validator.ConfigFieldParser: 7}, false, validator.ConfigFieldParser},
+			{"a default parser that is not a string", map[string]any{validator.DefaultParserConfigPath: 7}, false, validator.ConfigFieldParser},
+			{"a converter that is not a string", map[string]any{validator.ValidatorConfigPath + ".standard." + validator.ConfigFieldConverter: 7}, false, validator.ConfigFieldConverter},
+			{"a default converter that is not a string", map[string]any{validator.DefaultConverterConfigPath: true}, false, validator.ConfigFieldConverter},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := newDriverValidator(t, standard.Id, tc.values, tc.withoutParser)
+				creatorError(t, err, standard.ErrInvalidField, "unable to create standard validator: invalid standard validator field",
+					map[string]any{standard.ErrorFieldID: standard.Id, standard.ErrorFieldField: tc.field})
+			})
+		}
+	})
 
 	t.Run("should fail on an unknown parser", func(t *testing.T) {
 		_, err := newDriverValidator(t, standard.Id, map[string]any{validator.DefaultParserConfigPath: "unknown"}, false)

@@ -54,33 +54,40 @@ var (
 	ErrCache = errors.New("idempotency cache unavailable")
 )
 
-// newErrCreate returns the error wrapping the sentinel with the message and
-// the ErrorFieldID and ErrorFieldField context fields.
-func newErrCreate(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
 	message string,
 	id string,
 	field string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrInvalidField, message).
 		With(ErrorFieldID, id).
 		With(ErrorFieldField, field)
 }
 
-// newErrCache returns the error wrapping the sentinel, joined with the
-// cause when not nil, with the message and the ErrorFieldID and
-// ErrorFieldCache context fields.
-func newErrCache(
-	sentinel error,
+// newErrNoFactory returns the error wrapping ErrNoFactory with the message
+// and the ErrorFieldID and ErrorFieldCache context fields.
+func newErrNoFactory(
+	message string,
+	id string,
+	cache string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNoFactory, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldCache, cache)
+}
+
+// newErrCacheAdaptor returns the error wrapping ErrCacheAdaptor, joined
+// with the cause, with the message and the ErrorFieldID and ErrorFieldCache
+// context fields.
+func newErrCacheAdaptor(
 	message string,
 	id string,
 	cache string,
 	cause error,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrCacheAdaptor, cause), message).
 		With(ErrorFieldID, id).
 		With(ErrorFieldCache, cache)
 }

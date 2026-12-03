@@ -2,11 +2,30 @@ package console
 
 import (
 	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/log"
 	"github.com/cjdias/flam-in-go/pkg/flam/log/serializers/stringify"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.log.streams.console"
+
+// Configuration paths of the values taken by the fields missing from a
+// stream configuration.
+const (
+	// DefaultLevelConfigPath is the path of the default of
+	// [ConfigFieldLevel], "info" unless changed.
+	DefaultLevelConfigPath = log.StreamDefaultsConfigPath + ".console.level"
+
+	// DefaultSerializerConfigPath is the path of the default of
+	// [ConfigFieldSerializer], the serializer of
+	// [github.com/cjdias/flam-in-go/pkg/flam/log/serializers/stringify.Id]
+	// unless changed.
+	DefaultSerializerConfigPath = log.StreamDefaultsConfigPath + ".console.serializer"
+
+	// DefaultOutputConfigPath is the path of the default of
+	// [ConfigFieldOutput], [OutputStdout] unless changed.
+	DefaultOutputConfigPath = log.StreamDefaultsConfigPath + ".console.output"
+)
 
 // Driver is the driver name of the console streams, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -41,24 +60,6 @@ const (
 
 	// OutputStderr is the output writing to the standard error.
 	OutputStderr = "stderr"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// stream configuration.
-const (
-	// DefaultLevelConfigPath is the path of the default of
-	// [ConfigFieldLevel], "info" unless changed.
-	DefaultLevelConfigPath = "flam.log.defaults.streams.console.level"
-
-	// DefaultSerializerConfigPath is the path of the default of
-	// [ConfigFieldSerializer], the serializer of
-	// [github.com/cjdias/flam-in-go/pkg/flam/log/serializers/stringify.Id]
-	// unless changed.
-	DefaultSerializerConfigPath = "flam.log.defaults.streams.console.serializer"
-
-	// DefaultOutputConfigPath is the path of the default of
-	// [ConfigFieldOutput], [OutputStdout] unless changed.
-	DefaultOutputConfigPath = "flam.log.defaults.streams.console.output"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.

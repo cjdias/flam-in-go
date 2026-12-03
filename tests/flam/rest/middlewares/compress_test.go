@@ -109,15 +109,23 @@ func Test_Compress_Bundle(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			rest.MiddlewareConfigPath + "." + compress.Id: container.Bag{factory.ConfigFieldDriver: compress.Driver},
-			compress.DefaultLevelConfigPath:               -1,
-			compress.DefaultMinSizeConfigPath:             1024,
-			compress.DefaultContentTypesConfigPath:        []string{"application/json", "application/problem+json", "text/*"},
-			compress.DefaultEncodingsConfigPath:           []string{"gzip", "deflate"},
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{rest.MiddlewareConfigPath + "." + compress.Id, container.Bag{factory.ConfigFieldDriver: compress.Driver}},
+			{compress.DefaultLevelConfigPath, -1},
+			{compress.DefaultMinSizeConfigPath, 1024},
+			{compress.DefaultContentTypesConfigPath, []string{"application/json", "application/problem+json", "text/*"}},
+			{compress.DefaultEncodingsConfigPath, []string{"gzip", "deflate"}},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.path, func(t *testing.T) {
+				testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+			})
 		}
+	})
+
+	t.Run("should declare the constants", func(t *testing.T) {
 		for got, want := range map[string]string{
 			compress.Driver:                        "flam.rest.middlewares.driver.compress",
 			compress.DefaultLevelConfigPath:        "flam.rest.defaults.middlewares.compress.level",
@@ -130,6 +138,10 @@ func Test_Compress_Bundle(t *testing.T) {
 			testutil.Equal(t, "const", got, want)
 		}
 		testutil.Equal(t, "Id", compress.Id, "compress")
+	})
+
+	t.Run("should fail to configure over a scalar", func(t *testing.T) {
+		b := compress.NewBundle()
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
 		}
@@ -172,37 +184,40 @@ func Test_Compress(t *testing.T) {
 	})
 
 	t.Run("should negotiate the encoding", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name      string
 			encodings []string
 			accept    string
 			want      string
 		}{
-			"gzip":                 {nil, "gzip", "gzip"},
-			"deflate":              {nil, "deflate", "deflate"},
-			"x-gzip":               {nil, "X-GZIP", "gzip"},
-			"tie first listed":     {nil, "deflate, gzip", "gzip"},
-			"tie own order":        {[]string{"deflate", "gzip"}, "gzip, deflate", "deflate"},
-			"higher quality":       {nil, "gzip;q=0.5, deflate;q=0.6", "deflate"},
-			"refused":              {nil, "gzip;q=0, deflate;q=0.1", "deflate"},
-			"wildcard":             {nil, "*;q=0.3", "gzip"},
-			"wildcard after":       {nil, "gzip;q=0, *", "deflate"},
-			"empty entries":        {nil, " , ;q=1,gzip ; Q = 0.9 ; level=1", "gzip"},
-			"other parameter":      {nil, "gzip;level=9", "gzip"},
-			"unknown only":         {nil, "br, identity", ""},
-			"invalid quality":      {nil, "gzip;q=high", ""},
-			"quality over 1":       {nil, "gzip;q=1.5", ""},
-			"negative quality":     {nil, "gzip;q=-1", ""},
-			"NaN quality":          {nil, "gzip;q=NaN", ""},
-			"unsupported encoding": {[]string{"gzip"}, "deflate", ""},
+			{"gzip", nil, "gzip", "gzip"},
+			{"deflate", nil, "deflate", "deflate"},
+			{"x-gzip", nil, "X-GZIP", "gzip"},
+			{"tie first listed", nil, "deflate, gzip", "gzip"},
+			{"tie own order", []string{"deflate", "gzip"}, "gzip, deflate", "deflate"},
+			{"higher quality", nil, "gzip;q=0.5, deflate;q=0.6", "deflate"},
+			{"refused", nil, "gzip;q=0, deflate;q=0.1", "deflate"},
+			{"wildcard", nil, "*;q=0.3", "gzip"},
+			{"wildcard after", nil, "gzip;q=0, *", "deflate"},
+			{"empty entries", nil, " , ;q=1,gzip ; Q = 0.9 ; level=1", "gzip"},
+			{"other parameter", nil, "gzip;level=9", "gzip"},
+			{"unknown only", nil, "br, identity", ""},
+			{"invalid quality", nil, "gzip;q=high", ""},
+			{"quality over 1", nil, "gzip;q=1.5", ""},
+			{"negative quality", nil, "gzip;q=-1", ""},
+			{"NaN quality", nil, "gzip;q=NaN", ""},
+			{"unsupported encoding", []string{"gzip"}, "deflate", ""},
 		} {
-			fields := container.Bag{}
-			if tc.encodings != nil {
-				fields[compress.ConfigFieldEncodings] = tc.encodings
-			}
-			rec := httptest.NewRecorder()
-			serveCompress(newCompress(t, fields), rec, http.MethodGet, tc.accept, writeJSON(compressBody))
-			testutil.Equal(t, name+" encoding", rec.Header().Get("Content-Encoding"), tc.want)
-			testutil.Equal(t, name+" body", decompress(t, rec), compressBody)
+			t.Run(tc.name, func(t *testing.T) {
+				fields := container.Bag{}
+				if tc.encodings != nil {
+					fields[compress.ConfigFieldEncodings] = tc.encodings
+				}
+				rec := httptest.NewRecorder()
+				serveCompress(newCompress(t, fields), rec, http.MethodGet, tc.accept, writeJSON(compressBody))
+				testutil.Equal(t, "encoding", rec.Header().Get("Content-Encoding"), tc.want)
+				testutil.Equal(t, "body", decompress(t, rec), compressBody)
+			})
 		}
 	})
 
@@ -216,7 +231,8 @@ func Test_Compress(t *testing.T) {
 	})
 
 	t.Run("should send as they are the responses it may not compress", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name    string
 			method  string
 			accept  string
 			status  int
@@ -225,76 +241,86 @@ func Test_Compress(t *testing.T) {
 			want    http.Header
 			payload string
 		}{
-			"no Accept-Encoding": {
+			{
+				name:   "no Accept-Encoding",
 				method: http.MethodGet, status: http.StatusOK,
 				header: http.Header{"Content-Type": {"application/json"}}, body: compressBody,
 				want: http.Header{"Content-Type": {"application/json"}, "Vary": {"Accept-Encoding"}}, payload: compressBody,
 			},
-			"HEAD": {
+			{
+				name:   "HEAD",
 				method: http.MethodHead, accept: "gzip", status: http.StatusOK,
 				header: http.Header{"Content-Type": {"application/json"}}, body: compressBody,
 				want: http.Header{"Content-Type": {"application/json"}, "Vary": {"Accept-Encoding"}}, payload: compressBody,
 			},
-			"below the minimum size": {
+			{
+				name:   "below the minimum size",
 				method: http.MethodGet, accept: "gzip", status: http.StatusCreated,
 				header: http.Header{"Content-Type": {"application/json"}, "Content-Length": {"2"}}, body: "{}",
 				want: http.Header{"Content-Type": {"application/json"}, "Content-Length": {"2"}, "Vary": {"Accept-Encoding"}}, payload: "{}",
 			},
-			"other content type": {
+			{
+				name:   "other content type",
 				method: http.MethodGet, accept: "gzip", status: http.StatusOK,
 				header: http.Header{"Content-Type": {"image/png"}}, body: compressBody,
 				want: http.Header{"Content-Type": {"image/png"}, "Vary": {"Accept-Encoding"}}, payload: compressBody,
 			},
-			"already encoded": {
+			{
+				name:   "already encoded",
 				method: http.MethodGet, accept: "gzip", status: http.StatusOK,
 				header: http.Header{"Content-Type": {"text/plain"}, "Content-Encoding": {"br"}}, body: compressBody,
 				want: http.Header{"Content-Type": {"text/plain"}, "Content-Encoding": {"br"}, "Vary": {"Accept-Encoding"}}, payload: compressBody,
 			},
-			"partial": {
+			{
+				name:   "partial",
 				method: http.MethodGet, accept: "gzip", status: http.StatusPartialContent,
 				header: http.Header{"Content-Type": {"text/plain"}, "Content-Range": {"bytes 0-1/10"}}, body: "ab",
 				want: http.Header{"Content-Type": {"text/plain"}, "Content-Range": {"bytes 0-1/10"}, "Vary": {"Accept-Encoding"}}, payload: "ab",
 			},
-			"no content": {
+			{
+				name:   "no content",
 				method: http.MethodPost, accept: "gzip", status: http.StatusNoContent,
 				header: http.Header{"Content-Type": {"text/plain"}},
-				want:   http.Header{"Content-Type": {"text/plain"}, "Vary": {"Accept-Encoding"}},
-			},
-			"not modified": {
+				want:   http.Header{"Content-Type": {"text/plain"}, "Vary": {"Accept-Encoding"}}},
+			{
+				name:   "not modified",
 				method: http.MethodGet, accept: "gzip", status: http.StatusNotModified,
 				header: http.Header{"Content-Type": {"text/plain"}},
-				want:   http.Header{"Content-Type": {"text/plain"}, "Vary": {"Accept-Encoding"}},
-			},
-			"sniffing suppressed": {
+				want:   http.Header{"Content-Type": {"text/plain"}, "Vary": {"Accept-Encoding"}}},
+			{
+				name:   "sniffing suppressed",
 				method: http.MethodGet, accept: "gzip", status: http.StatusOK,
 				header: http.Header{"Content-Type": nil}, body: compressBody,
 				want: http.Header{"Content-Type": nil, "Vary": {"Accept-Encoding"}}, payload: compressBody,
 			},
-			"sniffed other content type": {
+			{
+				name:   "sniffed other content type",
 				method: http.MethodGet, accept: "gzip", status: http.StatusOK,
 				header: http.Header{}, body: "\x89PNG\x0D\x0A\x1A\x0A" + compressBody,
 				want: http.Header{"Content-Type": {"image/png"}, "Vary": {"Accept-Encoding"}}, payload: "\x89PNG\x0D\x0A\x1A\x0A" + compressBody,
 			},
-			"empty body": {
+			{
+				name:   "empty body",
 				method: http.MethodGet, accept: "gzip", status: http.StatusOK,
 				header: http.Header{"Content-Type": {"text/plain"}},
-				want:   http.Header{"Content-Type": {"text/plain"}, "Vary": {"Accept-Encoding"}},
-			},
+				want:   http.Header{"Content-Type": {"text/plain"}, "Vary": {"Accept-Encoding"}}},
 		} {
-			rec := httptest.NewRecorder()
-			serveCompress(newCompress(t, container.Bag{}), rec, tc.method, tc.accept, func(w http.ResponseWriter, _ *http.Request) {
-				for key, values := range tc.header {
-					w.Header()[key] = values
-				}
-				w.WriteHeader(tc.status)
-				w.WriteHeader(http.StatusTeapot)
-				if tc.body != "" {
-					_, _ = w.Write([]byte(tc.body))
-				}
+			t.Run(tc.name, func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				serveCompress(newCompress(t, container.Bag{}), rec, tc.method, tc.accept, func(w http.ResponseWriter, _ *http.Request) {
+					for key, values := range tc.header {
+						w.Header()[key] = values
+					}
+					w.WriteHeader(tc.status)
+					w.WriteHeader(http.StatusTeapot)
+					if tc.body != "" {
+						_, _ = w.Write([]byte(tc.body))
+					}
+				})
+				testutil.Equal(t, "status", rec.Code, tc.status)
+				testutil.Equal(t, "header", rec.Header(), tc.want)
+				testutil.Equal(t, "body", rec.Body.String(), tc.payload)
 			})
-			testutil.Equal(t, name+" status", rec.Code, tc.status)
-			testutil.Equal(t, name+" header", rec.Header(), tc.want)
-			testutil.Equal(t, name+" body", rec.Body.String(), tc.payload)
 		}
 	})
 
@@ -306,45 +332,53 @@ func Test_Compress(t *testing.T) {
 	})
 
 	t.Run("should keep the Vary header listing Accept-Encoding or any header", func(t *testing.T) {
-		for vary, want := range map[string][]string{
-			"Origin":                  {"Origin", "Accept-Encoding"},
-			"Origin, accept-encoding": {"Origin, accept-encoding"},
-			"*":                       {"*"},
+		for _, tc := range []struct {
+			vary string
+			want []string
+		}{
+			{"Origin", []string{"Origin", "Accept-Encoding"}},
+			{"Origin, accept-encoding", []string{"Origin, accept-encoding"}},
+			{"*", []string{"*"}},
 		} {
-			rec := httptest.NewRecorder()
-			rec.Header().Set("Vary", vary)
-			serveCompress(newCompress(t, container.Bag{}), rec, http.MethodGet, "", writeJSON("{}"))
-			testutil.Equal(t, vary, rec.Header().Values("Vary"), want)
+			t.Run(tc.vary, func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				rec.Header().Set("Vary", tc.vary)
+				serveCompress(newCompress(t, container.Bag{}), rec, http.MethodGet, "", writeJSON("{}"))
+				testutil.Equal(t, "Vary", rec.Header().Values("Vary"), tc.want)
+			})
 		}
 	})
 
 	t.Run("should match the content types", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name        string
 			types       []string
 			contentType string
 			want        string
 		}{
-			"exact":              {nil, "application/json", "gzip"},
-			"case and params":    {nil, " Application/Problem+JSON ; charset=utf-8", "gzip"},
-			"type wildcard":      {nil, "text/csv", "gzip"},
-			"other type":         {nil, "application/xml", ""},
-			"empty":              {nil, " ; charset=utf-8", ""},
-			"any":                {[]string{"*/*"}, "image/svg+xml", "gzip"},
-			"own type":           {[]string{" Image/SVG+XML "}, "image/svg+xml", "gzip"},
-			"own type wildcard":  {[]string{"image/*"}, "image/png", "gzip"},
-			"own type no prefix": {[]string{"image/*"}, "text/plain", ""},
+			{"exact", nil, "application/json", "gzip"},
+			{"case and params", nil, " Application/Problem+JSON ; charset=utf-8", "gzip"},
+			{"type wildcard", nil, "text/csv", "gzip"},
+			{"other type", nil, "application/xml", ""},
+			{"empty", nil, " ; charset=utf-8", ""},
+			{"any", []string{"*/*"}, "image/svg+xml", "gzip"},
+			{"own type", []string{" Image/SVG+XML "}, "image/svg+xml", "gzip"},
+			{"own type wildcard", []string{"image/*"}, "image/png", "gzip"},
+			{"own type no prefix", []string{"image/*"}, "text/plain", ""},
 		} {
-			fields := container.Bag{}
-			if tc.types != nil {
-				fields[compress.ConfigFieldContentTypes] = tc.types
-			}
-			rec := httptest.NewRecorder()
-			serveCompress(newCompress(t, fields), rec, http.MethodGet, "gzip", func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Type", tc.contentType)
-				_, _ = w.Write([]byte(compressBody))
+			t.Run(tc.name, func(t *testing.T) {
+				fields := container.Bag{}
+				if tc.types != nil {
+					fields[compress.ConfigFieldContentTypes] = tc.types
+				}
+				rec := httptest.NewRecorder()
+				serveCompress(newCompress(t, fields), rec, http.MethodGet, "gzip", func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", tc.contentType)
+					_, _ = w.Write([]byte(compressBody))
+				})
+				testutil.Equal(t, "encoding", rec.Header().Get("Content-Encoding"), tc.want)
+				testutil.Equal(t, "body", decompress(t, rec), compressBody)
 			})
-			testutil.Equal(t, name, rec.Header().Get("Content-Encoding"), tc.want)
-			testutil.Equal(t, name+" body", decompress(t, rec), compressBody)
 		}
 	})
 
@@ -445,33 +479,36 @@ func Test_Compress(t *testing.T) {
 	})
 
 	t.Run("should fail the writes failing", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name        string
 			contentType string
 			parts       []int
 		}{
-			"compressed":      {"application/json", nil},
-			"plain":           {"", nil},
-			"compressed late": {"application/json", []int{len(compressBody) - 1}},
+			{"compressed", "application/json", nil},
+			{"plain", "", nil},
+			{"compressed late", "application/json", []int{len(compressBody) - 1}},
 		} {
-			rec := failingRecorder{httptest.NewRecorder()}
-			var errs []error
-			serveCompress(newCompress(t, container.Bag{compress.ConfigFieldMinSize: 4}), rec, http.MethodGet, "gzip", func(w http.ResponseWriter, _ *http.Request) {
-				if tc.contentType != "" {
-					w.Header().Set("Content-Type", tc.contentType)
-				} else {
-					w.Header().Set("Content-Type", "image/png")
-				}
-				data := []byte(compressBody)
-				for _, size := range tc.parts {
-					_, err := w.Write(data[:size])
+			t.Run(tc.name, func(t *testing.T) {
+				rec := failingRecorder{httptest.NewRecorder()}
+				var errs []error
+				serveCompress(newCompress(t, container.Bag{compress.ConfigFieldMinSize: 4}), rec, http.MethodGet, "gzip", func(w http.ResponseWriter, _ *http.Request) {
+					if tc.contentType != "" {
+						w.Header().Set("Content-Type", tc.contentType)
+					} else {
+						w.Header().Set("Content-Type", "image/png")
+					}
+					data := []byte(compressBody)
+					for _, size := range tc.parts {
+						_, err := w.Write(data[:size])
+						errs = append(errs, err)
+						data = data[size:]
+					}
+					n, err := w.Write(data)
+					testutil.Equal(t, "written", n, 0)
 					errs = append(errs, err)
-					data = data[size:]
-				}
-				n, err := w.Write(data)
-				testutil.Equal(t, name+" written", n, 0)
-				errs = append(errs, err)
+				})
+				testutil.Equal(t, "error", errors.Is(errs[len(errs)-1], errBoom), true)
 			})
-			testutil.Equal(t, name+" error", errors.Is(errs[len(errs)-1], errBoom), true)
 		}
 	})
 
@@ -547,39 +584,47 @@ func Test_Compress(t *testing.T) {
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
 		for _, tc := range []struct {
+			name  string
 			field string
 			value any
 		}{
-			{compress.ConfigFieldLevel, -3},
-			{compress.ConfigFieldLevel, 10},
-			{compress.ConfigFieldLevel, "1"},
-			{compress.ConfigFieldMinSize, -1},
-			{compress.ConfigFieldMinSize, 1.5},
-			{compress.ConfigFieldContentTypes, "text/*"},
-			{compress.ConfigFieldContentTypes, []any{"text/*", 1}},
-			{compress.ConfigFieldContentTypes, []any{" "}},
-			{compress.ConfigFieldEncodings, []any{}},
-			{compress.ConfigFieldEncodings, []any{"gzip", "br"}},
-			{compress.ConfigFieldEncodings, "gzip"},
+			{"level under the minimum", compress.ConfigFieldLevel, -3},
+			{"level over the maximum", compress.ConfigFieldLevel, 10},
+			{"string level", compress.ConfigFieldLevel, "1"},
+			{"negative minimum size", compress.ConfigFieldMinSize, -1},
+			{"fractional minimum size", compress.ConfigFieldMinSize, 1.5},
+			{"string content types", compress.ConfigFieldContentTypes, "text/*"},
+			{"number in the content types", compress.ConfigFieldContentTypes, []any{"text/*", 1}},
+			{"blank content type", compress.ConfigFieldContentTypes, []any{" "}},
+			{"no encodings", compress.ConfigFieldEncodings, []any{}},
+			{"unsupported encoding", compress.ConfigFieldEncodings, []any{"gzip", "br"}},
+			{"string encodings", compress.ConfigFieldEncodings, "gzip"},
 		} {
-			_, err := createCompress(t, container.Bag{tc.field: tc.value}, nil)
-			testutil.Error(t, errors.Unwrap(err), compress.ErrInvalidField,
-				"unable to create compress rest middleware: invalid compress rest middleware field",
-				map[string]any{compress.ErrorFieldID: "main", compress.ErrorFieldField: tc.field})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := createCompress(t, container.Bag{tc.field: tc.value}, nil)
+				testutil.Error(t, errors.Unwrap(err), compress.ErrInvalidField,
+					"unable to create compress rest middleware: invalid compress rest middleware field",
+					map[string]any{compress.ErrorFieldID: "main", compress.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
 	t.Run("should fail with an invalid default", func(t *testing.T) {
-		for path, field := range map[string]string{
-			compress.DefaultLevelConfigPath:        compress.ConfigFieldLevel,
-			compress.DefaultMinSizeConfigPath:      compress.ConfigFieldMinSize,
-			compress.DefaultContentTypesConfigPath: compress.ConfigFieldContentTypes,
-			compress.DefaultEncodingsConfigPath:    compress.ConfigFieldEncodings,
+		for _, tc := range []struct {
+			path  string
+			field string
+		}{
+			{compress.DefaultLevelConfigPath, compress.ConfigFieldLevel},
+			{compress.DefaultMinSizeConfigPath, compress.ConfigFieldMinSize},
+			{compress.DefaultContentTypesConfigPath, compress.ConfigFieldContentTypes},
+			{compress.DefaultEncodingsConfigPath, compress.ConfigFieldEncodings},
 		} {
-			_, err := createCompress(t, container.Bag{}, map[string]any{path: "x"})
-			testutil.Error(t, errors.Unwrap(err), compress.ErrInvalidField,
-				"unable to create compress rest middleware: invalid compress rest middleware field",
-				map[string]any{compress.ErrorFieldID: "main", compress.ErrorFieldField: field})
+			t.Run(tc.path, func(t *testing.T) {
+				_, err := createCompress(t, container.Bag{}, map[string]any{tc.path: "x"})
+				testutil.Error(t, errors.Unwrap(err), compress.ErrInvalidField,
+					"unable to create compress rest middleware: invalid compress rest middleware field",
+					map[string]any{compress.ErrorFieldID: "main", compress.ErrorFieldField: tc.field})
+			})
 		}
 	})
 

@@ -37,27 +37,35 @@ func newTranslator(t *testing.T) flam.ITranslator {
 }
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "ConfigPath", translator.ConfigPath, "flam.translator.translators")
-	testutil.Equal(t, "CreatorGroup", translator.CreatorGroup, "flam.translator.translators.creator")
-	testutil.Equal(t, "ConfigFieldTranslations", translator.ConfigFieldTranslations, "translations")
-	testutil.Equal(t, "TranslationFieldCardinal", translator.TranslationFieldCardinal, "cardinal")
-	testutil.Equal(t, "TranslationFieldOrdinal", translator.TranslationFieldOrdinal, "ordinal")
-	testutil.Equal(t, "TranslationFieldRange", translator.TranslationFieldRange, "range")
-	testutil.Equal(t, "ErrorFieldID", translator.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldLocale", translator.ErrorFieldLocale, "locale")
-	testutil.Equal(t, "ErrorFieldKey", translator.ErrorFieldKey, "key")
-	testutil.Equal(t, "ErrorFieldField", translator.ErrorFieldField, "field")
-	for name, err := range map[string]error{
-		"ErrNilLocale":     translator.ErrNilLocale,
-		"ErrInvalidKey":    translator.ErrInvalidKey,
-		"ErrMissingPlural": translator.ErrMissingPlural,
-		"ErrInvalidField":  translator.ErrInvalidField,
-		"ErrTranslation":   translator.ErrTranslation,
-	} {
-		if err == nil {
-			t.Errorf("%s = nil", name)
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "ConfigPath", translator.ConfigPath, "flam.translator.translators")
+		testutil.Equal(t, "CreatorGroup", translator.CreatorGroup, "flam.translator.translators.creator")
+		testutil.Equal(t, "ConfigFieldTranslations", translator.ConfigFieldTranslations, "translations")
+		testutil.Equal(t, "TranslationFieldCardinal", translator.TranslationFieldCardinal, "cardinal")
+		testutil.Equal(t, "TranslationFieldOrdinal", translator.TranslationFieldOrdinal, "ordinal")
+		testutil.Equal(t, "TranslationFieldRange", translator.TranslationFieldRange, "range")
+		testutil.Equal(t, "ErrorFieldID", translator.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldLocale", translator.ErrorFieldLocale, "locale")
+		testutil.Equal(t, "ErrorFieldKey", translator.ErrorFieldKey, "key")
+		testutil.Equal(t, "ErrorFieldField", translator.ErrorFieldField, "field")
+	})
+
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			err  error
+		}{
+			{"ErrNilLocale", translator.ErrNilLocale},
+			{"ErrInvalidKey", translator.ErrInvalidKey},
+			{"ErrMissingPlural", translator.ErrMissingPlural},
+			{"ErrInvalidField", translator.ErrInvalidField},
+			{"ErrTranslation", translator.ErrTranslation},
+		} {
+			if tc.err == nil {
+				t.Errorf("%s = nil", tc.name)
+			}
 		}
-	}
+	})
 }
 
 func Test_Bundle(t *testing.T) {
@@ -101,11 +109,19 @@ func Test_Bundle(t *testing.T) {
 
 func Test_NewTranslator(t *testing.T) {
 	t.Run("should fail on a nil locale", func(t *testing.T) {
-		for name, locale := range map[string]locales.Translator{"nil": nil, "typed nil": (*nilLocale)(nil)} {
-			tr, err := translator.NewTranslator("main", locale)
-			testutil.Error(t, err, translator.ErrNilLocale, "unable to create translator: nil translator locale",
-				map[string]any{translator.ErrorFieldID: "main"})
-			testutil.Equal(t, name+" translator", tr, nil)
+		for _, tc := range []struct {
+			name   string
+			locale locales.Translator
+		}{
+			{"nil", nil},
+			{"typed nil", (*nilLocale)(nil)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				tr, err := translator.NewTranslator("main", tc.locale)
+				testutil.Error(t, err, translator.ErrNilLocale, "unable to create translator: nil translator locale",
+					map[string]any{translator.ErrorFieldID: "main"})
+				testutil.Equal(t, "translator", tr, nil)
+			})
 		}
 	})
 
@@ -141,11 +157,14 @@ func Test_Translator(t *testing.T) {
 		testutil.NoError(t, tr.Add("welcome", "Welcome, {0}!", false))
 		testutil.NoError(t, tr.AddCardinal("days", "{0} day", locales.PluralRuleOne, false))
 		testutil.NoError(t, tr.AddCardinal("days", "{0} days", locales.PluralRuleOther, false))
-		for rule, text := range map[locales.PluralRule]string{
-			locales.PluralRuleOne: "{0}st", locales.PluralRuleTwo: "{0}nd",
-			locales.PluralRuleFew: "{0}rd", locales.PluralRuleOther: "{0}th",
+		for _, o := range []struct {
+			rule locales.PluralRule
+			text string
+		}{
+			{locales.PluralRuleOne, "{0}st"}, {locales.PluralRuleTwo, "{0}nd"},
+			{locales.PluralRuleFew, "{0}rd"}, {locales.PluralRuleOther, "{0}th"},
 		} {
-			testutil.NoError(t, tr.AddOrdinal("place", text, rule, false))
+			testutil.NoError(t, tr.AddOrdinal("place", o.text, o.rule, false))
 		}
 		testutil.NoError(t, tr.AddRange("span", "{0}-{1} days", locales.PluralRuleOther, false))
 		testutil.NoError(t, tr.VerifyTranslations())
@@ -273,23 +292,25 @@ func Test_Translator(t *testing.T) {
 }
 
 func Test_Application(t *testing.T) {
-	values := container.Bag{}
-	testutil.NoError(t, values.Set(translator.ConfigPath+".pt.translations", container.Bag{"welcome": "Bem-vindo, {0}!"}))
-	a := app.New(values)
-	testutil.NoError(t, a.RegisterBundle(translator.NewBundle()))
-	testutil.NoError(t, a.RegisterBundle(translators.NewBundle()))
-	testutil.NoError(t, a.Boot())
+	t.Run("should translate with the configured texts of a booted locale", func(t *testing.T) {
+		values := container.Bag{}
+		testutil.NoError(t, values.Set(translator.ConfigPath+".pt.translations", container.Bag{"welcome": "Bem-vindo, {0}!"}))
+		a := app.New(values)
+		testutil.NoError(t, a.RegisterBundle(translator.NewBundle()))
+		testutil.NoError(t, a.RegisterBundle(translators.NewBundle()))
+		testutil.NoError(t, a.Boot())
 
-	testutil.NoError(t, a.Invoke(func(f flam.ITranslatorFactory) error {
-		testutil.Equal(t, "Available()", f.Available(), []string{"de", "en", "es", "fr", "pt"})
-		tr, err := f.Get("pt")
-		if err != nil {
+		testutil.NoError(t, a.Invoke(func(f flam.ITranslatorFactory) error {
+			testutil.Equal(t, "Available()", f.Available(), []string{"de", "en", "es", "fr", "pt"})
+			tr, err := f.Get("pt")
+			if err != nil {
+				return err
+			}
+			testutil.Equal(t, "Locale()", tr.Locale(), pt.New().Locale())
+			got, err := tr.T("welcome", "Ana")
+			testutil.Equal(t, "T()", got, "Bem-vindo, Ana!")
 			return err
-		}
-		testutil.Equal(t, "Locale()", tr.Locale(), pt.New().Locale())
-		got, err := tr.T("welcome", "Ana")
-		testutil.Equal(t, "T()", got, "Bem-vindo, Ana!")
-		return err
-	}))
-	testutil.NoError(t, a.Close())
+		}))
+		testutil.NoError(t, a.Close())
+	})
 }

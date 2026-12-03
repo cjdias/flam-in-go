@@ -143,18 +143,28 @@ func Test_Serializer(t *testing.T) {
 
 	t.Run("should write each level in upper case", func(t *testing.T) {
 		s := newSerializer(t, json.Id, nil)
-		for level, name := range map[flam.LogLevel]string{
-			flam.LogNone: "NONE", flam.LogFatal: "FATAL", flam.LogError: "ERROR", flam.LogWarning: "WARNING",
-			flam.LogNotice: "NOTICE", flam.LogInfo: "INFO", flam.LogDebug: "DEBUG",
+		for _, tc := range []struct {
+			level flam.LogLevel
+			name  string
+		}{
+			{flam.LogNone, "NONE"}, {flam.LogFatal, "FATAL"}, {flam.LogError, "ERROR"}, {flam.LogWarning, "WARNING"},
+			{flam.LogNotice, "NOTICE"}, {flam.LogInfo, "INFO"}, {flam.LogDebug, "DEBUG"},
 		} {
-			testutil.Equal(t, name, s.Serialize(ts, level, "m", nil),
-				`{"level":"`+name+`","message":"m","time":"2026-11-02T09:43:00.123+0100"}`)
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "line", s.Serialize(ts, tc.level, "m", nil),
+					`{"level":"`+tc.name+`","message":"m","time":"2026-11-02T09:43:00.123+0100"}`)
+			})
 		}
 	})
 
 	t.Run("should write the context values, in key order", func(t *testing.T) {
 		testutil.Equal(t, "line", serialize(t, "m", container.Bag{"b": 2, "a": "x", "z": true, "n": nil, "f": 1.5}),
 			`{"a":"x","b":2,"f":1.5,"level":"INFO","message":"m","n":null,"time":"2026-11-02T09:43:00.123+0100","z":true}`)
+	})
+
+	t.Run("should write the context values of any bag type", func(t *testing.T) {
+		testutil.Equal(t, "line", serialize(t, "m", otherBag{container.Bag{"b": 2, "a": otherBag{container.Bag{"x": 1}}}}),
+			`{"a":{"x":1},"b":2,`+prefix[1:]+"}")
 	})
 
 	t.Run("should write nothing more for an empty context", func(t *testing.T) {
@@ -211,16 +221,23 @@ func Test_Serializer(t *testing.T) {
 			`{"level":"INFO","message":"<a & \"b\">\n","time":"2026-11-02T09:43:00.123+0100"}`)
 	})
 
-	for name, val := range map[string]any{"channel": make(chan int), "NaN": math.NaN()} {
-		t.Run("should leave out a context holding a "+name, func(t *testing.T) {
-			got := serialize(t, "m", container.Bag{"a": 1, "bad": val})
-			if !strings.HasPrefix(got, `{"context_error":"json: unsupported `) ||
-				!strings.HasSuffix(got, `","level":"INFO","message":"m","time":"2026-11-02T09:43:00.123+0100"}`) ||
-				strings.Contains(got, `"a":`) {
-				t.Fatalf("line = %s", got)
-			}
-		})
-	}
+	t.Run("should leave out a context holding an unsupported value", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			value any
+		}{
+			{"channel", make(chan int)}, {"NaN", math.NaN()},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got := serialize(t, "m", container.Bag{"a": 1, "bad": tc.value})
+				if !strings.HasPrefix(got, `{"context_error":"json: unsupported `) ||
+					!strings.HasSuffix(got, `","level":"INFO","message":"m","time":"2026-11-02T09:43:00.123+0100"}`) ||
+					strings.Contains(got, `"a":`) {
+					t.Fatalf("line = %s", got)
+				}
+			})
+		}
+	})
 
 	t.Run("should not change the context", func(t *testing.T) {
 		ctx := container.Bag{"a": container.Bag{"b": 1}, "time": "x"}
@@ -244,3 +261,6 @@ func Test_Serializer(t *testing.T) {
 		wg.Wait()
 	})
 }
+
+// otherBag is a flam.IBag that is not a container.Bag.
+type otherBag struct{ flam.IBag }

@@ -93,49 +93,154 @@ var (
 	// system or of the database, by the error returned when the SQL file
 	// of a migration returned by [NewFileMigration] cannot be read or run.
 	ErrFile = errors.New("unable to run migration file")
+
+	// ErrLock is the error wrapped, along with the error of the database,
+	// by the error returned when a migrator cannot take the advisory lock
+	// of its group, on PostgreSQL and MySQL, before applying or reverting
+	// migrations.
+	ErrLock = errors.New("unable to lock the migrations")
+
+	// errLockRefused is the cause of the ErrLock error when MySQL does not
+	// grant the lock.
+	errLockRefused = errors.New("lock not granted")
 )
 
-// newErrField returns the error wrapping the sentinel with the message and
-// the ErrorFieldID context field and the field context field.
-func newErrField(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
 	message string,
 	id string,
 	field string,
-	val any,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrInvalidField, message).
 		With(ErrorFieldID, id).
-		With(field, val)
+		With(ErrorFieldField, field)
 }
 
-// newErrJoined returns the error wrapping the sentinel, joined with err,
-// with the message and the ErrorFieldID context field and the field
-// context field.
-func newErrJoined(
-	sentinel error,
+// newErrConnection returns the error wrapping ErrConnection, joined with
+// the error of the factory, with the message and the ErrorFieldID and
+// ErrorFieldConnection context fields.
+func newErrConnection(
 	message string,
 	id string,
-	field string,
-	val any,
+	connection string,
 	err error,
 ) *flam.Error {
-	return flam.NewWrappedError(fmt.Errorf("%w: %w", sentinel, err), message).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrConnection, err), message).
 		With(ErrorFieldID, id).
-		With(field, val)
+		With(ErrorFieldConnection, connection)
 }
 
-// newErrMigrator returns the error wrapping the sentinel with the message
-// and the ErrorFieldID and ErrorFieldGroup context fields.
-func newErrMigrator(
-	sentinel error,
+// newErrLogger returns the error wrapping ErrLogger, joined with the error
+// of the factory, with the message and the ErrorFieldID and
+// ErrorFieldLogger context fields.
+func newErrLogger(
+	message string,
+	id string,
+	logger string,
+	err error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrLogger, err), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldLogger, logger)
+}
+
+// newErrNilConnection returns the error wrapping ErrNilConnection with the message and
+// the ErrorFieldID and ErrorFieldGroup context fields.
+func newErrNilConnection(
 	message string,
 	id string,
 	group string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrNilConnection, message).
 		With(ErrorFieldID, id).
 		With(ErrorFieldGroup, group)
+}
+
+// newErrNilClock returns the error wrapping ErrNilClock with the message and
+// the ErrorFieldID and ErrorFieldGroup context fields.
+func newErrNilClock(
+	message string,
+	id string,
+	group string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilClock, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldGroup, group)
+}
+
+// newErrNilMigration returns the error wrapping ErrNilMigration with the message and
+// the ErrorFieldID and ErrorFieldGroup context fields.
+func newErrNilMigration(
+	message string,
+	id string,
+	group string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilMigration, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldGroup, group)
+}
+
+// newErrForeignGroup returns the error wrapping ErrForeignGroup with the message and
+// the ErrorFieldID, ErrorFieldGroup and ErrorFieldMigration context
+// fields.
+func newErrForeignGroup(
+	message string,
+	id string,
+	group string,
+	migration string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrForeignGroup, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldGroup, group).
+		With(ErrorFieldMigration, migration)
+}
+
+// newErrDuplicateMigration returns the error wrapping ErrDuplicateMigration with the message and
+// the ErrorFieldID, ErrorFieldGroup and ErrorFieldMigration context
+// fields.
+func newErrDuplicateMigration(
+	message string,
+	id string,
+	group string,
+	migration string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrDuplicateMigration, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldGroup, group).
+		With(ErrorFieldMigration, migration)
+}
+
+// newErrUnknownDependency returns the error wrapping ErrUnknownDependency
+// with the message and the ErrorFieldID, ErrorFieldGroup,
+// ErrorFieldMigration and ErrorFieldDependency context fields.
+func newErrUnknownDependency(
+	message string,
+	id string,
+	group string,
+	migration string,
+	dependency string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrUnknownDependency, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldGroup, group).
+		With(ErrorFieldMigration, migration).
+		With(ErrorFieldDependency, dependency)
+}
+
+// newErrDependencyCycle returns the error wrapping ErrDependencyCycle with
+// the message and the ErrorFieldID, ErrorFieldGroup and
+// ErrorFieldMigrations context fields.
+func newErrDependencyCycle(
+	message string,
+	id string,
+	group string,
+	migrations []string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrDependencyCycle, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldGroup, group).
+		With(ErrorFieldMigrations, migrations)
 }
 
 // newErrRecords returns the error wrapping ErrRecords, joined with the
@@ -152,24 +257,98 @@ func newErrRecords(
 		With(ErrorFieldGroup, group)
 }
 
-// newErrMigration returns the error wrapping the sentinel, joined with err
-// when not nil, with the message and the ErrorFieldID, ErrorFieldGroup and
-// ErrorFieldMigration context fields.
-func newErrMigration(
-	sentinel error,
+// newErrLock returns the error wrapping ErrLock, joined with the error of
+// the database, with the message and the ErrorFieldID and ErrorFieldGroup
+// context fields.
+func newErrLock(
+	message string,
+	id string,
+	group string,
+	err error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrLock, err), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldGroup, group)
+}
+
+// newErrNoPending returns the error wrapping ErrNoPending with the message and
+// the ErrorFieldID and ErrorFieldGroup context fields.
+func newErrNoPending(
+	message string,
+	id string,
+	group string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNoPending, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldGroup, group)
+}
+
+// newErrNoInstalled returns the error wrapping ErrNoInstalled with the message and
+// the ErrorFieldID and ErrorFieldGroup context fields.
+func newErrNoInstalled(
+	message string,
+	id string,
+	group string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNoInstalled, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldGroup, group)
+}
+
+// newErrUnknownMigration returns the error wrapping ErrUnknownMigration with the message and
+// the ErrorFieldID, ErrorFieldGroup and ErrorFieldMigration context
+// fields.
+func newErrUnknownMigration(
+	message string,
+	id string,
+	group string,
+	migration string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrUnknownMigration, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldGroup, group).
+		With(ErrorFieldMigration, migration)
+}
+
+// newErrUp returns the error wrapping ErrUp, joined with the error
+// of the migration or of the database, with the message and the
+// ErrorFieldID, ErrorFieldGroup and ErrorFieldMigration context fields.
+func newErrUp(
 	message string,
 	id string,
 	group string,
 	migration string,
 	err error,
 ) *flam.Error {
-	cause := sentinel
-	if err != nil {
-		cause = fmt.Errorf("%w: %w", sentinel, err)
-	}
-	return flam.NewWrappedError(cause, message).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrUp, err), message).
 		With(ErrorFieldID, id).
 		With(ErrorFieldGroup, group).
+		With(ErrorFieldMigration, migration)
+}
+
+// newErrDown returns the error wrapping ErrDown, joined with the error
+// of the migration or of the database, with the message and the
+// ErrorFieldID, ErrorFieldGroup and ErrorFieldMigration context fields.
+func newErrDown(
+	message string,
+	id string,
+	group string,
+	migration string,
+	err error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrDown, err), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldGroup, group).
+		With(ErrorFieldMigration, migration)
+}
+
+// newErrIrreversible returns the error wrapping ErrIrreversible with the
+// message and the ErrorFieldMigration context field.
+func newErrIrreversible(
+	message string,
+	migration string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrIrreversible, message).
 		With(ErrorFieldMigration, migration)
 }
 

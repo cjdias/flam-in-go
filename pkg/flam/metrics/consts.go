@@ -10,18 +10,18 @@ const (
 	// registered on the registry when it is created.
 	//
 	// [prometheus.Collector]: https://pkg.go.dev/github.com/prometheus/client_golang/prometheus#Collector
-	CollectorGroup = "flam.metrics.collectors"
+	CollectorGroup = bundleId + ".collectors"
 
 	// GoCollectorConfigPath is the configuration path of a bool telling
 	// whether the registry holds the collector of the Go runtime metrics,
 	// the go_* metrics. It defaults to true.
-	GoCollectorConfigPath = "flam.metrics.collectors.go"
+	GoCollectorConfigPath = bundleId + ".collectors.go"
 
 	// ProcessCollectorConfigPath is the configuration path of a bool
 	// telling whether the registry holds the collector of the process
 	// metrics, the process_* metrics, as far as the platform reports them.
 	// It defaults to true.
-	ProcessCollectorConfigPath = "flam.metrics.collectors.process"
+	ProcessCollectorConfigPath = bundleId + ".collectors.process"
 )
 
 // Context fields of the [*flam.Error] values returned by the package.

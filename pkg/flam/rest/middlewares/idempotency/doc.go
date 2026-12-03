@@ -9,12 +9,14 @@
 // the cache adaptor of the middleware, [ConfigFieldCache], an id in the
 // [github.com/cjdias/flam-in-go/pkg/flam.ICacheAdaptorFactory], for
 // [ConfigFieldTTL], a day by default: its status, its headers listed by
-// [ConfigFieldHeaders], "Content-Type" and "Location" by default, and its
-// body, along with the SHA-256 hash of the body of the request. A request
-// repeating the key is answered with the response stored, along with the
-// [ReplayedHeader] header set to "true", without calling the handler,
-// unless its body is another one, in which case it is answered with a
-// 422 envelope of [ErrKeyReused]. The responses of a 5xx status, the ones
+// [ConfigFieldHeaders], "Content-Type" and "Location" by default, along
+// with its Content-Encoding and Vary headers, always stored, as they
+// describe its body, such as one compressed by a middleware listed after
+// this one, and its body, along with the SHA-256 hash of the body of the
+// request. A request repeating the key is answered with the response
+// stored, along with the [ReplayedHeader] header set to "true", without
+// calling the handler, unless its body is another one, in which case it
+// is answered with a 422 envelope of [ErrKeyReused]. The responses of a 5xx status, the ones
 // whose body is longer than [ConfigFieldMaxBodySize], a MiB by default,
 // and the ones whose handler panics are not stored, so that the request
 // can be made again.

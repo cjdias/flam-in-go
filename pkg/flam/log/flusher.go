@@ -2,13 +2,12 @@ package log
 
 import (
 	"errors"
-	"sync"
-	"time"
 
 	"go.uber.org/dig"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/container"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/periodic"
 )
 
 // flusherArgs are the dependencies of the flusher, taken from the
@@ -28,25 +27,28 @@ type flusherArgs struct {
 func newFlusher(
 	args flusherArgs,
 ) *flusher {
-	return &flusher{
-		config:   args.Config,
-		logger:   args.Logger,
-		triggers: args.Triggers,
-	}
+	f := &flusher{logger: args.Logger}
+	f.trigger = periodic.New(args.Config, args.Triggers, periodic.Options{
+		ID:             FlusherTriggerID,
+		Path:           FlusherPeriodConfigPath,
+		Default:        defaultFlushPeriod,
+		BootMessage:    flusherBootMessage,
+		ObserveMessage: flusherObserveMessage,
+		Callback:       f.flush,
+		OnError:        f.onError,
+		OnObserveError: f.onObserveError,
+		Wrap:           newErrFlusher,
+		MissingFactory: newErrMissingTriggerFactory,
+	})
+	return f
 }
 
 // flusher flushes the logger at the period stored at
 // [FlusherPeriodConfigPath], with a recurring trigger of id
 // [FlusherTriggerID] restarted when the period changes.
 type flusher struct {
-	config   flam.IConfig
-	logger   flam.ILogger
-	triggers flam.ITriggerFactory
-
-	mu        sync.Mutex // guards observing, closed and trigger
-	observing bool       // whether Boot added the observer
-	closed    bool
-	trigger   flam.ITrigger // the running one, or nil
+	logger  flam.ILogger
+	trigger *periodic.Trigger
 }
 
 // Boot observes the period, with an observer of id [FlusherTriggerID],
@@ -55,28 +57,7 @@ type flusher struct {
 // positive and no trigger factory is provided, or the error of the
 // trigger creation, in which case it removes the observer.
 func (f *flusher) Boot() error {
-	// the observer is added holding the flusher, so that Close, once
-	// started, removes it or prevents it
-	f.mu.Lock()
-	if f.closed {
-		f.mu.Unlock()
-		return nil
-	}
-	if err := f.config.AddObserver(FlusherTriggerID, FlusherPeriodConfigPath, f.observe); err != nil {
-		f.mu.Unlock()
-		return newErrFlusher(flusherBootMessage, err)
-	}
-	f.observing = true
-	f.mu.Unlock()
-
-	if err := f.restart(flusherBootMessage); err != nil {
-		f.mu.Lock()
-		f.observing = false
-		f.mu.Unlock()
-		_ = f.config.RemoveObserver(FlusherTriggerID) // added above, unless by Close meanwhile
-		return err
-	}
-	return nil
+	return f.trigger.Boot()
 }
 
 // Close stops the trigger and removes the observer of the period added by
@@ -85,19 +66,7 @@ func (f *flusher) Boot() error {
 // of the trigger Close and of the flush, joined. Closing a flusher closed
 // already only flushes the logger.
 func (f *flusher) Close() error {
-	f.mu.Lock()
-	f.closed = true
-	trigger, observing := f.trigger, f.observing
-	f.trigger, f.observing = nil, false
-	f.mu.Unlock()
-
-	var errs []error
-	if trigger != nil {
-		errs = append(errs, trigger.Close())
-	}
-	if observing {
-		_ = f.config.RemoveObserver(FlusherTriggerID) // added by Boot
-	}
+	errs := []error{f.trigger.Close()}
 	if err := f.logger.Flush(); err != nil {
 		errs = append(errs, newErrFlusher(flusherCloseMessage, err))
 	}
@@ -112,31 +81,22 @@ const (
 	flusherFlushMessage   = "unable to flush log"
 )
 
-// observe is the observer of the period: it restarts the trigger at the
-// new period. A failure, which leaves no trigger running, is broadcast as
-// an error entry, as nobody waits for an observer.
-func (f *flusher) observe(
-	_, _ any,
+// onObserveError reports the failure to restart the trigger when the
+// period changes, which leaves no trigger running, as an error entry, as
+// nobody waits for an observer.
+func (f *flusher) onObserveError(
+	err error,
 ) {
-	if err := f.restart(flusherObserveMessage); err != nil {
-		f.logger.BroadcastError(flusherObserveMessage, container.Bag{ErrorFieldError: err})
-	}
+	f.logger.BroadcastError(flusherObserveMessage, container.Bag{ErrorFieldError: err})
 }
 
 // flush is the callback of the trigger, flushing the logger, unless the
 // flusher was closed since the trigger fired, as Close flushes it last.
 func (f *flusher) flush() error {
-	if f.isClosed() {
+	if f.trigger.IsClosed() {
 		return nil
 	}
 	return f.logger.Flush()
-}
-
-// isClosed reports whether the flusher is closed.
-func (f *flusher) isClosed() bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.closed
 }
 
 // onError is the error handler of the trigger. It reports the failed flush
@@ -146,43 +106,7 @@ func (f *flusher) isClosed() bool {
 func (f *flusher) onError(
 	err error,
 ) {
-	if !f.isClosed() { // or no flush would write the entry
+	if !f.trigger.IsClosed() { // or no flush would write the entry
 		f.logger.BroadcastError(flusherFlushMessage, container.Bag{ErrorFieldError: err})
 	}
-}
-
-// restart reads the period from the configuration, as the Duration getter
-// does, and replaces the trigger with one of that period, or with none
-// when it is not positive. It keeps the trigger when its period is the
-// same, and does nothing once the flusher is closed.
-func (f *flusher) restart(
-	message string,
-) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	if f.closed {
-		return nil
-	}
-	period := max(f.config.Duration(FlusherPeriodConfigPath, defaultFlushPeriod), 0)
-	if f.trigger != nil {
-		if f.trigger.IsRunning() && f.trigger.Delay() == period {
-			return nil
-		}
-		_ = f.trigger.Close() // always nil, and the trigger is gone anyway
-		f.trigger = nil
-	}
-	if period == time.Duration(0) {
-		return nil
-	}
-
-	if f.triggers == nil {
-		return newErrMissingTriggerFactory(message, period)
-	}
-	trigger, err := f.triggers.NewRecurring(FlusherTriggerID, period, f.flush, f.onError)
-	if err != nil {
-		return newErrFlusher(message, err)
-	}
-	f.trigger = trigger
-	return nil
 }

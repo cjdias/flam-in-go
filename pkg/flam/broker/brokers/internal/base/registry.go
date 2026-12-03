@@ -6,7 +6,6 @@ import (
 	"sync"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
-	"github.com/cjdias/flam-in-go/pkg/flam/broker"
 )
 
 // NewRegistry returns the registry of the subscriptions of the broker of
@@ -39,9 +38,9 @@ func (r *Registry) CheckPublish(
 	r.mu.Unlock()
 	switch {
 	case closed:
-		return NewErrTopic(broker.ErrClosed, message, r.id, topic, nil)
+		return newErrClosed(message, r.id, topic)
 	case topic == "":
-		return NewErrTopic(broker.ErrInvalidTopic, message, r.id, topic, nil)
+		return newErrInvalidTopic(message, r.id, topic)
 	}
 	return nil
 }
@@ -57,7 +56,7 @@ func (r *Registry) CheckSubscribe(
 		return err
 	}
 	if handler == nil {
-		return NewErrTopic(broker.ErrNilHandler, message, r.id, topic, nil)
+		return newErrNilHandler(message, r.id, topic)
 	}
 	return nil
 }
@@ -79,7 +78,7 @@ func (r *Registry) Start(
 		r.mu.Unlock()
 		s.cancel()
 		_ = release()
-		return nil, NewErrTopic(broker.ErrClosed, message, r.id, s.topic, nil)
+		return nil, newErrClosed(message, r.id, s.topic)
 	}
 	r.subs[s] = struct{}{}
 	r.mu.Unlock()

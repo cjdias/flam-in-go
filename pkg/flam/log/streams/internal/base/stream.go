@@ -102,9 +102,7 @@ func (s *Stream) SetLevel(
 	level flam.LogLevel,
 ) error {
 	if level < flam.LogNone || level > flam.LogDebug {
-		return flam.NewWrappedError(log.ErrInvalidLevel, streamSetLevelMessage).
-			With(log.ErrorFieldID, s.id).
-			With(log.ErrorFieldLevel, level)
+		return newErrInvalidLevel(streamSetLevelMessage, s.id, level)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -135,9 +133,7 @@ func (s *Stream) AddChannel(
 	channel string,
 ) error {
 	if channel == "" {
-		return flam.NewWrappedError(log.ErrInvalidChannel, streamAddChannelMessage).
-			With(log.ErrorFieldID, s.id).
-			With(log.ErrorFieldChannel, channel)
+		return newErrInvalidChannel(streamAddChannelMessage, s.id, channel)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -217,8 +213,7 @@ func (s *Stream) write(
 	defer s.mu.Unlock()
 
 	if s.closed {
-		return flam.NewWrappedError(log.ErrStreamClosed, streamWriteMessage).
-			With(log.ErrorFieldID, s.id)
+		return newErrStreamClosed(streamWriteMessage, s.id)
 	}
 	if level <= flam.LogNone || level > s.level {
 		return nil
@@ -247,8 +242,7 @@ func (s *Stream) write(
 
 	line := s.serializer.Serialize(timestamp, level, message, merged) + "\n"
 	if err := s.writer.WriteLine(timestamp, line); err != nil {
-		return flam.NewWrappedError(err, streamWriteMessage).
-			With(log.ErrorFieldID, s.id)
+		return newErrWrapped(streamWriteMessage, s.id, err)
 	}
 	return nil
 }

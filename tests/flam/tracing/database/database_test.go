@@ -125,7 +125,9 @@ func Test_Plugin(t *testing.T) {
 			database.OperationCreate, database.OperationQuery, database.OperationUpdate,
 			database.OperationRow, database.OperationRaw, database.OperationDelete,
 		} {
-			testutil.Equal(t, operation, attributes(spans[i])["db.operation.name"], attribute.StringValue(operation))
+			t.Run(operation, func(t *testing.T) {
+				testutil.Equal(t, "operation", attributes(spans[i])["db.operation.name"], attribute.StringValue(operation))
+			})
 		}
 		raw := attributes(spans[4])
 		testutil.Equal(t, "raw query", raw["db.query.text"], attribute.StringValue("UPDATE items SET name = ?"))
@@ -319,23 +321,28 @@ func Test_Bundle(t *testing.T) {
 
 	t.Run("should return the creation failures as they are", func(t *testing.T) {
 		provider, _ := recorded()
-		for name, s := range map[string]stub{
-			"error": {err: errBoom},
-			"nil":   {},
+		for _, tc := range []struct {
+			name string
+			stub stub
+		}{
+			{"error", stub{err: errBoom}},
+			{"nil connection", stub{}},
 		} {
-			app := testutil.NewApp()
-			testutil.NoError(t, app.Provide(func() trace.TracerProvider { return provider }))
-			testutil.NoError(t, app.Provide(func() flam.IDatabaseConnectionCreator { return s },
-				dig.Group(flamdatabase.ConnectionCreatorGroup)))
-			testutil.NoError(t, app.RegisterBundle(database.NewBundle()))
-			testutil.NoError(t, app.Invoke(func(args struct {
-				dig.In
-				Creators []flam.IDatabaseConnectionCreator `group:"flam.database.connections.creator"`
-			}) {
-				conn, err := args.Creators[0].Create(container.Bag{})
-				testutil.Equal(t, name+" conn", conn, s.conn)
-				testutil.Equal(t, name+" err", err, s.err)
-			}))
+			t.Run(tc.name, func(t *testing.T) {
+				app := testutil.NewApp()
+				testutil.NoError(t, app.Provide(func() trace.TracerProvider { return provider }))
+				testutil.NoError(t, app.Provide(func() flam.IDatabaseConnectionCreator { return tc.stub },
+					dig.Group(flamdatabase.ConnectionCreatorGroup)))
+				testutil.NoError(t, app.RegisterBundle(database.NewBundle()))
+				testutil.NoError(t, app.Invoke(func(args struct {
+					dig.In
+					Creators []flam.IDatabaseConnectionCreator `group:"flam.database.connections.creator"`
+				}) {
+					conn, err := args.Creators[0].Create(container.Bag{})
+					testutil.Equal(t, "conn", conn, tc.stub.conn)
+					testutil.Equal(t, "err", err, tc.stub.err)
+				}))
+			})
 		}
 	})
 

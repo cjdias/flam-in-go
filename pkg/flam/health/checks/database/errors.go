@@ -35,17 +35,65 @@ var (
 	ErrPing = errors.New("unable to ping database")
 )
 
-// newErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message and the ErrorFieldID context field.
-func newErr(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
 	message string,
 	id string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrNoFactory returns the error wrapping ErrNoFactory with the message
+// and the ErrorFieldID context field.
+func newErrNoFactory(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNoFactory, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrUnknownConnection returns the error wrapping ErrUnknownConnection
+// with the message and the ErrorFieldID and ErrorFieldConnection context
+// fields.
+func newErrUnknownConnection(
+	message string,
+	id string,
+	connection string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrUnknownConnection, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldConnection, connection)
+}
+
+// newErrConnection returns the error wrapping ErrConnection, joined with
+// the cause, with the message and the ErrorFieldID and
+// ErrorFieldConnection context fields.
+func newErrConnection(
+	message string,
+	id string,
+	connection string,
 	cause error,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message).
-		With(ErrorFieldID, id)
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrConnection, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldConnection, connection)
+}
+
+// newErrPing returns the error wrapping ErrPing, joined with the cause,
+// with the message and the ErrorFieldID and ErrorFieldConnection context
+// fields.
+func newErrPing(
+	message string,
+	id string,
+	connection string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrPing, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldConnection, connection)
 }

@@ -6,7 +6,8 @@
 // [github.com/cjdias/flam-in-go/pkg/flam.IConfigReloadableSource].
 //
 // A source is configured with:
-//   - [ConfigFieldURI]: the absolute URI of the endpoint, required;
+//   - [ConfigFieldURI]: the absolute URI of the endpoint, required, given
+//     in the errors with its password and query values redacted;
 //   - [ConfigFieldMethod]: the HTTP method of the request, GET by default;
 //   - [ConfigFieldHeaders]: a bag of the header values of the request, such
 //     as {"Authorization": "Bearer token"}, a "Host" header setting the host

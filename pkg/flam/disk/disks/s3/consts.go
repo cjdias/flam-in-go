@@ -1,7 +1,25 @@
 package s3
 
+import "github.com/cjdias/flam-in-go/pkg/flam/disk"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.disk.disks.s3"
+
+// Configuration paths of the values taken by the fields missing from a
+// disk configuration.
+const (
+	// DefaultRegionConfigPath is the path of the default of
+	// [ConfigFieldRegion], "us-east-1" unless changed.
+	DefaultRegionConfigPath = disk.DiskDefaultsConfigPath + ".s3.region"
+
+	// DefaultEndpointConfigPath is the path of the default of
+	// [ConfigFieldEndpoint], empty unless changed.
+	DefaultEndpointConfigPath = disk.DiskDefaultsConfigPath + ".s3.endpoint"
+
+	// DefaultPathStyleConfigPath is the path of the default of
+	// [ConfigFieldPathStyle], false unless changed.
+	DefaultPathStyleConfigPath = disk.DiskDefaultsConfigPath + ".s3.path_style"
+)
 
 // Driver is the driver name of the s3 disks, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -50,22 +68,6 @@ const (
 	// temporary static credentials, set only along with
 	// [ConfigFieldAccessKey].
 	ConfigFieldSessionToken = "session_token" //nolint:gosec // a field name, not a credential
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// disk configuration.
-const (
-	// DefaultRegionConfigPath is the path of the default of
-	// [ConfigFieldRegion], "us-east-1" unless changed.
-	DefaultRegionConfigPath = "flam.disk.defaults.disks.s3.region"
-
-	// DefaultEndpointConfigPath is the path of the default of
-	// [ConfigFieldEndpoint], empty unless changed.
-	DefaultEndpointConfigPath = "flam.disk.defaults.disks.s3.endpoint"
-
-	// DefaultPathStyleConfigPath is the path of the default of
-	// [ConfigFieldPathStyle], false unless changed.
-	DefaultPathStyleConfigPath = "flam.disk.defaults.disks.s3.path_style"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.

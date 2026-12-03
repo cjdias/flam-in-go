@@ -152,13 +152,19 @@ func Test_Bundle(t *testing.T) {
 func Test_Creator(t *testing.T) {
 	t.Run("should accept its driver only", func(t *testing.T) {
 		c := creators(t, container.Bag{})[0]
-		for driver, want := range map[string]bool{
-			env.Driver:                        true,
-			"":                                false,
-			"env":                             false,
-			"flam.secrets.stores.driver.file": false,
+		for _, tc := range []struct {
+			name   string
+			driver string
+			want   bool
+		}{
+			{"its driver", env.Driver, true},
+			{"no driver", "", false},
+			{"its id", "env", false},
+			{"another driver", "flam.secrets.stores.driver.file", false},
 		} {
-			testutil.Equal(t, driver, c.Accept(container.Bag{factory.ConfigFieldDriver: driver}), want)
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Accept()", c.Accept(container.Bag{factory.ConfigFieldDriver: tc.driver}), tc.want)
+			})
 		}
 	})
 
@@ -169,7 +175,7 @@ func Test_Creator(t *testing.T) {
 		defaults := container.Bag{}
 		testutil.NoError(t, defaults.Set(env.DefaultPrefixConfigPath, "DEFAULT_"))
 
-		for _, c := range []struct {
+		for _, tc := range []struct {
 			name   string
 			bag    container.Bag
 			fields container.Bag
@@ -179,26 +185,33 @@ func Test_Creator(t *testing.T) {
 			{"default", defaults, container.Bag{}, "default"},
 			{"none", container.Bag{}, container.Bag{}, "none"},
 		} {
-			s, err := create(t, c.bag, c.fields)
-			testutil.NoError(t, err)
-			testutil.Equal(t, c.name+" Id()", s.Id(), "env")
-			got, err := s.Get(context.Background(), "k")
-			testutil.NoError(t, err)
-			testutil.Equal(t, c.name, got, c.want)
+			t.Run(tc.name, func(t *testing.T) {
+				s, err := create(t, tc.bag, tc.fields)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "Id()", s.Id(), "env")
+				got, err := s.Get(context.Background(), "k")
+				testutil.NoError(t, err)
+				testutil.Equal(t, "Get()", got, tc.want)
+			})
 		}
 	})
 
 	t.Run("should refuse a prefix that is not a string", func(t *testing.T) {
 		defaults := container.Bag{}
 		testutil.NoError(t, defaults.Set(env.DefaultPrefixConfigPath, 1))
-		for _, c := range []struct{ bag, fields container.Bag }{
-			{container.Bag{}, container.Bag{env.ConfigFieldPrefix: 1}},
-			{defaults, container.Bag{}},
+		for _, tc := range []struct {
+			name        string
+			bag, fields container.Bag
+		}{
+			{"field", container.Bag{}, container.Bag{env.ConfigFieldPrefix: 1}},
+			{"default", defaults, container.Bag{}},
 		} {
-			_, err := create(t, c.bag, c.fields)
-			testutil.Error(t, err, env.ErrInvalidField,
-				"unable to create env secret store: invalid env secret store field",
-				map[string]any{env.ErrorFieldID: "env", env.ErrorFieldField: env.ConfigFieldPrefix})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, tc.bag, tc.fields)
+				testutil.Error(t, err, env.ErrInvalidField,
+					"unable to create env secret store: invalid env secret store field",
+					map[string]any{env.ErrorFieldID: "env", env.ErrorFieldField: env.ConfigFieldPrefix})
+			})
 		}
 	})
 }
@@ -216,27 +229,29 @@ func Test_Store_Get(t *testing.T) {
 		t.Setenv("APP_EMPTY", "")
 		s := mustCreate(t, "APP_")
 
-		for key, want := range map[string]string{
-			"db#password": "s3cret",
-			"db.password": "s3cret",
-			"dbPassword":  "s3cret",
-			"DB_PASSWORD": "s3cret",
-			"api_key":     "key",
-			"API_KEY":     "key",
-			"a1B":         "a1b",
-			"x-y/z":       "xyz",
-			"x-é":         "", // not set: APP_X__
-			"empty":       "",
+		for _, tc := range []struct{ name, key, want string }{
+			{"key with a field", "db#password", "s3cret"},
+			{"dotted key", "db.password", "s3cret"},
+			{"camel case key", "dbPassword", "s3cret"},
+			{"variable name", "DB_PASSWORD", "s3cret"},
+			{"snake case key", "api_key", "key"},
+			{"upper snake case key", "API_KEY", "key"},
+			{"key with a digit", "a1B", "a1b"},
+			{"key with a dash and a slash", "x-y/z", "xyz"},
+			{"variable set empty", "empty", ""},
 		} {
-			got, err := s.Get(context.Background(), key)
-			if key == "x-é" {
-				testutil.Error(t, err, secrets.ErrNotFound, "unable to get env secret: secret not found",
-					map[string]any{env.ErrorFieldID: "env", env.ErrorFieldKey: key, env.ErrorFieldVariable: "APP_X__"})
-				continue
-			}
-			testutil.NoError(t, err)
-			testutil.Equal(t, key, got, want)
+			t.Run(tc.name, func(t *testing.T) {
+				got, err := s.Get(context.Background(), tc.key)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "Get()", got, tc.want)
+			})
 		}
+	})
+
+	t.Run("should replace the characters out of a variable name", func(t *testing.T) {
+		_, err := mustCreate(t, "APP_").Get(context.Background(), "x-é") // not set: APP_X__
+		testutil.Error(t, err, secrets.ErrNotFound, "unable to get env secret: secret not found",
+			map[string]any{env.ErrorFieldID: "env", env.ErrorFieldKey: "x-é", env.ErrorFieldVariable: "APP_X__"})
 	})
 
 	t.Run("should refuse an empty key", func(t *testing.T) {

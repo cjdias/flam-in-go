@@ -85,15 +85,19 @@ func (s *source) Reload() (bool, error) {
 // sourceReloadMessage is the message of the errors returned by Reload.
 const sourceReloadMessage = "unable to reload secrets config source"
 
-// load returns a new bag of the secrets of the values, read from the store,
-// or the error of the first secret that cannot be read.
+// load returns a new bag of the secrets of the values, read from the store
+// within loadTimeout, a backstop for a store that would not bound its
+// reads, or the error of the first secret that cannot be read.
 func (s *source) load(
 	message string,
 ) (flam.IBag, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
+	defer cancel()
+
 	bag := container.Bag{}
 	for _, path := range slices.Sorted(maps.Keys(s.values)) {
 		key := s.values[path]
-		secret, err := s.store.Get(context.Background(), key)
+		secret, err := s.store.Get(ctx, key)
 		if err != nil {
 			return nil, newErrSecret(message, s.id, path, key, err)
 		}

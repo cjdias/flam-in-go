@@ -61,17 +61,119 @@ var (
 	ErrShutdown = errors.New("unable to shut down standard grpc server")
 )
 
-// newErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message and the ErrorFieldID context field.
-func newErr(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
 	message string,
 	id string,
-	cause error,
+	field string,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrLogger returns the error wrapping ErrLogger, joined with the error
+// of the factory, with the message and the ErrorFieldID and
+// ErrorFieldLogger context fields.
+func newErrLogger(
+	message string,
+	id string,
+	logger string,
+	err error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrLogger, err), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldLogger, logger)
+}
+
+// newErrInterceptor returns the error wrapping ErrInterceptor, joined with
+// the error of the factory, with the message and the ErrorFieldID and
+// ErrorFieldInterceptor context fields.
+func newErrInterceptor(
+	message string,
+	id string,
+	interceptor string,
+	err error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrInterceptor, err), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldInterceptor, interceptor)
+}
+
+// newErrCertificate returns the error wrapping ErrCertificate, joined with
+// the error of the loading, with the message and the ErrorFieldID context
+// field.
+func newErrCertificate(
+	message string,
+	id string,
+	err error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrCertificate, err), message).
+		With(ErrorFieldID, id)
+}
+
+// newErrRegister returns the error wrapping ErrRegister, joined with the
+// error of the register, with the message and the ErrorFieldID context
+// field.
+func newErrRegister(
+	message string,
+	id string,
+	err error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrRegister, err), message).
+		With(ErrorFieldID, id)
+}
+
+// newErrInvalidService returns the error wrapping ErrRegister, joined with
+// ErrInvalidService, with the message and the ErrorFieldID and
+// ErrorFieldService context fields.
+func newErrInvalidService(
+	message string,
+	id string,
+	service string,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrRegister, ErrInvalidService), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldService, service)
+}
+
+// newErrRunning returns the error wrapping ErrRunning with the message and
+// the ErrorFieldID context field.
+func newErrRunning(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrRunning, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrServe returns the error wrapping ErrServe, joined with the error of
+// the serving when not nil, with the message and the ErrorFieldID and
+// ErrorFieldAddress context fields.
+func newErrServe(
+	message string,
+	id string,
+	address string,
+	err error,
+) *flam.Error {
+	cause := ErrServe
+	if err != nil {
+		cause = fmt.Errorf("%w: %w", ErrServe, err)
 	}
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(cause, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldAddress, address)
+}
+
+// newErrShutdown returns the error wrapping ErrShutdown, joined with the
+// error ending the wait, with the message and the ErrorFieldID context
+// field.
+func newErrShutdown(
+	message string,
+	id string,
+	err error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrShutdown, err), message).
 		With(ErrorFieldID, id)
 }

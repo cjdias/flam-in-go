@@ -3,11 +3,9 @@ package json
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"reflect"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
-	"github.com/cjdias/flam-in-go/pkg/flam/cache"
 )
 
 // serializer is the [flam.ICacheSerializer] of the JSON encoding.
@@ -29,7 +27,7 @@ func (s *serializer) Serialize(
 ) (string, error) {
 	data, err := json.Marshal(obj)
 	if err != nil {
-		return "", s.newErr(cache.ErrSerialize, serializerSerializeMessage, obj, err)
+		return "", newErrSerialize(serializerSerializeMessage, s.id, obj, err)
 	}
 	return string(data), nil
 }
@@ -42,10 +40,10 @@ func (s *serializer) Deserialize(
 	obj any,
 ) error {
 	if rv := reflect.ValueOf(obj); rv.Kind() != reflect.Pointer || rv.IsNil() {
-		return s.newErr(cache.ErrDeserialize, serializerDeserializeMessage, obj, errNotPointer)
+		return newErrDeserialize(serializerDeserializeMessage, s.id, obj, errNotPointer)
 	}
 	if err := json.Unmarshal([]byte(data), obj); err != nil {
-		return s.newErr(cache.ErrDeserialize, serializerDeserializeMessage, obj, err)
+		return newErrDeserialize(serializerDeserializeMessage, s.id, obj, err)
 	}
 	return nil
 }
@@ -59,17 +57,3 @@ const (
 // errNotPointer is the cause of the errors of the objects Deserialize
 // cannot decode into.
 var errNotPointer = errors.New("not a non-nil pointer")
-
-// newErr returns the error wrapping the sentinel, joined with the cause,
-// with the message and the cache.ErrorFieldID and cache.ErrorFieldType
-// context fields.
-func (s *serializer) newErr(
-	sentinel error,
-	message string,
-	obj any,
-	cause error,
-) *flam.Error {
-	return flam.NewWrappedError(fmt.Errorf("%w: %w", sentinel, cause), message).
-		With(cache.ErrorFieldID, s.id).
-		With(cache.ErrorFieldType, fmt.Sprintf("%T", obj))
-}

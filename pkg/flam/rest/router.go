@@ -30,7 +30,7 @@ func NewRouter(
 ) (*Router, error) {
 	for _, middleware := range middlewares {
 		if value.IsNil(middleware) {
-			return nil, flam.NewWrappedError(ErrNilMiddleware, routerNewMessage)
+			return nil, newErrNilMiddleware(routerNewMessage)
 		}
 	}
 	r := &Router{
@@ -85,14 +85,11 @@ func (r *Router) Handle(
 	endpoint.ServiceId = r.serviceId
 	switch {
 	case endpoint.Pattern == "":
-		return newErrEndpoint(ErrInvalidEndpoint, routerHandleMessage, endpoint, nil).
-			With(ErrorFieldField, "pattern")
+		return newErrInvalidEndpoint(routerHandleMessage, endpoint, "pattern", nil)
 	case endpoint.Status != 0 && (endpoint.Status < 200 || endpoint.Status > 599):
-		return newErrEndpoint(ErrInvalidEndpoint, routerHandleMessage, endpoint, nil).
-			With(ErrorFieldField, "status")
+		return newErrInvalidEndpoint(routerHandleMessage, endpoint, "status", nil)
 	case value.IsNil(handler):
-		return newErrEndpoint(ErrInvalidEndpoint, routerHandleMessage, endpoint, nil).
-			With(ErrorFieldField, "handler")
+		return newErrInvalidEndpoint(routerHandleMessage, endpoint, "handler", nil)
 	}
 
 	handler, err := r.wrap(routerHandleMessage, endpoint, handler)
@@ -151,8 +148,7 @@ func (r *Router) wrap(
 	for i := len(r.middlewares) - 1; i >= 0; i-- {
 		handler = r.middlewares[i].Wrap(endpoint, handler)
 		if value.IsNil(handler) {
-			return nil, newErrEndpoint(ErrMiddleware, message, endpoint, nil).
-				With(ErrorFieldID, r.middlewares[i].Id())
+			return nil, newErrMiddleware(message, endpoint, r.middlewares[i].Id())
 		}
 	}
 	inner := handler
@@ -213,8 +209,7 @@ func (r *Router) handle(
 ) (err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			err = newErrEndpoint(ErrInvalidEndpoint, routerHandleMessage, endpoint, fmt.Errorf("%v", recovered)).
-				With(ErrorFieldField, "pattern")
+			err = newErrInvalidEndpoint(routerHandleMessage, endpoint, "pattern", fmt.Errorf("%v", recovered))
 		}
 	}()
 	r.mux.Handle(endpoint.Pattern, handler)

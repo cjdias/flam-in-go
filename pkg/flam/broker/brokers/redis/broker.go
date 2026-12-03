@@ -31,15 +31,23 @@ type redisBroker struct {
 	telemetry *base.Telemetry
 }
 
-// compile time checks that *redisBroker implements IBroker and
-// IHealthPinger
+// compile time checks that *redisBroker implements IBroker,
+// IBrokerBroadcaster and IHealthPinger
 var (
-	_ flam.IBroker       = (*redisBroker)(nil)
-	_ flam.IHealthPinger = (*redisBroker)(nil)
+	_ flam.IBroker            = (*redisBroker)(nil)
+	_ flam.IBrokerBroadcaster = (*redisBroker)(nil)
+	_ flam.IHealthPinger      = (*redisBroker)(nil)
 )
 
 func (b *redisBroker) Id() string {
 	return b.id
+}
+
+// Broadcasts reports whether every subscription receives every message,
+// as in the pubsub mode, while the streams mode hands each message to one
+// consumer of each group.
+func (b *redisBroker) Broadcasts() bool {
+	return b.mode == ModePubSub
 }
 
 // Publish publishes the message with PUBLISH, as a JSON envelope holding
@@ -127,7 +135,7 @@ func (b *redisBroker) publish(
 		}).Err()
 	}
 	if err != nil {
-		return base.NewErrTopic(broker.ErrPublish, brokerPublishMessage, b.id, topic, err)
+		return base.NewErrPublish(brokerPublishMessage, b.id, topic, err)
 	}
 	return nil
 }
@@ -162,7 +170,7 @@ func (b *redisBroker) subscribeChannel(
 	ps := b.conn.Subscribe(ctx, sub.Topic())
 	if _, err := ps.Receive(ctx); err != nil {
 		_ = ps.Close()
-		return nil, base.NewErrTopic(broker.ErrSubscribe, brokerSubscribeMessage, b.id, sub.Topic(), err)
+		return nil, base.NewErrSubscribe(brokerSubscribeMessage, b.id, sub.Topic(), err)
 	}
 	run := func(ctx context.Context) error {
 		messages := ps.Channel()
@@ -209,7 +217,7 @@ func (b *redisBroker) subscribeStream(
 	}
 	err := b.conn.XGroupCreateMkStream(sub.Context(), sub.Topic(), b.group, start).Err()
 	if err != nil && !strings.HasPrefix(err.Error(), "BUSYGROUP") {
-		return nil, base.NewErrTopic(broker.ErrSubscribe, brokerSubscribeMessage, b.id, sub.Topic(), err)
+		return nil, base.NewErrSubscribe(brokerSubscribeMessage, b.id, sub.Topic(), err)
 	}
 	consumer := b.consumer
 	if consumer == "" {
@@ -297,7 +305,9 @@ func (b *redisBroker) readStream(
 
 // handleEntries hands the entries to the handler, acknowledging those it
 // handled, until the context is done, the others staying pending, to be
-// claimed again.
+// claimed again. An entry is acknowledged within ackTimeout, even when
+// the subscription ends while its handler runs, so that an entry handled
+// is not delivered again.
 func (b *redisBroker) handleEntries(
 	ctx context.Context,
 	topic string,
@@ -309,10 +319,15 @@ func (b *redisBroker) handleEntries(
 			return
 		}
 		if b.telemetry.Handle(ctx, topic, handler, streamMessage(topic, entry)) == nil {
-			_ = b.conn.XAck(ctx, topic, b.group, entry.ID).Err() // unacknowledged, it is claimed again
+			ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ackTimeout)
+			_ = b.conn.XAck(ackCtx, topic, b.group, entry.ID).Err() // unacknowledged, it is claimed again
+			cancel()
 		}
 	}
 }
+
+// ackTimeout bounds the acknowledgement of an entry handled.
+const ackTimeout = 5 * time.Second
 
 // streamMessage returns the message of the entry of the stream of the
 // topic, its payload being the [StreamFieldPayload] field and its headers

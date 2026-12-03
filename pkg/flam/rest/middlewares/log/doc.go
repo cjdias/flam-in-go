@@ -25,9 +25,16 @@
 //
 // The values of the headers listed by [ConfigFieldRedactHeaders], and of
 // the query parameters listed by [ConfigFieldRedactParams], are logged as
-// [RedactedValue], the bodies are left out with a maximum body size of 0,
-// and the JSON bodies are also logged decoded with [ConfigFieldParseJSON],
-// as the bodies, headers and query parameters may hold private data.
+// [RedactedValue], as the headers and query parameters may hold private
+// data. The bodies are left out by default, with a maximum body size,
+// [ConfigFieldMaxBody], of 0, as they may hold private data too: logging
+// them is opted into with a positive maximum. The JSON bodies are also
+// logged decoded with [ConfigFieldParseJSON], the values of the keys of
+// their objects listed by [ConfigFieldRedactParams], at any depth, such
+// as "password", being logged as [RedactedValue], in the decoding as in
+// the body logged. A body longer than the maximum is logged truncated, as
+// it is, as it cannot be decoded: keep the maximum above the size of the
+// bodies holding private data, or leave the bodies out.
 //
 // The id of the request is the one stored in its context by the request
 // id middleware of

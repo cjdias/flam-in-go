@@ -7,6 +7,7 @@ import (
 	gormmysql "gorm.io/driver/mysql"
 	gormsqlite "gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 	"gorm.io/gorm/utils/tests"
 
@@ -175,17 +176,37 @@ func Test_Request_Scope(t *testing.T) {
 	})
 
 	t.Run("should sort the text sorts as they are with no collation of the dialect", func(t *testing.T) {
-		for name, collations := range map[string]map[string]string{
-			"none":           nil,
-			"other dialects": {"postgres": `"pt-PT-x-icu"`},
-			"empty":          {"dummy": ""},
+		for _, tc := range []struct {
+			name       string
+			collations map[string]string
+		}{
+			{name: "no collation", collations: nil},
+			{name: "collations of other dialects", collations: map[string]string{"postgres": `"pt-PT-x-icu"`}},
+			{name: "an empty collation", collations: map[string]string{"dummy": ""}},
 		} {
-			r := &database.Request{Collations: collations}
-			r.AddTextSort("name").AddSort("age", flam.RequestSortDesc)
+			t.Run(tc.name, func(t *testing.T) {
+				r := &database.Request{Collations: tc.collations}
+				r.AddTextSort("name").AddSort("age", flam.RequestSortDesc)
 
-			testutil.Equal(t, name, sqlOf(t, r.Scope),
-				"SELECT * FROM `users` WHERE `users`.`deleted_at` IS NULL ORDER BY name asc,age desc")
+				testutil.Equal(t, "Scope", sqlOf(t, r.Scope),
+					"SELECT * FROM `users` WHERE `users`.`deleted_at` IS NULL ORDER BY name asc,age desc")
+			})
 		}
+	})
+
+	t.Run("should take a session of no dialector as of the dialect of no name", func(t *testing.T) {
+		db, err := gorm.Open(nil, &gorm.Config{})
+		testutil.NoError(t, err)
+		r := &database.Request{Collations: map[string]string{"": "NOCASE", "dummy": `"pt-PT-x-icu"`}}
+		r.AddTextFilter("mail", "a").AddTextSort("name")
+
+		stmt := r.Scope(db).Statement
+		testutil.Equal(t, "WHERE", stmt.Clauses["WHERE"].Expression, clause.Expression(clause.Where{Exprs: []clause.Expression{
+			clause.Expr{SQL: `lower(mail) like ? escape '\'`, Vars: []any{"a"}},
+		}}))
+		testutil.Equal(t, "ORDER BY", stmt.Clauses["ORDER BY"].Expression, clause.Expression(clause.OrderBy{Columns: []clause.OrderByColumn{
+			{Column: clause.Column{Name: "name COLLATE NOCASE asc", Raw: true}},
+		}}))
 	})
 
 	t.Run("should leave the collations out of FilterScope", func(t *testing.T) {

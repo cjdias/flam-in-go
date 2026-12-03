@@ -14,7 +14,8 @@ var (
 	// unless empty, a bag of string headers, a breaker string, a
 	// non-negative number of retries, non-negative durations, a maximum
 	// retry delay not shorter than the retry delay, tracing and metrics
-	// bools and a namespace string.
+	// bools, a namespace string and a non-empty list of increasing
+	// buckets.
 	ErrInvalidField = errors.New("invalid standard client field")
 
 	// ErrBreaker is the error wrapped, along with the error of the
@@ -25,8 +26,9 @@ var (
 	// ErrRegister is the error wrapped, along with the error of the
 	// Prometheus registerer, by the error returned from the creator when
 	// the metrics of the client cannot be registered, such as when its
-	// namespace is not a valid metric name, or when other metrics of the
-	// same names are registered.
+	// namespace is not a valid metric name, when other metrics of the
+	// same names are registered, or when the duration histogram of the
+	// namespace is registered already with other buckets.
 	ErrRegister = errors.New("unable to register standard client metrics")
 
 	// ErrInvalidRequest is the error wrapped by the error returned from Do
@@ -50,17 +52,107 @@ var (
 	ErrRequest = errors.New("unable to do standard client request")
 )
 
-// newErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message and the ErrorFieldID context field.
-func newErr(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
+	message string,
+	id string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrBreaker returns the error wrapping ErrBreaker, joined with the
+// cause, with the message and the ErrorFieldID and ErrorFieldBreaker
+// context fields.
+func newErrBreaker(
+	message string,
+	id string,
+	breaker string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrBreaker, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldBreaker, breaker)
+}
+
+// newErrRegister returns the error wrapping ErrRegister, joined with the
+// cause, with the message and the ErrorFieldID context field.
+func newErrRegister(
 	message string,
 	id string,
 	cause error,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrRegister, cause), message).
 		With(ErrorFieldID, id)
+}
+
+// newErrInvalidRequest returns the error wrapping ErrInvalidRequest with
+// the message and the ErrorFieldID context field, for a nil request or
+// URL.
+func newErrInvalidRequest(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidRequest, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrInvalidRequestURL returns the error wrapping ErrInvalidRequest,
+// joined with the cause when not nil, with the message and the
+// ErrorFieldID, ErrorFieldMethod and, unless the URL is empty,
+// ErrorFieldURL context fields.
+func newErrInvalidRequestURL(
+	message string,
+	id string,
+	method string,
+	url string,
+	cause error,
+) *flam.Error {
+	err := ErrInvalidRequest
+	if cause != nil {
+		err = fmt.Errorf("%w: %w", ErrInvalidRequest, cause)
+	}
+	e := flam.NewWrappedError(err, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldMethod, method)
+	if url != "" {
+		e = e.With(ErrorFieldURL, url)
+	}
+	return e
+}
+
+// newErrOpen returns the error wrapping ErrOpen with the message and the
+// ErrorFieldID, ErrorFieldMethod, ErrorFieldURL and ErrorFieldBreaker
+// context fields.
+func newErrOpen(
+	message string,
+	id string,
+	method string,
+	url string,
+	breaker string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrOpen, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldMethod, method).
+		With(ErrorFieldURL, url).
+		With(ErrorFieldBreaker, breaker)
+}
+
+// newErrRequest returns the error wrapping ErrRequest, joined with the
+// cause, with the message and the ErrorFieldID, ErrorFieldMethod and
+// ErrorFieldURL context fields.
+func newErrRequest(
+	message string,
+	id string,
+	method string,
+	url string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrRequest, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldMethod, method).
+		With(ErrorFieldURL, url)
 }

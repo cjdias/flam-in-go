@@ -66,7 +66,10 @@
 // timeout middleware passes its requests through rather than buffering
 // them, and is not to be wrapped in the middlewares compressing the
 // responses, or computing their ETag. [NewEventStream] streams
-// Server-Sent Events. A WebSocket takes the connection over with the
+// Server-Sent Events, its stream ending once the server serving it starts
+// shutting down, as told by the shutdown context the servers give the
+// requests with [WithShutdown], read by [ShutdownOf], which the other long
+// lived handlers can watch too. A WebSocket takes the connection over with the
 // Hijack method of an [http.ResponseController] made of the writer given
 // to the handler, which reaches the writer of the server through the
 // Unwrap methods of the writers of the middlewares, such as the one of

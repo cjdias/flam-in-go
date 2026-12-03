@@ -8,9 +8,10 @@ import (
 	"time"
 
 	"gorm.io/gorm/clause"
+	"gorm.io/plugin/dbresolver"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
-	"github.com/cjdias/flam-in-go/pkg/flam/container"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/poller"
 )
 
 // queue is the [flam.IJobQueue] created by the creator of the bundle.
@@ -60,29 +61,22 @@ func (q *queue) Enqueue(
 	q.mu.Lock()
 	closed := q.closed
 	q.mu.Unlock()
-	var sentinel error
 	switch {
 	case closed:
-		sentinel = ErrClosed
+		return "", newErrClosed(queueEnqueueMessage, q.id, kind)
 	case kind == "":
-		sentinel = ErrInvalidKind
+		return "", newErrInvalidKind(queueEnqueueMessage, q.id, kind)
 	case options.MaxAttempts < 0:
-		sentinel = ErrInvalidOption
-	}
-	if sentinel != nil {
-		return "", newErrQueue(sentinel, queueEnqueueMessage, q.id, nil).
-			With(ErrorFieldKind, kind)
+		return "", newErrInvalidOption(queueEnqueueMessage, q.id, kind)
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
-		return "", newErrQueue(ErrEncode, queueEnqueueMessage, q.id, err).
-			With(ErrorFieldKind, kind)
+		return "", newErrEncode(queueEnqueueMessage, q.id, kind, err)
 	}
 
 	id, err := q.insert(ctx, kind, encoded, options)
 	if err != nil {
-		return "", newErrQueue(ErrEnqueue, queueEnqueueMessage, q.id, err).
-			With(ErrorFieldKind, kind)
+		return "", newErrEnqueue(queueEnqueueMessage, q.id, kind, err)
 	}
 	if options.Tx == nil {
 		q.Notify(ctx)
@@ -98,8 +92,7 @@ func (q *queue) Notify(
 		return
 	}
 	if err := q.broker.Publish(ctx, q.topic, []byte(q.id), nil); err != nil {
-		q.log(flam.LogWarning, newErrQueue(ErrWakeup, queueNotifyMessage, q.id, err).
-			With(ErrorFieldBroker, q.broker.Id()))
+		q.log(flam.LogWarning, newErrWakeup(queueNotifyMessage, q.id, q.broker.Id(), err))
 	}
 }
 
@@ -110,7 +103,7 @@ func (q *queue) Worker() flam.IWatchdogProcess {
 // now returns the time of the clock, in UTC, truncated to the microsecond
 // as the databases store it.
 func (q *queue) now() time.Time {
-	return q.clock.Now().UTC().Truncate(time.Microsecond)
+	return poller.Now(q.clock)
 }
 
 // insert stores the job, or finds the one of its deduplication key, and
@@ -152,7 +145,8 @@ func (q *queue) insert(
 	}
 	if res.RowsAffected == 0 {
 		var existing Row
-		if err := db.Where("queue = ? AND dedup_key = ?", q.id, options.Key).Take(&existing).Error; err != nil {
+		err := db.Clauses(dbresolver.Write).Where("queue = ? AND dedup_key = ?", q.id, options.Key).Take(&existing).Error
+		if err != nil {
 			return "", err
 		}
 		row.ID = existing.ID
@@ -166,9 +160,7 @@ func (q *queue) log(
 	level flam.LogLevel,
 	err *flam.Error,
 ) {
-	if q.logger != nil {
-		q.logger.Signal(level, LogChannel, err.Error(), container.Bag(err.Context()))
-	}
+	poller.Log(q.logger, LogChannel, level, err)
 }
 
 // Messages of the errors of the queue.

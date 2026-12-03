@@ -52,86 +52,111 @@ func natsBroker(t *testing.T, s *server.Server, fields container.Bag) flam.IBrok
 }
 
 func Test_Nats_Declarations(t *testing.T) {
-	b := brokernats.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.broker.brokers.nats")
-	bag := container.Bag{}
-	testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-	for path, want := range map[string]any{
-		brokernats.DefaultURLConfigPath:            "nats://127.0.0.1:4222",
-		brokernats.DefaultConnectTimeoutConfigPath: "2s",
-		brokernats.DefaultReconnectWaitConfigPath:  "2s",
-		brokernats.DefaultMaxReconnectsConfigPath:  60,
-		brokernats.DefaultJetStreamConfigPath:      false,
-		brokernats.DefaultAckWaitConfigPath:        "30s",
-		brokernats.DefaultMaxDeliverConfigPath:     -1,
-	} {
-		testutil.Equal(t, path, bag.Get(path), want)
-	}
-	if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
-		t.Fatal("Config() did not fail")
-	}
+	t.Run("should have its id", func(t *testing.T) {
+		testutil.Equal(t, "Id()", brokernats.NewBundle().Id(), "flam.broker.brokers.nats")
+	})
 
-	for _, pair := range [][2]string{
-		{brokernats.Driver, "flam.broker.brokers.driver.nats"},
-		{brokernats.ConfigFieldURL, "url"},
-		{brokernats.ConfigFieldName, "name"},
-		{brokernats.ConfigFieldToken, "token"},
-		{brokernats.ConfigFieldUser, "user"},
-		{brokernats.ConfigFieldPassword, "password"},
-		{brokernats.ConfigFieldCredentials, "credentials"},
-		{brokernats.ConfigFieldConnectTimeout, "connect_timeout"},
-		{brokernats.ConfigFieldReconnectWait, "reconnect_wait"},
-		{brokernats.ConfigFieldMaxReconnects, "max_reconnects"},
-		{brokernats.ConfigFieldQueue, "queue"},
-		{brokernats.ConfigFieldJetStream, "jetstream"},
-		{brokernats.ConfigFieldStream, "stream"},
-		{brokernats.ConfigFieldSubjects, "subjects"},
-		{brokernats.ConfigFieldDurable, "durable"},
-		{brokernats.ConfigFieldAckWait, "ack_wait"},
-		{brokernats.ConfigFieldMaxDeliver, "max_deliver"},
-		{brokernats.DefaultURLConfigPath, "flam.broker.defaults.brokers.nats.url"},
-		{brokernats.DefaultConnectTimeoutConfigPath, "flam.broker.defaults.brokers.nats.connect_timeout"},
-		{brokernats.DefaultReconnectWaitConfigPath, "flam.broker.defaults.brokers.nats.reconnect_wait"},
-		{brokernats.DefaultMaxReconnectsConfigPath, "flam.broker.defaults.brokers.nats.max_reconnects"},
-		{brokernats.DefaultJetStreamConfigPath, "flam.broker.defaults.brokers.nats.jetstream"},
-		{brokernats.DefaultAckWaitConfigPath, "flam.broker.defaults.brokers.nats.ack_wait"},
-		{brokernats.DefaultMaxDeliverConfigPath, "flam.broker.defaults.brokers.nats.max_deliver"},
-		{brokernats.ErrorFieldID, "id"},
-		{brokernats.ErrorFieldField, "field"},
-		{brokernats.ErrorFieldURL, "url"},
-		{brokernats.ErrorFieldStream, "stream"},
-	} {
-		if pair[0] != pair[1] {
-			t.Errorf("constant = %q, want %q", pair[0], pair[1])
+	t.Run("should provide the default configuration", func(t *testing.T) {
+		bag := container.Bag{}
+		testutil.NoError(t, brokernats.NewBundle().(flam.IConfigurableBundle).Config(bag))
+		for _, c := range []struct {
+			path string
+			want any
+		}{
+			{brokernats.DefaultURLConfigPath, "nats://127.0.0.1:4222"},
+			{brokernats.DefaultConnectTimeoutConfigPath, "2s"},
+			{brokernats.DefaultReconnectWaitConfigPath, "2s"},
+			{brokernats.DefaultMaxReconnectsConfigPath, 60},
+			{brokernats.DefaultJetStreamConfigPath, false},
+			{brokernats.DefaultAckWaitConfigPath, "30s"},
+			{brokernats.DefaultMaxDeliverConfigPath, -1},
+			{brokernats.DefaultRetryBackoffConfigPath, "1s"},
+		} {
+			testutil.Equal(t, c.path, bag.Get(c.path), c.want)
 		}
-	}
+	})
+
+	t.Run("should fail to provide the defaults over a scalar flam entry", func(t *testing.T) {
+		if err := brokernats.NewBundle().(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
+			t.Fatal("Config() did not fail")
+		}
+	})
+
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, pair := range [][2]string{
+			{brokernats.Driver, "flam.broker.brokers.driver.nats"},
+			{brokernats.ConfigFieldURL, "url"},
+			{brokernats.ConfigFieldName, "name"},
+			{brokernats.ConfigFieldToken, "token"},
+			{brokernats.ConfigFieldUser, "user"},
+			{brokernats.ConfigFieldPassword, "password"},
+			{brokernats.ConfigFieldCredentials, "credentials"},
+			{brokernats.ConfigFieldConnectTimeout, "connect_timeout"},
+			{brokernats.ConfigFieldReconnectWait, "reconnect_wait"},
+			{brokernats.ConfigFieldMaxReconnects, "max_reconnects"},
+			{brokernats.ConfigFieldQueue, "queue"},
+			{brokernats.ConfigFieldJetStream, "jetstream"},
+			{brokernats.ConfigFieldStream, "stream"},
+			{brokernats.ConfigFieldSubjects, "subjects"},
+			{brokernats.ConfigFieldDurable, "durable"},
+			{brokernats.ConfigFieldAckWait, "ack_wait"},
+			{brokernats.ConfigFieldMaxDeliver, "max_deliver"},
+			{brokernats.ConfigFieldRetryBackoff, "retry_backoff"},
+			{brokernats.DefaultURLConfigPath, "flam.broker.defaults.brokers.nats.url"},
+			{brokernats.DefaultConnectTimeoutConfigPath, "flam.broker.defaults.brokers.nats.connect_timeout"},
+			{brokernats.DefaultReconnectWaitConfigPath, "flam.broker.defaults.brokers.nats.reconnect_wait"},
+			{brokernats.DefaultMaxReconnectsConfigPath, "flam.broker.defaults.brokers.nats.max_reconnects"},
+			{brokernats.DefaultJetStreamConfigPath, "flam.broker.defaults.brokers.nats.jetstream"},
+			{brokernats.DefaultAckWaitConfigPath, "flam.broker.defaults.brokers.nats.ack_wait"},
+			{brokernats.DefaultMaxDeliverConfigPath, "flam.broker.defaults.brokers.nats.max_deliver"},
+			{brokernats.DefaultRetryBackoffConfigPath, "flam.broker.defaults.brokers.nats.retry_backoff"},
+			{brokernats.ErrorFieldID, "id"},
+			{brokernats.ErrorFieldField, "field"},
+			{brokernats.ErrorFieldURL, "url"},
+			{brokernats.ErrorFieldStream, "stream"},
+		} {
+			if pair[0] != pair[1] {
+				t.Errorf("constant = %q, want %q", pair[0], pair[1])
+			}
+		}
+	})
 }
 
 func Test_Nats_Create(t *testing.T) {
 	t.Run("should refuse the invalid fields", func(t *testing.T) {
-		for field, value := range map[string]any{
-			brokernats.ConfigFieldURL:            "",
-			brokernats.ConfigFieldName:           1,
-			brokernats.ConfigFieldToken:          1,
-			brokernats.ConfigFieldUser:           1,
-			brokernats.ConfigFieldPassword:       1,
-			brokernats.ConfigFieldCredentials:    1,
-			brokernats.ConfigFieldConnectTimeout: "0s",
-			brokernats.ConfigFieldReconnectWait:  "soon",
-			brokernats.ConfigFieldMaxReconnects:  -2,
-			brokernats.ConfigFieldQueue:          1,
-			brokernats.ConfigFieldJetStream:      "yes",
-			brokernats.ConfigFieldStream:         1,
-			brokernats.ConfigFieldSubjects:       "a",
-			brokernats.ConfigFieldDurable:        1,
-			brokernats.ConfigFieldAckWait:        "0s",
-			brokernats.ConfigFieldMaxDeliver:     -2,
+		for _, tc := range []struct {
+			name  string
+			field string
+			value any
+		}{
+			{"empty url", brokernats.ConfigFieldURL, ""},
+			{"non-string name", brokernats.ConfigFieldName, 1},
+			{"non-string token", brokernats.ConfigFieldToken, 1},
+			{"non-string user", brokernats.ConfigFieldUser, 1},
+			{"non-string password", brokernats.ConfigFieldPassword, 1},
+			{"non-string credentials", brokernats.ConfigFieldCredentials, 1},
+			{"zero connect timeout", brokernats.ConfigFieldConnectTimeout, "0s"},
+			{"unparsable reconnect wait", brokernats.ConfigFieldReconnectWait, "soon"},
+			{"max reconnects under -1", brokernats.ConfigFieldMaxReconnects, -2},
+			{"non-string queue", brokernats.ConfigFieldQueue, 1},
+			{"non-boolean jetstream", brokernats.ConfigFieldJetStream, "yes"},
+			{"non-string stream", brokernats.ConfigFieldStream, 1},
+			{"non-list subjects", brokernats.ConfigFieldSubjects, "a"},
+			{"non-string durable", brokernats.ConfigFieldDurable, 1},
+			{"zero ack wait", brokernats.ConfigFieldAckWait, "0s"},
+			{"max deliver under -1", brokernats.ConfigFieldMaxDeliver, -2},
+			{"zero retry backoff", brokernats.ConfigFieldRetryBackoff, "0s"},
+			{"negative retry backoff", brokernats.ConfigFieldRetryBackoff, "-1s"},
 		} {
-			_, err := create(t, brokernats.Driver, container.Bag{field: value}, nil)
-			assertInvalid(t, err, brokernats.ErrInvalidField, field)
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, brokernats.Driver, container.Bag{tc.field: tc.value}, nil)
+				assertInvalid(t, err, brokernats.ErrInvalidField, tc.field)
+			})
 		}
-		_, err := create(t, brokernats.Driver, container.Bag{brokernats.ConfigFieldJetStream: true}, nil)
-		assertInvalid(t, err, brokernats.ErrInvalidField, brokernats.ConfigFieldStream)
+		t.Run("jetstream without a stream", func(t *testing.T) {
+			_, err := create(t, brokernats.Driver, container.Bag{brokernats.ConfigFieldJetStream: true}, nil)
+			assertInvalid(t, err, brokernats.ErrInvalidField, brokernats.ConfigFieldStream)
+		})
 	})
 
 	t.Run("should fail when it cannot connect", func(t *testing.T) {
@@ -186,7 +211,26 @@ func Test_Nats_Create(t *testing.T) {
 }
 
 func Test_Nats_Common(t *testing.T) {
-	assertCommon(t, natsBroker(t, natsServer(t, nil), container.Bag{}), "nats")
+	t.Run("should check the topic and the handler, and refuse once closed", func(t *testing.T) {
+		assertCommon(t, natsBroker(t, natsServer(t, nil), container.Bag{}), "nats")
+	})
+}
+
+func Test_Nats_Broadcasts(t *testing.T) {
+	s := natsServer(t, nil)
+	for _, tc := range []struct {
+		name   string
+		fields container.Bag
+		want   bool
+	}{
+		{"core nats without a queue group", container.Bag{}, true},
+		{"core nats with a queue group", container.Bag{brokernats.ConfigFieldQueue: "workers"}, false},
+		{"jetstream", container.Bag{brokernats.ConfigFieldJetStream: true, brokernats.ConfigFieldStream: "ORDERS"}, false},
+	} {
+		t.Run("should tell whether it broadcasts with "+tc.name, func(t *testing.T) {
+			assertBroadcasts(t, natsBroker(t, s, tc.fields), tc.want)
+		})
+	}
 }
 
 func Test_Nats_Core(t *testing.T) {
@@ -229,7 +273,7 @@ func Test_Nats_Core(t *testing.T) {
 			got[next(t, ch).payload] = true
 		}
 		testutil.Equal(t, "payloads", got, map[string]bool{"1": true, "2": true, "3": true})
-		none(t, ch, 50*time.Millisecond)
+		none(t, ch, quiet)
 	})
 
 	t.Run("should stop delivering once closed", func(t *testing.T) {
@@ -239,49 +283,51 @@ func Test_Nats_Core(t *testing.T) {
 		testutil.NoError(t, err)
 		testutil.NoError(t, sub.Close())
 		testutil.NoError(t, b.Publish(ctx, "orders", []byte("lost"), nil))
-		none(t, ch, 50*time.Millisecond)
+		none(t, ch, quiet)
 	})
 
 	t.Run("should wait for the handler under way once closed", func(t *testing.T) {
 		for _, closer := range []string{"subscription", "broker"} {
-			b := natsBroker(t, natsServer(t, nil), container.Bag{})
-			started, release := make(chan struct{}), make(chan struct{})
-			var returned atomic.Bool
-			sub, err := b.Subscribe(ctx, "orders", func(context.Context, flam.IBrokerMessage) error {
-				close(started)
-				<-release
-				returned.Store(true)
-				return nil
-			})
-			testutil.NoError(t, err)
-			testutil.NoError(t, b.Publish(ctx, "orders", []byte("one"), nil))
-			select {
-			case <-started:
-			case <-time.After(timeout):
-				t.Fatalf("%s: the handler was not called", closer)
-			}
-
-			closed := make(chan error, 1)
-			go func() {
-				if closer == "subscription" {
-					closed <- sub.Close()
-				} else {
-					closed <- b.Close()
-				}
-			}()
-			select {
-			case err := <-closed:
-				t.Fatalf("%s: Close() = %v while the handler runs", closer, err)
-			case <-time.After(50 * time.Millisecond):
-			}
-			close(release)
-			select {
-			case err := <-closed:
+			t.Run("closing the "+closer, func(t *testing.T) {
+				b := natsBroker(t, natsServer(t, nil), container.Bag{})
+				started, release := make(chan struct{}), make(chan struct{})
+				var returned atomic.Bool
+				sub, err := b.Subscribe(ctx, "orders", func(context.Context, flam.IBrokerMessage) error {
+					close(started)
+					<-release
+					returned.Store(true)
+					return nil
+				})
 				testutil.NoError(t, err)
-			case <-time.After(timeout):
-				t.Fatalf("%s: Close() did not return", closer)
-			}
-			testutil.Equal(t, closer+" returned", returned.Load(), true)
+				testutil.NoError(t, b.Publish(ctx, "orders", []byte("one"), nil))
+				select {
+				case <-started:
+				case <-time.After(timeout):
+					t.Fatal("the handler was not called")
+				}
+
+				closed := make(chan error, 1)
+				go func() {
+					if closer == "subscription" {
+						closed <- sub.Close()
+					} else {
+						closed <- b.Close()
+					}
+				}()
+				select {
+				case err := <-closed:
+					t.Fatalf("Close() = %v while the handler runs", err)
+				case <-time.After(quiet):
+				}
+				close(release)
+				select {
+				case err := <-closed:
+					testutil.NoError(t, err)
+				case <-time.After(timeout):
+					t.Fatal("Close() did not return")
+				}
+				testutil.Equal(t, "returned", returned.Load(), true)
+			})
 		}
 	})
 
@@ -293,16 +339,26 @@ func Test_Nats_Core(t *testing.T) {
 			map[string]any{"id": "main", "topic": "orders..created"})
 	})
 
+	t.Run("should end the subscriptions once the connection is closed for good", func(t *testing.T) {
+		s := natsServer(t, nil)
+		b := natsBroker(t, s, container.Bag{brokernats.ConfigFieldMaxReconnects: 0})
+		sub, err := b.Subscribe(ctx, "orders", func(context.Context, flam.IBrokerMessage) error { return nil })
+		testutil.NoError(t, err)
+		s.Shutdown()
+		testutil.Error(t, ended(t, sub), broker.ErrReceive,
+			"unable to receive nats broker message: unable to receive broker message: nats broker connection closed",
+			map[string]any{"id": "main", "topic": "orders"})
+	})
+
 	t.Run("should fail once the connection is closed", func(t *testing.T) {
 		s := natsServer(t, nil)
 		b := natsBroker(t, s, container.Bag{brokernats.ConfigFieldMaxReconnects: 0})
 		s.Shutdown()
-		deadline := time.Now().Add(timeout)
 		var err error
-		for err == nil && time.Now().Before(deadline) {
+		testutil.Eventually(t, "the failure to publish", timeout, func() bool {
 			err = b.Publish(ctx, "orders", nil, nil)
-			time.Sleep(time.Millisecond)
-		}
+			return err != nil
+		})
 		if !errors.Is(err, broker.ErrPublish) {
 			t.Fatalf("Publish() = %v, want ErrPublish", err)
 		}
@@ -331,14 +387,25 @@ func Test_Nats_JetStream(t *testing.T) {
 		testutil.NoError(t, b.Publish(ctx, "orders.created", []byte("after"), map[string]string{"h": "v"}))
 		testutil.Equal(t, "message", next(t, ch),
 			received{id: "2", topic: "orders.created", payload: "after", headers: map[string]string{"h": "v"}})
-		none(t, ch, 50*time.Millisecond)
+		none(t, ch, quiet)
 		testutil.NoError(t, sub.Close())
 	})
 
-	t.Run("should deliver again the failed messages", func(t *testing.T) {
-		b := natsBroker(t, natsServer(t, nil), jetStream(container.Bag{brokernats.ConfigFieldDurable: "workers"}))
+	t.Run("should publish with a nil context", func(t *testing.T) {
+		b := natsBroker(t, natsServer(t, nil), jetStream(container.Bag{}))
+		//lint:ignore SA1012 a nil context, untraced, is what is tested
+		testutil.NoError(t, b.Publish(nil, "orders.created", []byte("one"), nil)) //nolint:staticcheck // as above
+	})
+
+	t.Run("should deliver again the failed messages after the retry backoff", func(t *testing.T) {
+		b := natsBroker(t, natsServer(t, nil), jetStream(container.Bag{
+			brokernats.ConfigFieldDurable:      "workers",
+			brokernats.ConfigFieldRetryBackoff: "200ms",
+		}))
+		var failedAt time.Time
 		handler, ch := collect(func(n int) error {
 			if n == 1 {
+				failedAt = time.Now()
 				return errors.New("failed")
 			}
 			return nil
@@ -347,8 +414,11 @@ func Test_Nats_JetStream(t *testing.T) {
 		testutil.NoError(t, err)
 		testutil.NoError(t, b.Publish(ctx, "orders.created", []byte("retried"), nil))
 		first, second := next(t, ch), next(t, ch)
+		if elapsed := time.Since(failedAt); elapsed < 200*time.Millisecond {
+			t.Errorf("redelivered after %v, want the retry backoff of 200ms at least", elapsed)
+		}
 		testutil.Equal(t, "redelivered", second, first)
-		none(t, ch, 50*time.Millisecond)
+		none(t, ch, quiet)
 	})
 
 	t.Run("should give each topic a consumer of its own", func(t *testing.T) {
@@ -368,7 +438,7 @@ func Test_Nats_JetStream(t *testing.T) {
 				got := next(t, chans[i])
 				testutil.Equal(t, topics[i]+" payload", got.payload, payload)
 			}
-			none(t, chans[i], 50*time.Millisecond)
+			none(t, chans[i], quiet)
 		}
 	})
 
@@ -386,7 +456,7 @@ func Test_Nats_JetStream(t *testing.T) {
 		testutil.NoError(t, b.Publish(ctx, longer, []byte("two"), nil))
 		testutil.Equal(t, "long", next(t, ch), received{id: "1", topic: long, payload: "one", headers: map[string]string{}})
 		testutil.Equal(t, "longer", next(t, otherCh), received{id: "2", topic: longer, payload: "two", headers: map[string]string{}})
-		none(t, ch, 50*time.Millisecond)
+		none(t, ch, quiet)
 		none(t, otherCh, 0)
 	})
 
@@ -422,15 +492,19 @@ func Test_Nats_Ping(t *testing.T) {
 	pinger, ok := b.(flam.IHealthPinger)
 	testutil.Equal(t, "IHealthPinger", ok, true)
 
-	testutil.NoError(t, pinger.Ping(context.Background()))
-	var nilCtx context.Context
-	testutil.NoError(t, pinger.Ping(nilCtx))
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	testutil.NoError(t, pinger.Ping(ctx))
+	t.Run("should ping the open connection, with or without a context", func(t *testing.T) {
+		testutil.NoError(t, pinger.Ping(context.Background()))
+		var nilCtx context.Context
+		testutil.NoError(t, pinger.Ping(nilCtx))
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		testutil.NoError(t, pinger.Ping(ctx))
+	})
 
-	testutil.NoError(t, b.Close())
-	if err := pinger.Ping(context.Background()); err == nil {
-		t.Error("Ping() = nil, want the error of the closed connection")
-	}
+	t.Run("should fail to ping once closed", func(t *testing.T) {
+		testutil.NoError(t, b.Close())
+		if err := pinger.Ping(context.Background()); err == nil {
+			t.Error("Ping() = nil, want the error of the closed connection")
+		}
+	})
 }

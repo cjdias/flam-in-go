@@ -65,12 +65,12 @@ func (c *creator) Create(
 
 	parser, err := c.parsers.Get(parserID)
 	if err != nil {
-		return nil, newErrJoined(ErrParser, creatorCreateMessage, id, ErrorFieldParser, parserID, err)
+		return nil, newErrParser(creatorCreateMessage, id, parserID, err)
 	}
 	var converter flam.IValidationErrorConverter
 	if converterID != "" {
 		if converter, err = c.converters.Get(converterID); err != nil {
-			return nil, newErrJoined(ErrConverter, creatorCreateMessage, id, ErrorFieldConverter, converterID, err)
+			return nil, newErrConverter(creatorCreateMessage, id, converterID, err)
 		}
 	}
 	return NewValidator(id, parser, converter)

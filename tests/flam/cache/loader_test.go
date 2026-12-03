@@ -144,9 +144,14 @@ func newLoader(t *testing.T, a flam.ICacheAdaptor, load cache.LoadFunc[item], op
 }
 
 func Test_Loader_Declarations(t *testing.T) {
-	testutil.Equal(t, "ErrorFieldOption", cache.ErrorFieldOption, "option")
-	testutil.Equal(t, "ErrorFieldPanic", cache.ErrorFieldPanic, "panic")
-	var _ flam.ICacheLoader[item] = (*cache.Loader[item])(nil)
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "ErrorFieldOption", cache.ErrorFieldOption, "option")
+		testutil.Equal(t, "ErrorFieldPanic", cache.ErrorFieldPanic, "panic")
+	})
+
+	t.Run("should implement flam.ICacheLoader", func(t *testing.T) {
+		var _ flam.ICacheLoader[item] = (*cache.Loader[item])(nil)
+	})
 }
 
 func Test_NewLoader(t *testing.T) {
@@ -154,14 +159,24 @@ func Test_NewLoader(t *testing.T) {
 	load, _ := counter()
 
 	t.Run("should fail with a nil adaptor or load function", func(t *testing.T) {
-		for _, a := range []flam.ICacheAdaptor{nil, (*spyAdaptor)(nil)} {
-			l, err := cache.NewLoader(a, load)
-			testutil.Error(t, err, cache.ErrNilAdaptor, "unable to create cache loader: nil cache loader adaptor", map[string]any{})
-			testutil.Equal(t, "loader", l, (*cache.Loader[item])(nil))
+		for _, tc := range []struct {
+			name    string
+			adaptor flam.ICacheAdaptor
+		}{
+			{"nil adaptor", nil},
+			{"typed nil adaptor", (*spyAdaptor)(nil)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				l, err := cache.NewLoader(tc.adaptor, load)
+				testutil.Error(t, err, cache.ErrNilAdaptor, "unable to create cache loader: nil cache loader adaptor", map[string]any{})
+				testutil.Equal(t, "loader", l, (*cache.Loader[item])(nil))
+			})
 		}
-		_, err := cache.NewLoader[item](spy, nil)
-		testutil.Error(t, err, cache.ErrNilLoad, "unable to create cache loader: nil cache loader load function",
-			map[string]any{cache.ErrorFieldID: "main"})
+		t.Run("nil load function", func(t *testing.T) {
+			_, err := cache.NewLoader[item](spy, nil)
+			testutil.Error(t, err, cache.ErrNilLoad, "unable to create cache loader: nil cache loader load function",
+				map[string]any{cache.ErrorFieldID: "main"})
+		})
 	})
 
 	t.Run("should fail with an adaptor telling no keys, without a key generator", func(t *testing.T) {
@@ -171,20 +186,31 @@ func Test_NewLoader(t *testing.T) {
 	})
 
 	t.Run("should fail with the first invalid option, skipping the nil ones", func(t *testing.T) {
-		g, _ := loaderParts(t)
-		for option, opts := range map[string][]cache.LoaderOption{
-			"ttl":           {cache.WithTTL(0)},
-			"jitter":        {nil, cache.WithJitter(-time.Second), cache.WithTTL(-time.Second)},
-			"negative_ttl":  {cache.WithNegativeTTL(-time.Second)},
-			"clock":         {cache.WithClock(nil), cache.WithKeyGenerator(nil)},
-			"key_generator": {cache.WithKeyGenerator(nil), cache.WithClock((*testutil.Clock)(nil))},
+		for _, tc := range []struct {
+			name   string
+			option string
+			opts   []cache.LoaderOption
+		}{
+			{"zero ttl", "ttl", []cache.LoaderOption{cache.WithTTL(0)}},
+			{"negative jitter before a negative ttl", "jitter", []cache.LoaderOption{nil, cache.WithJitter(-time.Second), cache.WithTTL(-time.Second)}},
+			{"negative value of the negative ttl", "negative_ttl", []cache.LoaderOption{cache.WithNegativeTTL(-time.Second)}},
+			{"zero load timeout", "load_timeout", []cache.LoaderOption{cache.WithLoadTimeout(0)}},
+			{"negative load timeout", "load_timeout", []cache.LoaderOption{cache.WithLoadTimeout(-time.Second)}},
+			{"nil clock before a nil key generator", "clock", []cache.LoaderOption{cache.WithClock(nil), cache.WithKeyGenerator(nil)}},
+			{"nil key generator before a typed nil clock", "key_generator", []cache.LoaderOption{cache.WithKeyGenerator(nil), cache.WithClock((*testutil.Clock)(nil))}},
 		} {
-			_, err := cache.NewLoader(spy, load, opts...)
-			testutil.Error(t, err, cache.ErrInvalidOption, "unable to create cache loader: invalid cache loader option",
-				map[string]any{cache.ErrorFieldID: "main", cache.ErrorFieldOption: option})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := cache.NewLoader(spy, load, tc.opts...)
+				testutil.Error(t, err, cache.ErrInvalidOption, "unable to create cache loader: invalid cache loader option",
+					map[string]any{cache.ErrorFieldID: "main", cache.ErrorFieldOption: tc.option})
+			})
 		}
+	})
+
+	t.Run("should accept the valid options, skipping the nil ones", func(t *testing.T) {
+		g, _ := loaderParts(t)
 		_, err := cache.NewLoader(spy, load, nil, cache.WithTTL(time.Second), cache.WithJitter(0),
-			cache.WithNegativeTTL(time.Second), cache.WithClock(testutil.NewClock(loaderNow)),
+			cache.WithNegativeTTL(time.Second), cache.WithLoadTimeout(time.Second), cache.WithClock(testutil.NewClock(loaderNow)),
 			cache.WithKeyGenerator(g), cache.WithFailClosed(), cache.WithErrorHandler(nil))
 		testutil.NoError(t, err)
 	})
@@ -456,25 +482,113 @@ func Test_Loader(t *testing.T) {
 
 		testutil.NoError(t, loadCtx.Err())
 		close(release)
-		deadline := time.Now().Add(5 * time.Second)
-		for !has(t, spy, 1) {
-			if time.Now().After(deadline) {
-				t.Fatal("the load did not store the item")
-			}
-			time.Sleep(time.Millisecond)
+		testutil.Eventually(t, "the load storing the item", 5*time.Second, func() bool { return has(t, spy, 1) })
+	})
+
+	t.Run("should load as a cache fill", func(t *testing.T) {
+		spy, _ := newSpy(t)
+		var fill *cache.Fill
+		l := newLoader(t, spy, func(ctx context.Context, i *item) error {
+			fill = cache.FillFromContext(ctx)
+			i.Name = "loaded"
+			return nil
+		})
+		testutil.NoError(t, l.Get(context.Background(), &item{Id: 1}))
+		if fill == nil {
+			t.Fatal("the load context holds no fill")
 		}
+	})
+
+	t.Run("should bound the load by the deadline of the call starting it and the load timeout", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			ctxTimeout  time.Duration // 0 for none
+			loadTimeout time.Duration // 0 for none
+			want        time.Duration // 0 for no deadline
+		}{
+			{"neither", 0, 0, 0},
+			{"the deadline only", time.Hour, 0, time.Hour},
+			{"the load timeout only", 0, time.Minute, time.Minute},
+			{"the load timeout, sooner than the deadline", time.Hour, time.Minute, time.Minute},
+			{"the deadline, sooner than the load timeout", time.Minute, time.Hour, time.Minute},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				spy, _ := newSpy(t)
+				var opts []cache.LoaderOption
+				if tc.loadTimeout > 0 {
+					opts = append(opts, cache.WithLoadTimeout(tc.loadTimeout))
+				}
+				var deadline time.Time
+				var bounded bool
+				l := newLoader(t, spy, func(ctx context.Context, i *item) error {
+					deadline, bounded = ctx.Deadline()
+					i.Name = "loaded"
+					return nil
+				}, opts...)
+				ctx := context.Background()
+				before := time.Now()
+				if tc.ctxTimeout > 0 {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, tc.ctxTimeout)
+					defer cancel()
+				}
+				testutil.NoError(t, l.Get(ctx, &item{Id: 1}))
+				after := time.Now()
+				testutil.Equal(t, "bounded", bounded, tc.want > 0)
+				if tc.want > 0 && (deadline.Before(before.Add(tc.want)) || deadline.After(after.Add(tc.want))) {
+					t.Errorf("deadline = %v, want %v after the call", deadline, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("should fail once the load timeout elapsed", func(t *testing.T) {
+		spy, _ := newSpy(t)
+		l := newLoader(t, spy, func(ctx context.Context, _ *item) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}, cache.WithLoadTimeout(10*time.Millisecond))
+		if err := l.Get(context.Background(), &item{Id: 1}); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Get() = %v, want context.DeadlineExceeded", err)
+		}
+		testutil.Equal(t, "Has()", has(t, spy, 1), false)
+	})
+
+	t.Run("should load again a key whose load ignores its context past the load timeout", func(t *testing.T) {
+		spy, _ := newSpy(t)
+		var calls atomic.Int32
+		hung, release := make(chan context.Context, 1), make(chan struct{})
+		l := newLoader(t, spy, func(ctx context.Context, i *item) error {
+			if calls.Add(1) == 1 {
+				hung <- ctx
+				<-release // ignoring its context
+			}
+			i.Name = "loaded"
+			return nil
+		}, cache.WithLoadTimeout(10*time.Millisecond))
+		firstErr := make(chan error, 1)
+		go func() { firstErr <- l.Get(context.Background(), &item{Id: 1}) }()
+		<-(<-hung).Done()
+
+		got := &item{Id: 1}
+		testutil.Eventually(t, "a new load of the key", 5*time.Second, func() bool {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+			defer cancel()
+			return l.Get(ctx, got) == nil
+		})
+		testutil.Equal(t, "item", got, &item{Id: 1, Name: "loaded"})
+		close(release)
+		testutil.NoError(t, <-firstErr)
 	})
 
 	t.Run("should load once for the concurrent callers of a key", func(t *testing.T) {
 		const callers = 32
 		spy, _ := newSpy(t)
 		var calls atomic.Int32
+		release := make(chan struct{})
 		l := newLoader(t, spy, func(_ context.Context, i *item) error {
 			calls.Add(1)
-			// every caller got the item once, and the first one again
-			for spy.gets.Load() < callers+1 {
-				time.Sleep(time.Millisecond)
-			}
+			<-release
 			i.Name = "loaded"
 			return nil
 		})
@@ -486,6 +600,10 @@ func Test_Loader(t *testing.T) {
 			items[i] = &item{Id: 1}
 			wg.Go(func() { errs[i] = l.Get(context.Background(), items[i]) })
 		}
+		// every caller got the item once, and the first one again
+		testutil.Eventually(t, "the gets of every caller", 5*time.Second,
+			func() bool { return spy.gets.Load() >= callers+1 })
+		close(release)
 		wg.Wait()
 		for i := range callers {
 			testutil.NoError(t, errs[i])

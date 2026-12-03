@@ -147,53 +147,67 @@ func count(t *testing.T, gatherer prometheus.Gatherer, names ...string) int {
 }
 
 func Test_Declarations(t *testing.T) {
-	for name, tc := range map[string][2]string{
-		"database.ConnectionsConfigPath": {database.ConnectionsConfigPath, "flam.metrics.collectors.database.connections"},
-		"database.ErrorFieldID":          {database.ErrorFieldID, "id"},
-		"database.ErrorFieldPath":        {database.ErrorFieldPath, "path"},
-		"redis.ConnectionsConfigPath":    {redis.ConnectionsConfigPath, "flam.metrics.collectors.redis.connections"},
-		"redis.ErrorFieldID":             {redis.ErrorFieldID, "id"},
-		"redis.ErrorFieldPath":           {redis.ErrorFieldPath, "path"},
-		"redis.LabelConnection":          {redis.LabelConnection, "db_name"},
-		"redis.MetricHits":               {redis.MetricHits, "go_redis_pool_hits_total"},
-		"redis.MetricMisses":             {redis.MetricMisses, "go_redis_pool_misses_total"},
-		"redis.MetricTimeouts":           {redis.MetricTimeouts, "go_redis_pool_timeouts_total"},
-		"redis.MetricWaits":              {redis.MetricWaits, "go_redis_pool_waits_total"},
-		"redis.MetricWaitDuration":       {redis.MetricWaitDuration, "go_redis_pool_wait_duration_seconds_total"},
-		"redis.MetricUnusable":           {redis.MetricUnusable, "go_redis_pool_unusable_total"},
-		"redis.MetricStaleConnections":   {redis.MetricStaleConnections, "go_redis_pool_stale_connections_total"},
-		"redis.MetricConnections":        {redis.MetricConnections, "go_redis_pool_connections"},
-		"redis.MetricIdleConnections":    {redis.MetricIdleConnections, "go_redis_pool_idle_connections"},
-		"redis.MetricPendingRequests":    {redis.MetricPendingRequests, "go_redis_pool_pending_requests"},
-	} {
-		testutil.Equal(t, name, tc[0], tc[1])
-	}
-	for name, err := range map[string]error{
-		"database.ErrInvalidConnections": database.ErrInvalidConnections,
-		"database.ErrMissingFactory":     database.ErrMissingFactory,
-		"database.ErrConnection":         database.ErrConnection,
-		"redis.ErrInvalidConnections":    redis.ErrInvalidConnections,
-		"redis.ErrMissingFactory":        redis.ErrMissingFactory,
-		"redis.ErrConnection":            redis.ErrConnection,
-	} {
-		if err == nil {
-			t.Errorf("%s = nil", name)
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, tc := range []struct{ name, got, want string }{
+			{"database.ConnectionsConfigPath", database.ConnectionsConfigPath, "flam.metrics.collectors.database.connections"},
+			{"database.ErrorFieldID", database.ErrorFieldID, "id"},
+			{"database.ErrorFieldPath", database.ErrorFieldPath, "path"},
+			{"redis.ConnectionsConfigPath", redis.ConnectionsConfigPath, "flam.metrics.collectors.redis.connections"},
+			{"redis.ErrorFieldID", redis.ErrorFieldID, "id"},
+			{"redis.ErrorFieldPath", redis.ErrorFieldPath, "path"},
+			{"redis.LabelConnection", redis.LabelConnection, "db_name"},
+			{"redis.MetricHits", redis.MetricHits, "go_redis_pool_hits_total"},
+			{"redis.MetricMisses", redis.MetricMisses, "go_redis_pool_misses_total"},
+			{"redis.MetricTimeouts", redis.MetricTimeouts, "go_redis_pool_timeouts_total"},
+			{"redis.MetricWaits", redis.MetricWaits, "go_redis_pool_waits_total"},
+			{"redis.MetricWaitDuration", redis.MetricWaitDuration, "go_redis_pool_wait_duration_seconds_total"},
+			{"redis.MetricUnusable", redis.MetricUnusable, "go_redis_pool_unusable_total"},
+			{"redis.MetricStaleConnections", redis.MetricStaleConnections, "go_redis_pool_stale_connections_total"},
+			{"redis.MetricConnections", redis.MetricConnections, "go_redis_pool_connections"},
+			{"redis.MetricIdleConnections", redis.MetricIdleConnections, "go_redis_pool_idle_connections"},
+			{"redis.MetricPendingRequests", redis.MetricPendingRequests, "go_redis_pool_pending_requests"},
+		} {
+			testutil.Equal(t, tc.name, tc.got, tc.want)
 		}
-	}
+	})
+
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			err  error
+		}{
+			{"database.ErrInvalidConnections", database.ErrInvalidConnections},
+			{"database.ErrMissingFactory", database.ErrMissingFactory},
+			{"database.ErrConnection", database.ErrConnection},
+			{"redis.ErrInvalidConnections", redis.ErrInvalidConnections},
+			{"redis.ErrMissingFactory", redis.ErrMissingFactory},
+			{"redis.ErrConnection", redis.ErrConnection},
+		} {
+			if tc.err == nil {
+				t.Errorf("%s = nil", tc.name)
+			}
+		}
+	})
 }
 
 func Test_Bundles(t *testing.T) {
-	for id, b := range map[string]flam.IBundle{
-		"flam.metrics.collectors.database": database.NewBundle(),
-		"flam.metrics.collectors.redis":    redis.NewBundle(),
-	} {
-		t.Run("should register the collectors provider of "+id, func(t *testing.T) {
-			testutil.Equal(t, "Id()", b.Id(), id)
-			app := testutil.NewApp()
-			testutil.NoError(t, app.RegisterBundle(b))
-			testutil.Equal(t, "calls", app.Calls(), []string{"bundle:" + id, "provider/1"})
-		})
-	}
+	t.Run("should register the collectors provider", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			id   string
+			b    flam.IBundle
+		}{
+			{"database", "flam.metrics.collectors.database", database.NewBundle()},
+			{"redis", "flam.metrics.collectors.redis", redis.NewBundle()},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Id()", tc.b.Id(), tc.id)
+				app := testutil.NewApp()
+				testutil.NoError(t, app.RegisterBundle(tc.b))
+				testutil.Equal(t, "calls", app.Calls(), []string{"bundle:" + tc.id, "provider/1"})
+			})
+		}
+	})
 }
 
 func Test_Database(t *testing.T) {

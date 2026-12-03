@@ -26,13 +26,14 @@
 //     instance or task;
 //   - [ConfigFieldVersionStage]: the staging label of the versions read,
 //     "AWSCURRENT" by default;
-//   - [ConfigFieldTimeout]: the bound of each read, retries included, 10s
-//     by default, zero leaving the context as the only bound, and
+//   - [ConfigFieldTimeout]: the bound of each read, retries included,
+//     positive, 10s by default, and
 //     [ConfigFieldMaxAttempts], the maximum number of attempts of a
 //     request, 3 by default;
 //   - [ConfigFieldCacheTTL]: how long the value of a secret is kept, read
 //     from the [github.com/cjdias/flam-in-go/pkg/flam.IClock] of the
-//     container, 30s by default, zero disabling the cache.
+//     container, 30s by default, zero disabling the cache, the callers
+//     reading a secret together sharing a single request in any case.
 //
 // A missing field takes the value stored at its default path, such as
 // [DefaultRegionConfigPath]. The configuration of the SDK is loaded when

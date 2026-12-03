@@ -21,15 +21,27 @@ var (
 	ErrWildcardCredentials = errors.New("cors credentials allowed along with a wildcard")
 )
 
-// newErrCreate returns the error wrapping the sentinel with the message and
-// the ErrorFieldID and ErrorFieldField context fields.
-func newErrCreate(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
 	message string,
 	id string,
 	field string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrWildcardCredentials returns the error wrapping
+// ErrWildcardCredentials with the message and the ErrorFieldID and
+// ErrorFieldField context fields.
+func newErrWildcardCredentials(
+	message string,
+	id string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrWildcardCredentials, message).
 		With(ErrorFieldID, id).
 		With(ErrorFieldField, field)
 }

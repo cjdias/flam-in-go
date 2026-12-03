@@ -83,8 +83,7 @@ func (c *creator) Create(
 	var logger flam.IGrpcLoggerAdaptor
 	if cfg.logger != "" {
 		if logger, err = c.loggers.Get(cfg.logger); err != nil {
-			return nil, newErr(ErrLogger, creatorCreateMessage, id, err).
-				With(ErrorFieldLogger, cfg.logger)
+			return nil, newErrLogger(creatorCreateMessage, id, cfg.logger, err)
 		}
 	}
 
@@ -93,8 +92,7 @@ func (c *creator) Create(
 	for _, interceptorId := range cfg.interceptors {
 		interceptor, err := c.interceptors.Get(interceptorId)
 		if err != nil {
-			return nil, newErr(ErrInterceptor, creatorCreateMessage, id, err).
-				With(ErrorFieldInterceptor, interceptorId)
+			return nil, newErrInterceptor(creatorCreateMessage, id, interceptorId, err)
 		}
 		if unary := interceptor.Unary(); unary != nil {
 			unaries = append(unaries, unary)
@@ -125,7 +123,7 @@ func (c *creator) Create(
 	if cfg.certFile != "" {
 		certificate, err := tls.LoadX509KeyPair(cfg.certFile, cfg.keyFile)
 		if err != nil {
-			return nil, newErr(ErrCertificate, creatorCreateMessage, id, err)
+			return nil, newErrCertificate(creatorCreateMessage, id, err)
 		}
 		options = append(options, grpc.Creds(credentials.NewTLS(&tls.Config{
 			Certificates: []tls.Certificate{certificate},
@@ -140,7 +138,7 @@ func (c *creator) Create(
 			continue
 		}
 		if err := register.Register(r); err != nil {
-			return nil, newErr(ErrRegister, creatorCreateMessage, id, err)
+			return nil, newErrRegister(creatorCreateMessage, id, err)
 		}
 	}
 	var h *health
@@ -152,8 +150,7 @@ func (c *creator) Create(
 		reflection.Register(r)
 	}
 	if r.invalid {
-		return nil, newErr(ErrRegister, creatorCreateMessage, id, ErrInvalidService).
-			With(ErrorFieldService, r.service)
+		return nil, newErrInvalidService(creatorCreateMessage, id, r.service)
 	}
 	if h != nil {
 		h.init(s.GetServiceInfo())
@@ -204,8 +201,7 @@ func (c *creator) read(
 	bag flam.IBag,
 ) (*serverConfig, error) {
 	invalid := func(field string) error {
-		return newErr(ErrInvalidField, creatorCreateMessage, id, nil).
-			With(ErrorFieldField, field)
+		return newErrInvalidField(creatorCreateMessage, id, field)
 	}
 
 	cfg := &serverConfig{}

@@ -33,6 +33,15 @@ var (
 	ErrNilAdaptor = errors.New("nil invalidating cache adaptor wrapped adaptor")
 	ErrNilBroker  = errors.New("nil invalidating cache adaptor broker")
 
+	// ErrNotBroadcast is the error wrapped by the error returned from
+	// [NewAdaptor], and so from the creator, when the broker does not
+	// deliver every message to every subscription, as told by
+	// [flam.IBrokerBroadcaster], or cannot tell, not implementing it: a
+	// broker sharing the messages among the subscriptions of a group, as
+	// a consumer group or a queue group does, would remove the keys from
+	// one process only.
+	ErrNotBroadcast = errors.New("invalidating cache adaptor broker does not broadcast")
+
 	// ErrNotKeyed is the error wrapped by the error returned from
 	// [NewAdaptor], and so from the creator, when the adaptor wrapped is
 	// not a [flam.ICacheKeyedAdaptor].
@@ -75,29 +84,116 @@ func newErrInvalidField(
 		With(ErrorFieldField, field)
 }
 
-// newErrJoined returns the error wrapping the sentinel, joined with the
-// error of a factory or of the broker, with the message and the
-// ErrorFieldID context field and the field of the value it is about.
-func newErrJoined(
-	sentinel error,
+// newErrAdaptor returns the error wrapping ErrAdaptor, joined with the
+// cause, the error of the adaptor factory, with the message and the
+// ErrorFieldID and ErrorFieldAdaptor context fields.
+func newErrAdaptor(
 	message string,
 	id string,
-	field string,
-	value string,
-	err error,
+	adaptorID string,
+	cause error,
 ) *flam.Error {
-	return flam.NewWrappedError(fmt.Errorf("%w: %w", sentinel, err), message).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrAdaptor, cause), message).
 		With(ErrorFieldID, id).
-		With(field, value)
+		With(ErrorFieldAdaptor, adaptorID)
 }
 
-// newErrNil returns the error wrapping the sentinel of a nil or invalid
-// argument, with the message and the ErrorFieldID context field.
-func newErrNil(
-	sentinel error,
+// newErrBroker returns the error wrapping ErrBroker, joined with the cause,
+// the error of the broker factory, with the message and the ErrorFieldID
+// and ErrorFieldBroker context fields.
+func newErrBroker(
+	message string,
+	id string,
+	brokerID string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrBroker, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldBroker, brokerID)
+}
+
+// newErrNilAdaptor returns the error wrapping ErrNilAdaptor with the
+// message and the ErrorFieldID context field.
+func newErrNilAdaptor(
 	message string,
 	id string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrNilAdaptor, message).
 		With(ErrorFieldID, id)
+}
+
+// newErrNilBroker returns the error wrapping ErrNilBroker with the message
+// and the ErrorFieldID context field.
+func newErrNilBroker(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilBroker, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrNotBroadcast returns the error wrapping ErrNotBroadcast with the
+// message and the ErrorFieldID and ErrorFieldBroker context fields.
+func newErrNotBroadcast(
+	message string,
+	id string,
+	brokerID string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNotBroadcast, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldBroker, brokerID)
+}
+
+// newErrNotKeyed returns the error wrapping ErrNotKeyed with the message
+// and the ErrorFieldID and ErrorFieldAdaptor context fields.
+func newErrNotKeyed(
+	message string,
+	id string,
+	adaptorID string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNotKeyed, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldAdaptor, adaptorID)
+}
+
+// newErrSubscribe returns the error wrapping ErrSubscribe, joined with the
+// cause, the error of the broker, with the message and the ErrorFieldID and
+// ErrorFieldTopic context fields.
+func newErrSubscribe(
+	message string,
+	id string,
+	topic string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrSubscribe, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldTopic, topic)
+}
+
+// newErrPublish returns the error wrapping ErrPublish, joined with the
+// cause, the error of the broker, with the message and the ErrorFieldID and
+// ErrorFieldTopic context fields.
+func newErrPublish(
+	message string,
+	id string,
+	topic string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrPublish, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldTopic, topic)
+}
+
+// newErrDecode returns the error wrapping ErrDecode, joined with the cause,
+// the error of the JSON decoding, with the message and the ErrorFieldID and
+// ErrorFieldTopic context fields.
+func newErrDecode(
+	message string,
+	id string,
+	topic string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrDecode, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldTopic, topic)
 }

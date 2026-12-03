@@ -16,10 +16,12 @@ import (
 	"github.com/cjdias/flam-in-go/tests/flam/testutil"
 )
 
-// fakeWriter is a flam.IBrokerKafkaWriter recording the messages written.
+// fakeWriter is a flam.IBrokerKafkaWriter recording the messages written,
+// calling onWrite, when set, after each write.
 type fakeWriter struct {
 	err      error
 	closeErr error
+	onWrite  func()
 
 	mu       sync.Mutex
 	messages []kafkago.Message
@@ -28,9 +30,19 @@ type fakeWriter struct {
 
 func (w *fakeWriter) WriteMessages(_ context.Context, msgs ...kafkago.Message) error {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	w.messages = append(w.messages, msgs...)
+	w.mu.Unlock()
+	if w.onWrite != nil {
+		w.onWrite()
+	}
 	return w.err
+}
+
+// written returns a copy of the messages written so far.
+func (w *fakeWriter) written() []kafkago.Message {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]kafkago.Message(nil), w.messages...)
 }
 
 func (w *fakeWriter) Close() error {
@@ -41,7 +53,8 @@ func (w *fakeWriter) Close() error {
 }
 
 // fakeReader is a flam.IBrokerKafkaReader fetching the messages and the
-// errors sent to its channels, and recording the commits.
+// errors sent to its channels, and recording the commits, along with
+// whether their context was live and bounded.
 type fakeReader struct {
 	config    kafkago.ReaderConfig
 	messages  chan kafkago.Message
@@ -49,9 +62,10 @@ type fakeReader struct {
 	commitErr error
 	closeErr  error
 
-	mu      sync.Mutex
-	commits []kafkago.Message
-	closed  bool
+	mu         sync.Mutex
+	commits    []kafkago.Message
+	commitCtxs []bool // whether the context of each commit was live and had a deadline
+	closed     bool
 }
 
 func (r *fakeReader) FetchMessage(ctx context.Context) (kafkago.Message, error) {
@@ -65,10 +79,12 @@ func (r *fakeReader) FetchMessage(ctx context.Context) (kafkago.Message, error) 
 	}
 }
 
-func (r *fakeReader) CommitMessages(_ context.Context, msgs ...kafkago.Message) error {
+func (r *fakeReader) CommitMessages(ctx context.Context, msgs ...kafkago.Message) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.commits = append(r.commits, msgs...)
+	_, bounded := ctx.Deadline()
+	r.commitCtxs = append(r.commitCtxs, ctx.Err() == nil && bounded)
 	return r.commitErr
 }
 
@@ -77,6 +93,14 @@ func (r *fakeReader) Close() error {
 	defer r.mu.Unlock()
 	r.closed = true
 	return r.closeErr
+}
+
+// commitContexts returns whether the context of each commit was live and
+// had a deadline.
+func (r *fakeReader) commitContexts() []bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]bool(nil), r.commitCtxs...)
 }
 
 func (r *fakeReader) committed() []kafkago.Message {
@@ -148,79 +172,91 @@ func kafkaBroker(t *testing.T, k *fakeKafka, fields container.Bag) flam.IBroker 
 }
 
 func Test_Kafka_Declarations(t *testing.T) {
-	b := brokerkafka.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.broker.brokers.kafka")
-	bag := container.Bag{}
-	testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-	for path, want := range map[string]any{
-		brokerkafka.DefaultBrokersConfigPath:      []any{"127.0.0.1:9092"},
-		brokerkafka.DefaultBalancerConfigPath:     "hash",
-		brokerkafka.DefaultRequiredAcksConfigPath: "all",
-		brokerkafka.DefaultBatchSizeConfigPath:    100,
-		brokerkafka.DefaultBatchBytesConfigPath:   1048576,
-		brokerkafka.DefaultBatchTimeoutConfigPath: "10ms",
-		brokerkafka.DefaultWriteTimeoutConfigPath: "10s",
-		brokerkafka.DefaultMaxAttemptsConfigPath:  10,
-		brokerkafka.DefaultMinBytesConfigPath:     1,
-		brokerkafka.DefaultMaxBytesConfigPath:     10485760,
-		brokerkafka.DefaultMaxWaitConfigPath:      "1s",
-		brokerkafka.DefaultStartOffsetConfigPath:  "last",
-		brokerkafka.DefaultRetryBackoffConfigPath: "1s",
-	} {
-		testutil.Equal(t, path, bag.Get(path), want)
-	}
-	if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
-		t.Fatal("Config() did not fail")
-	}
+	t.Run("should have its id", func(t *testing.T) {
+		testutil.Equal(t, "Id()", brokerkafka.NewBundle().Id(), "flam.broker.brokers.kafka")
+	})
 
-	for _, pair := range [][2]string{
-		{brokerkafka.Driver, "flam.broker.brokers.driver.kafka"},
-		{brokerkafka.HeaderKey, "kafka.key"},
-		{brokerkafka.BalancerHash, "hash"},
-		{brokerkafka.BalancerRoundRobin, "round_robin"},
-		{brokerkafka.BalancerLeastBytes, "least_bytes"},
-		{brokerkafka.AcksNone, "none"},
-		{brokerkafka.AcksOne, "one"},
-		{brokerkafka.AcksAll, "all"},
-		{brokerkafka.OffsetFirst, "first"},
-		{brokerkafka.OffsetLast, "last"},
-		{brokerkafka.ConfigFieldBrokers, "brokers"},
-		{brokerkafka.ConfigFieldGroupID, "group_id"},
-		{brokerkafka.ConfigFieldBalancer, "balancer"},
-		{brokerkafka.ConfigFieldRequiredAcks, "required_acks"},
-		{brokerkafka.ConfigFieldAsync, "async"},
-		{brokerkafka.ConfigFieldBatchSize, "batch_size"},
-		{brokerkafka.ConfigFieldBatchBytes, "batch_bytes"},
-		{brokerkafka.ConfigFieldBatchTimeout, "batch_timeout"},
-		{brokerkafka.ConfigFieldWriteTimeout, "write_timeout"},
-		{brokerkafka.ConfigFieldMaxAttempts, "max_attempts"},
-		{brokerkafka.ConfigFieldAutoCreateTopic, "auto_create_topic"},
-		{brokerkafka.ConfigFieldMinBytes, "min_bytes"},
-		{brokerkafka.ConfigFieldMaxBytes, "max_bytes"},
-		{brokerkafka.ConfigFieldMaxWait, "max_wait"},
-		{brokerkafka.ConfigFieldStartOffset, "start_offset"},
-		{brokerkafka.ConfigFieldCommitInterval, "commit_interval"},
-		{brokerkafka.ConfigFieldRetryBackoff, "retry_backoff"},
-		{brokerkafka.DefaultBrokersConfigPath, "flam.broker.defaults.brokers.kafka.brokers"},
-		{brokerkafka.DefaultBalancerConfigPath, "flam.broker.defaults.brokers.kafka.balancer"},
-		{brokerkafka.DefaultRequiredAcksConfigPath, "flam.broker.defaults.brokers.kafka.required_acks"},
-		{brokerkafka.DefaultBatchSizeConfigPath, "flam.broker.defaults.brokers.kafka.batch_size"},
-		{brokerkafka.DefaultBatchBytesConfigPath, "flam.broker.defaults.brokers.kafka.batch_bytes"},
-		{brokerkafka.DefaultBatchTimeoutConfigPath, "flam.broker.defaults.brokers.kafka.batch_timeout"},
-		{brokerkafka.DefaultWriteTimeoutConfigPath, "flam.broker.defaults.brokers.kafka.write_timeout"},
-		{brokerkafka.DefaultMaxAttemptsConfigPath, "flam.broker.defaults.brokers.kafka.max_attempts"},
-		{brokerkafka.DefaultMinBytesConfigPath, "flam.broker.defaults.brokers.kafka.min_bytes"},
-		{brokerkafka.DefaultMaxBytesConfigPath, "flam.broker.defaults.brokers.kafka.max_bytes"},
-		{brokerkafka.DefaultMaxWaitConfigPath, "flam.broker.defaults.brokers.kafka.max_wait"},
-		{brokerkafka.DefaultStartOffsetConfigPath, "flam.broker.defaults.brokers.kafka.start_offset"},
-		{brokerkafka.DefaultRetryBackoffConfigPath, "flam.broker.defaults.brokers.kafka.retry_backoff"},
-		{brokerkafka.ErrorFieldID, "id"},
-		{brokerkafka.ErrorFieldField, "field"},
-	} {
-		if pair[0] != pair[1] {
-			t.Errorf("constant = %q, want %q", pair[0], pair[1])
+	t.Run("should provide the default configuration", func(t *testing.T) {
+		bag := container.Bag{}
+		testutil.NoError(t, brokerkafka.NewBundle().(flam.IConfigurableBundle).Config(bag))
+		for _, c := range []struct {
+			path string
+			want any
+		}{
+			{brokerkafka.DefaultBrokersConfigPath, []any{"127.0.0.1:9092"}},
+			{brokerkafka.DefaultBalancerConfigPath, "hash"},
+			{brokerkafka.DefaultRequiredAcksConfigPath, "all"},
+			{brokerkafka.DefaultBatchSizeConfigPath, 100},
+			{brokerkafka.DefaultBatchBytesConfigPath, 1048576},
+			{brokerkafka.DefaultBatchTimeoutConfigPath, "10ms"},
+			{brokerkafka.DefaultWriteTimeoutConfigPath, "10s"},
+			{brokerkafka.DefaultMaxAttemptsConfigPath, 10},
+			{brokerkafka.DefaultMinBytesConfigPath, 1},
+			{brokerkafka.DefaultMaxBytesConfigPath, 10485760},
+			{brokerkafka.DefaultMaxWaitConfigPath, "1s"},
+			{brokerkafka.DefaultStartOffsetConfigPath, "last"},
+			{brokerkafka.DefaultRetryBackoffConfigPath, "1s"},
+		} {
+			testutil.Equal(t, c.path, bag.Get(c.path), c.want)
 		}
-	}
+	})
+
+	t.Run("should fail to provide the defaults over a scalar flam entry", func(t *testing.T) {
+		if err := brokerkafka.NewBundle().(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
+			t.Fatal("Config() did not fail")
+		}
+	})
+
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, pair := range [][2]string{
+			{brokerkafka.Driver, "flam.broker.brokers.driver.kafka"},
+			{brokerkafka.HeaderKey, "kafka.key"},
+			{brokerkafka.BalancerHash, "hash"},
+			{brokerkafka.BalancerRoundRobin, "round_robin"},
+			{brokerkafka.BalancerLeastBytes, "least_bytes"},
+			{brokerkafka.AcksNone, "none"},
+			{brokerkafka.AcksOne, "one"},
+			{brokerkafka.AcksAll, "all"},
+			{brokerkafka.OffsetFirst, "first"},
+			{brokerkafka.OffsetLast, "last"},
+			{brokerkafka.ConfigFieldBrokers, "brokers"},
+			{brokerkafka.ConfigFieldGroupID, "group_id"},
+			{brokerkafka.ConfigFieldBalancer, "balancer"},
+			{brokerkafka.ConfigFieldRequiredAcks, "required_acks"},
+			{brokerkafka.ConfigFieldAsync, "async"},
+			{brokerkafka.ConfigFieldBatchSize, "batch_size"},
+			{brokerkafka.ConfigFieldBatchBytes, "batch_bytes"},
+			{brokerkafka.ConfigFieldBatchTimeout, "batch_timeout"},
+			{brokerkafka.ConfigFieldWriteTimeout, "write_timeout"},
+			{brokerkafka.ConfigFieldMaxAttempts, "max_attempts"},
+			{brokerkafka.ConfigFieldAutoCreateTopic, "auto_create_topic"},
+			{brokerkafka.ConfigFieldMinBytes, "min_bytes"},
+			{brokerkafka.ConfigFieldMaxBytes, "max_bytes"},
+			{brokerkafka.ConfigFieldMaxWait, "max_wait"},
+			{brokerkafka.ConfigFieldStartOffset, "start_offset"},
+			{brokerkafka.ConfigFieldCommitInterval, "commit_interval"},
+			{brokerkafka.ConfigFieldRetryBackoff, "retry_backoff"},
+			{brokerkafka.DefaultBrokersConfigPath, "flam.broker.defaults.brokers.kafka.brokers"},
+			{brokerkafka.DefaultBalancerConfigPath, "flam.broker.defaults.brokers.kafka.balancer"},
+			{brokerkafka.DefaultRequiredAcksConfigPath, "flam.broker.defaults.brokers.kafka.required_acks"},
+			{brokerkafka.DefaultBatchSizeConfigPath, "flam.broker.defaults.brokers.kafka.batch_size"},
+			{brokerkafka.DefaultBatchBytesConfigPath, "flam.broker.defaults.brokers.kafka.batch_bytes"},
+			{brokerkafka.DefaultBatchTimeoutConfigPath, "flam.broker.defaults.brokers.kafka.batch_timeout"},
+			{brokerkafka.DefaultWriteTimeoutConfigPath, "flam.broker.defaults.brokers.kafka.write_timeout"},
+			{brokerkafka.DefaultMaxAttemptsConfigPath, "flam.broker.defaults.brokers.kafka.max_attempts"},
+			{brokerkafka.DefaultMinBytesConfigPath, "flam.broker.defaults.brokers.kafka.min_bytes"},
+			{brokerkafka.DefaultMaxBytesConfigPath, "flam.broker.defaults.brokers.kafka.max_bytes"},
+			{brokerkafka.DefaultMaxWaitConfigPath, "flam.broker.defaults.brokers.kafka.max_wait"},
+			{brokerkafka.DefaultStartOffsetConfigPath, "flam.broker.defaults.brokers.kafka.start_offset"},
+			{brokerkafka.DefaultRetryBackoffConfigPath, "flam.broker.defaults.brokers.kafka.retry_backoff"},
+			{brokerkafka.ErrorFieldID, "id"},
+			{brokerkafka.ErrorFieldField, "field"},
+		} {
+			if pair[0] != pair[1] {
+				t.Errorf("constant = %q, want %q", pair[0], pair[1])
+			}
+		}
+	})
 }
 
 func Test_Kafka_Create(t *testing.T) {
@@ -299,7 +335,9 @@ func Test_Kafka_Create(t *testing.T) {
 			StartOffset:    kafkago.FirstOffset,
 			CommitInterval: 12 * time.Millisecond,
 		})
+	})
 
+	t.Run("should configure the least-bytes balancer and no required acks", func(t *testing.T) {
 		other := newFakeKafka()
 		kafkaBroker(t, other, container.Bag{
 			brokerkafka.ConfigFieldBalancer:     brokerkafka.BalancerLeastBytes,
@@ -310,42 +348,59 @@ func Test_Kafka_Create(t *testing.T) {
 	})
 
 	t.Run("should refuse the invalid fields", func(t *testing.T) {
-		for field, value := range map[string]any{
-			brokerkafka.ConfigFieldBrokers:         []any{},
-			brokerkafka.ConfigFieldGroupID:         "",
-			brokerkafka.ConfigFieldBalancer:        "other",
-			brokerkafka.ConfigFieldRequiredAcks:    "other",
-			brokerkafka.ConfigFieldAsync:           "yes",
-			brokerkafka.ConfigFieldBatchSize:       0,
-			brokerkafka.ConfigFieldBatchBytes:      0,
-			brokerkafka.ConfigFieldBatchTimeout:    "-1s",
-			brokerkafka.ConfigFieldWriteTimeout:    "soon",
-			brokerkafka.ConfigFieldMaxAttempts:     0,
-			brokerkafka.ConfigFieldAutoCreateTopic: 1,
-			brokerkafka.ConfigFieldMinBytes:        0,
-			brokerkafka.ConfigFieldMaxBytes:        0,
-			brokerkafka.ConfigFieldMaxWait:         1,
-			brokerkafka.ConfigFieldStartOffset:     "middle",
-			brokerkafka.ConfigFieldCommitInterval:  "-1s",
-			brokerkafka.ConfigFieldRetryBackoff:    "-1s",
+		for _, tc := range []struct {
+			name  string
+			field string
+			value any
+		}{
+			{"empty brokers", brokerkafka.ConfigFieldBrokers, []any{}},
+			{"empty group id", brokerkafka.ConfigFieldGroupID, ""},
+			{"unknown balancer", brokerkafka.ConfigFieldBalancer, "other"},
+			{"unknown required acks", brokerkafka.ConfigFieldRequiredAcks, "other"},
+			{"non-boolean async", brokerkafka.ConfigFieldAsync, "yes"},
+			{"zero batch size", brokerkafka.ConfigFieldBatchSize, 0},
+			{"zero batch bytes", brokerkafka.ConfigFieldBatchBytes, 0},
+			{"negative batch timeout", brokerkafka.ConfigFieldBatchTimeout, "-1s"},
+			{"unparsable write timeout", brokerkafka.ConfigFieldWriteTimeout, "soon"},
+			{"zero max attempts", brokerkafka.ConfigFieldMaxAttempts, 0},
+			{"non-boolean auto create topic", brokerkafka.ConfigFieldAutoCreateTopic, 1},
+			{"zero min bytes", brokerkafka.ConfigFieldMinBytes, 0},
+			{"zero max bytes", brokerkafka.ConfigFieldMaxBytes, 0},
+			{"non-string max wait", brokerkafka.ConfigFieldMaxWait, 1},
+			{"unknown start offset", brokerkafka.ConfigFieldStartOffset, "middle"},
+			{"negative commit interval", brokerkafka.ConfigFieldCommitInterval, "-1s"},
+			{"negative retry backoff", brokerkafka.ConfigFieldRetryBackoff, "-1s"},
+			{"zero retry backoff", brokerkafka.ConfigFieldRetryBackoff, "0s"},
 		} {
-			_, err := create(t, brokerkafka.Driver, container.Bag{field: value}, nil)
-			assertInvalid(t, err, brokerkafka.ErrInvalidField, field)
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, brokerkafka.Driver, container.Bag{tc.field: tc.value}, nil)
+				assertInvalid(t, err, brokerkafka.ErrInvalidField, tc.field)
+			})
 		}
-		_, err := create(t, brokerkafka.Driver, container.Bag{
-			brokerkafka.ConfigFieldMinBytes: 10,
-			brokerkafka.ConfigFieldMaxBytes: 9,
-		}, nil)
-		assertInvalid(t, err, brokerkafka.ErrInvalidField, brokerkafka.ConfigFieldMaxBytes)
-		_, err = create(t, brokerkafka.Driver, container.Bag{brokerkafka.ConfigFieldRetryBackoff: "0s"}, nil)
-		assertInvalid(t, err, brokerkafka.ErrInvalidField, brokerkafka.ConfigFieldRetryBackoff)
-		_, err = create(t, brokerkafka.Driver, container.Bag{}, map[string]any{brokerkafka.DefaultRetryBackoffConfigPath: "0s"})
-		assertInvalid(t, err, brokerkafka.ErrInvalidField, brokerkafka.ConfigFieldRetryBackoff)
+		t.Run("max bytes under the min bytes", func(t *testing.T) {
+			_, err := create(t, brokerkafka.Driver, container.Bag{
+				brokerkafka.ConfigFieldMinBytes: 10,
+				brokerkafka.ConfigFieldMaxBytes: 9,
+			}, nil)
+			assertInvalid(t, err, brokerkafka.ErrInvalidField, brokerkafka.ConfigFieldMaxBytes)
+		})
+		t.Run("zero default retry backoff", func(t *testing.T) {
+			_, err := create(t, brokerkafka.Driver, container.Bag{}, map[string]any{brokerkafka.DefaultRetryBackoffConfigPath: "0s"})
+			assertInvalid(t, err, brokerkafka.ErrInvalidField, brokerkafka.ConfigFieldRetryBackoff)
+		})
 	})
 }
 
 func Test_Kafka_Common(t *testing.T) {
-	assertCommon(t, kafkaBroker(t, newFakeKafka(), container.Bag{}), "kafka")
+	t.Run("should check the topic and the handler, and refuse once closed", func(t *testing.T) {
+		assertCommon(t, kafkaBroker(t, newFakeKafka(), container.Bag{}), "kafka")
+	})
+}
+
+func Test_Kafka_Broadcasts(t *testing.T) {
+	t.Run("should tell it does not broadcast", func(t *testing.T) {
+		assertBroadcasts(t, kafkaBroker(t, newFakeKafka(), container.Bag{}), false)
+	})
 }
 
 func Test_Kafka_Publish(t *testing.T) {
@@ -356,7 +411,7 @@ func Test_Kafka_Publish(t *testing.T) {
 		b := kafkaBroker(t, k, container.Bag{})
 		testutil.NoError(t, b.Publish(ctx, "orders", []byte("one"), map[string]string{"h": "v", brokerkafka.HeaderKey: "k"}))
 		testutil.NoError(t, b.Publish(ctx, "orders", []byte("two"), nil))
-		testutil.Equal(t, "messages", k.writer.messages, []kafkago.Message{
+		testutil.Equal(t, "messages", k.writer.written(), []kafkago.Message{
 			{Topic: "orders", Key: []byte("k"), Value: []byte("one"), Headers: []kafkago.Header{{Key: "h", Value: []byte("v")}}},
 			{Topic: "orders", Value: []byte("two")},
 		})
@@ -490,6 +545,23 @@ func Test_Kafka_Subscribe(t *testing.T) {
 		testutil.NoError(t, ended(t, sub))
 	})
 
+	t.Run("should commit the message handled while its subscription closes", func(t *testing.T) {
+		k := newFakeKafka()
+		b := kafkaBroker(t, k, container.Bag{})
+		subCtx, cancel := context.WithCancel(ctx)
+		sub, err := b.Subscribe(subCtx, "orders", func(context.Context, flam.IBrokerMessage) error {
+			cancel()
+			return nil
+		})
+		testutil.NoError(t, err)
+		r := k.reader(0)
+		m := kafkago.Message{Topic: "orders", Offset: 7}
+		r.messages <- m
+		testutil.NoError(t, ended(t, sub))
+		testutil.Equal(t, "commits", r.committed(), []kafkago.Message{m})
+		testutil.Equal(t, "live bounded contexts", r.commitContexts(), []bool{true})
+	})
+
 	t.Run("should release the reader when the broker closes while subscribing", func(t *testing.T) {
 		k := newFakeKafka()
 		var b flam.IBroker
@@ -509,14 +581,18 @@ func Test_Kafka_Client(t *testing.T) {
 		brokerkafka.ConfigFieldMaxAttempts: 1,
 	}, nil)
 
-	publishCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-	defer cancel()
-	if err := b.Publish(publishCtx, "orders", []byte("one"), nil); !errors.Is(err, broker.ErrPublish) {
-		t.Fatalf("Publish() = %v, want ErrPublish", err)
-	}
+	t.Run("should fail to publish to an unreachable broker with the real client", func(t *testing.T) {
+		publishCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer cancel()
+		if err := b.Publish(publishCtx, "orders", []byte("one"), nil); !errors.Is(err, broker.ErrPublish) {
+			t.Fatalf("Publish() = %v, want ErrPublish", err)
+		}
+	})
 
-	sub, err := b.Subscribe(ctx, "orders", func(context.Context, flam.IBrokerMessage) error { return nil })
-	testutil.NoError(t, err)
-	testutil.NoError(t, sub.Close())
-	testutil.NoError(t, b.Close())
+	t.Run("should subscribe and close with the real client", func(t *testing.T) {
+		sub, err := b.Subscribe(ctx, "orders", func(context.Context, flam.IBrokerMessage) error { return nil })
+		testutil.NoError(t, err)
+		testutil.NoError(t, sub.Close())
+		testutil.NoError(t, b.Close())
+	})
 }

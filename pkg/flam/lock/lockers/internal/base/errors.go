@@ -7,46 +7,78 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam/lock"
 )
 
-// errorFieldField is the context field of the errors of the invalid
-// fields, as the drivers document it.
-const errorFieldField = "field"
-
-// NewErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message and the id context field of the locker.
-func NewErr(
-	sentinel error,
+// newErrInvalidKey returns the error wrapping lock.ErrInvalidKey with the
+// message and the lock.ErrorFieldID and lock.ErrorFieldKey context fields.
+func newErrInvalidKey(
 	message string,
 	id string,
-	cause error,
+	key string,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message).
-		With(lock.ErrorFieldID, id)
+	return flam.NewWrappedError(lock.ErrInvalidKey, message).
+		With(lock.ErrorFieldID, id).
+		With(lock.ErrorFieldKey, key)
 }
 
-// NewErrInvalidField returns the error wrapping the sentinel of the
-// invalid fields of a driver with the message and the id and field
-// context fields.
-func NewErrInvalidField(
-	sentinel error,
+// newErrInvalidTTL returns the error wrapping lock.ErrInvalidTTL with the
+// message and the lock.ErrorFieldID and lock.ErrorFieldKey context fields.
+func newErrInvalidTTL(
 	message string,
 	id string,
-	field string,
+	key string,
 ) *flam.Error {
-	return NewErr(sentinel, message, id, nil).
-		With(errorFieldField, field)
+	return flam.NewWrappedError(lock.ErrInvalidTTL, message).
+		With(lock.ErrorFieldID, id).
+		With(lock.ErrorFieldKey, key)
 }
 
-// newErrKey returns the error of NewErr with the key context field.
-func newErrKey(
-	sentinel error,
+// newErrClosed returns the error wrapping lock.ErrClosed with the message
+// and the lock.ErrorFieldID and lock.ErrorFieldKey context fields.
+func newErrClosed(
+	message string,
+	id string,
+	key string,
+) *flam.Error {
+	return flam.NewWrappedError(lock.ErrClosed, message).
+		With(lock.ErrorFieldID, id).
+		With(lock.ErrorFieldKey, key)
+}
+
+// newErrNotAcquired returns the error wrapping lock.ErrNotAcquired, joined
+// with the cause, with the message and the lock.ErrorFieldID and
+// lock.ErrorFieldKey context fields.
+func newErrNotAcquired(
 	message string,
 	id string,
 	key string,
 	cause error,
 ) *flam.Error {
-	return NewErr(sentinel, message, id, cause).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", lock.ErrNotAcquired, cause), message).
+		With(lock.ErrorFieldID, id).
+		With(lock.ErrorFieldKey, key)
+}
+
+// newErrStorage returns the error wrapping lock.ErrStorage, joined with the
+// cause, with the message and the lock.ErrorFieldID and lock.ErrorFieldKey
+// context fields.
+func newErrStorage(
+	message string,
+	id string,
+	key string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", lock.ErrStorage, cause), message).
+		With(lock.ErrorFieldID, id).
+		With(lock.ErrorFieldKey, key)
+}
+
+// newErrNotHeld returns the error wrapping lock.ErrNotHeld with the message
+// and the lock.ErrorFieldID and lock.ErrorFieldKey context fields.
+func newErrNotHeld(
+	message string,
+	id string,
+	key string,
+) *flam.Error {
+	return flam.NewWrappedError(lock.ErrNotHeld, message).
+		With(lock.ErrorFieldID, id).
 		With(lock.ErrorFieldKey, key)
 }

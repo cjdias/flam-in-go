@@ -49,10 +49,10 @@ func (c *creator) Create(
 	id := bag.String(factory.ConfigFieldId)
 	options, field := base.ReadOptions(c.config, bag)
 	if field != "" {
-		return nil, base.NewErrInvalidField(ErrInvalidField, creatorCreateMessage, id, field)
+		return nil, newErrInvalidField(creatorCreateMessage, id, field)
 	}
 	if c.clock == nil {
-		return nil, base.NewErr(ErrClock, creatorCreateMessage, id, nil)
+		return nil, newErrClock(creatorCreateMessage, id)
 	}
 	return base.NewLocker(id, newStore(c.clock), c.clock, options), nil
 }

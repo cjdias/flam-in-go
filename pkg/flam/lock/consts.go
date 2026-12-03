@@ -11,12 +11,36 @@ const bundleId = "flam.lock"
 const (
 	// LockerConfigPath is the configuration path holding one locker
 	// configuration per locker id, as read by the locker factory.
-	LockerConfigPath = "flam.lock.lockers"
+	LockerConfigPath = bundleId + ".lockers"
+
+	// LockerDefaultsConfigPath is the configuration path holding the defaults
+	// of the fields of the locker drivers, one entry per driver, set by their
+	// bundles.
+	LockerDefaultsConfigPath = bundleId + ".defaults.lockers"
 
 	// LockerCreatorGroup is the container group the locker driver bundles
 	// provide their [flam.ILockerCreator] in, collected by the locker
 	// factory.
-	LockerCreatorGroup = "flam.lock.lockers.creator"
+	LockerCreatorGroup = bundleId + ".lockers.creator"
+)
+
+// Configuration paths of the values taken by the shared fields missing
+// from a locker configuration.
+const (
+	// DefaultRetryIntervalConfigPath is the path of the default of
+	// [ConfigFieldRetryInterval], unset unless configured, then taking
+	// [DefaultRetryInterval].
+	DefaultRetryIntervalConfigPath = LockerDefaultsConfigPath + ".retry_interval"
+
+	// DefaultRetryJitterConfigPath is the path of the default of
+	// [ConfigFieldRetryJitter], unset unless configured, then taking
+	// [DefaultRetryJitter].
+	DefaultRetryJitterConfigPath = LockerDefaultsConfigPath + ".retry_jitter"
+
+	// DefaultAutoRefreshConfigPath is the path of the default of
+	// [ConfigFieldAutoRefresh], unset unless configured, then taking
+	// [DefaultAutoRefresh].
+	DefaultAutoRefreshConfigPath = LockerDefaultsConfigPath + ".auto_refresh"
 )
 
 // Fields of a locker configuration shared by the locker drivers.
@@ -38,25 +62,6 @@ const (
 	// on an error of the backend is tried again a third of the ttl later,
 	// the lock being lost once its ttl elapsed since its last refresh.
 	ConfigFieldAutoRefresh = "auto_refresh"
-)
-
-// Configuration paths of the values taken by the shared fields missing
-// from a locker configuration.
-const (
-	// DefaultRetryIntervalConfigPath is the path of the default of
-	// [ConfigFieldRetryInterval], unset unless configured, then taking
-	// [DefaultRetryInterval].
-	DefaultRetryIntervalConfigPath = "flam.lock.defaults.lockers.retry_interval"
-
-	// DefaultRetryJitterConfigPath is the path of the default of
-	// [ConfigFieldRetryJitter], unset unless configured, then taking
-	// [DefaultRetryJitter].
-	DefaultRetryJitterConfigPath = "flam.lock.defaults.lockers.retry_jitter"
-
-	// DefaultAutoRefreshConfigPath is the path of the default of
-	// [ConfigFieldAutoRefresh], unset unless configured, then taking
-	// [DefaultAutoRefresh].
-	DefaultAutoRefreshConfigPath = "flam.lock.defaults.lockers.auto_refresh"
 )
 
 // Built-in defaults of the shared fields missing from a locker

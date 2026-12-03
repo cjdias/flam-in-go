@@ -28,6 +28,9 @@ type booter struct {
 // migrator configured at [MigratorConfigPath], when [BootConfigPath]
 // holds true. It stops at the first migrator failing to be created or to
 // apply a migration, leaving applied the migrations applied before it.
+// The instances of an application booting at once apply each migration
+// once, on PostgreSQL and MySQL, as the migrators hold the advisory lock of
+// their group while applying them.
 func (b *booter) Boot() error {
 	if !b.config.Bool(BootConfigPath, defaultBoot) {
 		return nil

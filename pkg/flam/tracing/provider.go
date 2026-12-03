@@ -62,7 +62,7 @@ func newProvider(
 	config := args.Config
 	enabled, ok := config.Get(EnabledConfigPath, defaultEnabled).(bool)
 	if !ok {
-		return nil, newErrField(providerNewMessage, EnabledConfigPath)
+		return nil, newErrInvalidField(providerNewMessage, EnabledConfigPath)
 	}
 	if !enabled {
 		return noop.NewTracerProvider(), nil
@@ -78,18 +78,17 @@ func newProvider(
 	}
 	batch, ok := config.Get(BatchConfigPath, defaultBatch).(bool)
 	if !ok {
-		return nil, newErrField(providerNewMessage, BatchConfigPath)
+		return nil, newErrInvalidField(providerNewMessage, BatchConfigPath)
 	}
 	ids, ok := settings.Strings(config.Get(ExportConfigPath))
 	if !ok {
-		return nil, newErrField(providerNewMessage, ExportConfigPath)
+		return nil, newErrInvalidField(providerNewMessage, ExportConfigPath)
 	}
 	exporters := make([]flam.ITracingExporter, 0, len(ids))
 	for _, id := range ids {
 		exporter, err := args.Exporters.Get(id)
 		if err != nil {
-			return nil, newErrJoined(ErrExporter, providerNewMessage, err).
-				With(ErrorFieldID, id)
+			return nil, newErrExporter(providerNewMessage, id, err)
 		}
 		exporters = append(exporters, exporter)
 	}
@@ -126,16 +125,16 @@ func providerSampler(
 	case SamplerRatio:
 		ratio, ok := providerRatio(config.Get(SamplerRatioConfigPath, defaultSamplerRatio))
 		if !ok {
-			return nil, newErrField(providerNewMessage, SamplerRatioConfigPath)
+			return nil, newErrInvalidField(providerNewMessage, SamplerRatioConfigPath)
 		}
 		sampler = sdktrace.TraceIDRatioBased(ratio)
 	default:
-		return nil, newErrField(providerNewMessage, SamplerConfigPath)
+		return nil, newErrInvalidField(providerNewMessage, SamplerConfigPath)
 	}
 
 	parentBased, ok := config.Get(SamplerParentBasedConfigPath, defaultParentBased).(bool)
 	if !ok {
-		return nil, newErrField(providerNewMessage, SamplerParentBasedConfigPath)
+		return nil, newErrInvalidField(providerNewMessage, SamplerParentBasedConfigPath)
 	}
 	if parentBased {
 		sampler = sdktrace.ParentBased(sampler)
@@ -168,11 +167,11 @@ func providerResource(
 	if config.Get(ResourceConfigPath) != nil {
 		bag := config.Bag(ResourceConfigPath)
 		if bag == nil {
-			return nil, newErrField(providerNewMessage, ResourceConfigPath)
+			return nil, newErrInvalidField(providerNewMessage, ResourceConfigPath)
 		}
 		var ok bool
 		if attributes, ok = providerAttributes(bag, ""); !ok {
-			return nil, newErrField(providerNewMessage, ResourceConfigPath)
+			return nil, newErrInvalidField(providerNewMessage, ResourceConfigPath)
 		}
 	}
 	for path, attr := range map[string]func(string) attribute.KeyValue{
@@ -181,7 +180,7 @@ func providerResource(
 	} {
 		value, ok := config.Get(path, "").(string)
 		if !ok {
-			return nil, newErrField(providerNewMessage, path)
+			return nil, newErrInvalidField(providerNewMessage, path)
 		}
 		if value != "" {
 			attributes = append(attributes, attr(value))

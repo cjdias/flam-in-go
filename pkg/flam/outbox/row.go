@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/plugin/dbresolver"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/migration"
@@ -14,11 +15,12 @@ import (
 // microsecond.
 type Row struct {
 	// ID is the id of the message, increasing with each message added, so
-	// that it orders the messages.
-	ID uint64 `gorm:"primaryKey;autoIncrement"`
+	// that it orders the messages, as assigned when they are added rather
+	// than when their transactions commit.
+	ID uint64 `gorm:"primaryKey;autoIncrement;index:idx_flam_outbox_topic_sent,priority:3"`
 
 	// Topic is the topic to publish the message on.
-	Topic string `gorm:"size:191;not null;index:idx_flam_outbox_topic,priority:1"`
+	Topic string `gorm:"size:191;not null;index:idx_flam_outbox_topic_sent,priority:1"`
 
 	// Payload is the payload of the message.
 	Payload []byte `gorm:"not null"`
@@ -49,7 +51,7 @@ type Row struct {
 	LastError string `gorm:"type:text"`
 
 	// SentAt is the time the message was published at, or nil.
-	SentAt *time.Time `gorm:"index"`
+	SentAt *time.Time `gorm:"index;index:idx_flam_outbox_topic_sent,priority:2"`
 }
 
 // TableName returns [Table], the table of the model.
@@ -59,12 +61,15 @@ func (Row) TableName() string {
 
 // Migrate creates or updates the [Table] table of the database, as the
 // relays do when created unless their [ConfigFieldMigrate] field is false,
-// failing with the error wrapping [ErrMigrate].
+// failing with the error wrapping [ErrMigrate]. It reads the schema from
+// the write sources, never from a read replica, and drops the index of the
+// topic alone of the former versions of the table, which the index of the
+// topic, send time and id replaces.
 func Migrate(
 	db *gorm.DB,
 ) error {
-	if err := db.AutoMigrate(&Row{}); err != nil {
-		return newErr(ErrMigrate, migrateMessage, err)
+	if err := migrate(db); err != nil {
+		return newErrMigrate(migrateMessage, err)
 	}
 	return nil
 }
@@ -87,6 +92,24 @@ func NewMigration(
 			return connection.Migrator().DropTable(Table)
 		})
 }
+
+// migrate creates or updates the table, as Migrate documents.
+func migrate(
+	db *gorm.DB,
+) error {
+	db = db.Clauses(dbresolver.Write).Session(&gorm.Session{})
+	if err := db.AutoMigrate(&Row{}); err != nil {
+		return err
+	}
+	if m := db.Migrator(); m.HasIndex(&Row{}, formerTopicIndex) {
+		return m.DropIndex(&Row{}, formerTopicIndex)
+	}
+	return nil
+}
+
+// formerTopicIndex is the name of the index of the topic alone of the
+// former versions of the table.
+const formerTopicIndex = "idx_flam_outbox_topic"
 
 // Messages and descriptions of Migrate and NewMigration.
 const (

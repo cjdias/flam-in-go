@@ -2,10 +2,52 @@ package gcpsm
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/secrets"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.secrets.stores.gcpsm"
+
+// Configuration paths of the values taken by the fields missing from a
+// store configuration.
+const (
+	// DefaultProjectConfigPath is the path of the default of
+	// [ConfigFieldProject], empty, so required, unless changed.
+	DefaultProjectConfigPath = secrets.StoreDefaultsConfigPath + ".gcpsm.project"
+
+	// DefaultVersionConfigPath is the path of the default of
+	// [ConfigFieldVersion], "latest" unless changed.
+	DefaultVersionConfigPath = secrets.StoreDefaultsConfigPath + ".gcpsm.version"
+
+	// DefaultEndpointConfigPath is the path of the default of
+	// [ConfigFieldEndpoint], empty unless changed.
+	DefaultEndpointConfigPath = secrets.StoreDefaultsConfigPath + ".gcpsm.endpoint"
+
+	// DefaultCredentialsFileConfigPath is the path of the default of
+	// [ConfigFieldCredentialsFile], empty unless changed.
+	DefaultCredentialsFileConfigPath = secrets.StoreDefaultsConfigPath + ".gcpsm.credentials_file"
+
+	// DefaultCredentialsJSONConfigPath is the path of the default of
+	// [ConfigFieldCredentialsJSON], empty unless changed.
+	DefaultCredentialsJSONConfigPath = secrets.StoreDefaultsConfigPath + ".gcpsm.credentials_json"
+
+	// DefaultCredentialsTypeConfigPath is the path of the default of
+	// [ConfigFieldCredentialsType], "service_account" unless changed.
+	DefaultCredentialsTypeConfigPath = secrets.StoreDefaultsConfigPath + ".gcpsm.credentials_type"
+
+	// DefaultInsecureConfigPath is the path of the default of
+	// [ConfigFieldInsecure], false unless changed.
+	DefaultInsecureConfigPath = secrets.StoreDefaultsConfigPath + ".gcpsm.insecure"
+
+	// DefaultTimeoutConfigPath is the path of the default of
+	// [ConfigFieldTimeout], 10 seconds unless changed.
+	DefaultTimeoutConfigPath = secrets.StoreDefaultsConfigPath + ".gcpsm.timeout"
+
+	// DefaultCacheTTLConfigPath is the path of the default of
+	// [ConfigFieldCacheTTL], 30 seconds unless changed.
+	DefaultCacheTTLConfigPath = secrets.StoreDefaultsConfigPath + ".gcpsm.cache_ttl"
+)
 
 // Driver is the driver name of the gcpsm stores, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -49,54 +91,14 @@ const (
 	ConfigFieldInsecure = "insecure"
 
 	// ConfigFieldTimeout is the field holding the time.Duration, or the
-	// string such as "10s", bounding each read, retries included, zero for
-	// no bound.
+	// string such as "10s", bounding each read, retries included,
+	// positive.
 	ConfigFieldTimeout = "timeout"
 
 	// ConfigFieldCacheTTL is the field holding the time.Duration, or the
 	// string such as "30s", the value of a secret is kept for, zero
 	// disabling the cache.
 	ConfigFieldCacheTTL = "cache_ttl"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// store configuration.
-const (
-	// DefaultProjectConfigPath is the path of the default of
-	// [ConfigFieldProject], empty, so required, unless changed.
-	DefaultProjectConfigPath = "flam.secrets.defaults.stores.gcpsm.project"
-
-	// DefaultVersionConfigPath is the path of the default of
-	// [ConfigFieldVersion], "latest" unless changed.
-	DefaultVersionConfigPath = "flam.secrets.defaults.stores.gcpsm.version"
-
-	// DefaultEndpointConfigPath is the path of the default of
-	// [ConfigFieldEndpoint], empty unless changed.
-	DefaultEndpointConfigPath = "flam.secrets.defaults.stores.gcpsm.endpoint"
-
-	// DefaultCredentialsFileConfigPath is the path of the default of
-	// [ConfigFieldCredentialsFile], empty unless changed.
-	DefaultCredentialsFileConfigPath = "flam.secrets.defaults.stores.gcpsm.credentials_file"
-
-	// DefaultCredentialsJSONConfigPath is the path of the default of
-	// [ConfigFieldCredentialsJSON], empty unless changed.
-	DefaultCredentialsJSONConfigPath = "flam.secrets.defaults.stores.gcpsm.credentials_json"
-
-	// DefaultCredentialsTypeConfigPath is the path of the default of
-	// [ConfigFieldCredentialsType], "service_account" unless changed.
-	DefaultCredentialsTypeConfigPath = "flam.secrets.defaults.stores.gcpsm.credentials_type"
-
-	// DefaultInsecureConfigPath is the path of the default of
-	// [ConfigFieldInsecure], false unless changed.
-	DefaultInsecureConfigPath = "flam.secrets.defaults.stores.gcpsm.insecure"
-
-	// DefaultTimeoutConfigPath is the path of the default of
-	// [ConfigFieldTimeout], 10 seconds unless changed.
-	DefaultTimeoutConfigPath = "flam.secrets.defaults.stores.gcpsm.timeout"
-
-	// DefaultCacheTTLConfigPath is the path of the default of
-	// [ConfigFieldCacheTTL], 30 seconds unless changed.
-	DefaultCacheTTLConfigPath = "flam.secrets.defaults.stores.gcpsm.cache_ttl"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator and

@@ -7,6 +7,7 @@ import (
 	"math"
 	"mime"
 	"net/http"
+	"net/url"
 	"reflect"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ type source struct {
 	client        flam.IConfigRestClient
 	method        string
 	uri           string
+	redactedURI   string // the URI given in the errors, see creatorRedactURI
 	headers       http.Header
 	timeout       time.Duration             // zero when bound by the client only
 	maxSize       int                       // of a response body, in bytes
@@ -90,7 +92,12 @@ func (s *source) load(
 		err = ErrNoResponse
 	}
 	if err != nil {
-		return nil, nil, newErrRequest(message, s.Id(), s.method, s.uri, err)
+		// the error of an http.Client holds the URI requested, replaced
+		// with a new error, as the client may share its own
+		if urlErr, ok := err.(*url.Error); ok {
+			err = &url.Error{Op: urlErr.Op, URL: s.redactedURI, Err: urlErr.Err}
+		}
+		return nil, nil, newErrRequest(message, s.Id(), s.method, s.redactedURI, err)
 	}
 	defer func() {
 		// drained, up to the maximum size, so that the connection is reused
@@ -99,14 +106,14 @@ func (s *source) load(
 	}()
 
 	if res.StatusCode < 200 || res.StatusCode > 299 {
-		return nil, nil, newErrStatus(message, s.Id(), s.method, s.uri, res.StatusCode)
+		return nil, nil, newErrStatus(message, s.Id(), s.method, s.redactedURI, res.StatusCode)
 	}
 
 	parserID, parser := s.parserID, s.parser
 	if parser == nil {
 		contentType := res.Header.Get("Content-Type")
 		if parserID = sourceParserOf(contentType); parserID == "" {
-			return nil, nil, newErrContentType(message, s.Id(), s.uri, contentType)
+			return nil, nil, newErrContentType(message, s.Id(), s.redactedURI, contentType)
 		}
 		if parser, err = s.parsers.Get(parserID); err != nil {
 			return nil, nil, newErrParser(message, s.Id(), parserID, err)
@@ -116,20 +123,20 @@ func (s *source) load(
 	// one byte more than the maximum tells a larger body
 	content, err := io.ReadAll(io.LimitReader(res.Body, int64(min(s.maxSize, math.MaxInt-1))+1))
 	if err != nil {
-		return nil, nil, newErrParse(message, s.Id(), s.uri, parserID, err)
+		return nil, nil, newErrParse(message, s.Id(), s.redactedURI, parserID, err)
 	}
 	if len(content) > s.maxSize {
-		return nil, nil, newErrTooLarge(message, s.Id(), s.uri, s.maxSize)
+		return nil, nil, newErrTooLarge(message, s.Id(), s.redactedURI, s.maxSize)
 	}
 	document, err := parser.Parse(bytes.NewReader(content))
 	if err != nil {
-		return nil, nil, newErrParse(message, s.Id(), s.uri, parserID, err)
+		return nil, nil, newErrParse(message, s.Id(), s.redactedURI, parserID, err)
 	}
 
 	var timestamp any
 	if s.timestampPath != "" {
 		if timestamp = document.Get(s.timestampPath); !sourceValidTimestamp(timestamp) {
-			return nil, nil, newErrTimestamp(message, s.Id(), s.uri, s.timestampPath)
+			return nil, nil, newErrTimestamp(message, s.Id(), s.redactedURI, s.timestampPath)
 		}
 		if last != nil && value.Equal(timestamp, last) {
 			return nil, timestamp, nil
@@ -148,7 +155,7 @@ func (s *source) load(
 		}
 		return container.Bag(values).Clone(), timestamp, nil
 	}
-	return nil, nil, newErrResponsePath(message, s.Id(), s.uri, s.path)
+	return nil, nil, newErrResponsePath(message, s.Id(), s.redactedURI, s.path)
 }
 
 // sourceParserOf returns the id of the parser named after the media type

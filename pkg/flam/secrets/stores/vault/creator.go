@@ -13,6 +13,7 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/settings"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/ttlcache"
 )
 
 // creatorArgs are the dependencies of the creator, taken from the
@@ -77,7 +78,7 @@ func (c *creator) Create(
 		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldMount)
 	}
 	timeout, ok := settings.Duration(c.field(bag, ConfigFieldTimeout, DefaultTimeoutConfigPath, defaultTimeout))
-	if !ok {
+	if !ok || timeout == 0 {
 		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldTimeout)
 	}
 	ttl, ok := settings.Duration(c.field(bag, ConfigFieldCacheTTL, DefaultCacheTTLConfigPath, defaultCacheTTL))
@@ -111,11 +112,9 @@ func (c *creator) Create(
 		token:     token,
 		tokenFile: tokenFile,
 		timeout:   timeout,
-		ttl:       ttl,
-		clock:     c.clock,
 		transport: transport,
 		client:    &http.Client{Transport: transport},
-		cache:     map[string]storeEntry{},
+		cache:     ttlcache.New[storeRead](c.clock, ttl),
 	}, nil
 }
 
@@ -156,11 +155,11 @@ func creatorTransport(
 	if caFile != "" {
 		pem, err := os.ReadFile(caFile)
 		if err != nil {
-			return nil, newErr(ErrCAFile, creatorCreateMessage, id, err)
+			return nil, newErrCAFile(creatorCreateMessage, id, err)
 		}
 		pool = x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(pem) {
-			return nil, newErr(ErrCAFile, creatorCreateMessage, id, nil)
+			return nil, newErrCAFile(creatorCreateMessage, id, nil)
 		}
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()

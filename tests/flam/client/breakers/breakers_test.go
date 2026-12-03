@@ -77,23 +77,28 @@ func state(t *testing.T, b flam.IClientCircuitBreaker, want flam.ClientCircuitSt
 }
 
 func Test_Declarations(t *testing.T) {
-	for name, tc := range map[string][2]string{
-		"Id":                                {standard.Id, "standard"},
-		"Driver":                            {standard.Driver, "flam.client.breakers.driver.standard"},
-		"ConfigFieldFailureThreshold":       {standard.ConfigFieldFailureThreshold, "failure_threshold"},
-		"ConfigFieldOpenTimeout":            {standard.ConfigFieldOpenTimeout, "open_timeout"},
-		"ConfigFieldHalfOpenRequests":       {standard.ConfigFieldHalfOpenRequests, "half_open_requests"},
-		"DefaultFailureThresholdConfigPath": {standard.DefaultFailureThresholdConfigPath, "flam.client.defaults.breakers.standard.failure_threshold"},
-		"DefaultOpenTimeoutConfigPath":      {standard.DefaultOpenTimeoutConfigPath, "flam.client.defaults.breakers.standard.open_timeout"},
-		"DefaultHalfOpenRequestsConfigPath": {standard.DefaultHalfOpenRequestsConfigPath, "flam.client.defaults.breakers.standard.half_open_requests"},
-		"ErrorFieldID":                      {standard.ErrorFieldID, "id"},
-		"ErrorFieldField":                   {standard.ErrorFieldField, "field"},
-	} {
-		testutil.Equal(t, name, tc[0], tc[1])
-	}
-	if standard.ErrInvalidField == nil {
-		t.Error("ErrInvalidField = nil")
-	}
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, tc := range []struct{ name, got, want string }{
+			{"Id", standard.Id, "standard"},
+			{"Driver", standard.Driver, "flam.client.breakers.driver.standard"},
+			{"ConfigFieldFailureThreshold", standard.ConfigFieldFailureThreshold, "failure_threshold"},
+			{"ConfigFieldOpenTimeout", standard.ConfigFieldOpenTimeout, "open_timeout"},
+			{"ConfigFieldHalfOpenRequests", standard.ConfigFieldHalfOpenRequests, "half_open_requests"},
+			{"DefaultFailureThresholdConfigPath", standard.DefaultFailureThresholdConfigPath, "flam.client.defaults.breakers.standard.failure_threshold"},
+			{"DefaultOpenTimeoutConfigPath", standard.DefaultOpenTimeoutConfigPath, "flam.client.defaults.breakers.standard.open_timeout"},
+			{"DefaultHalfOpenRequestsConfigPath", standard.DefaultHalfOpenRequestsConfigPath, "flam.client.defaults.breakers.standard.half_open_requests"},
+			{"ErrorFieldID", standard.ErrorFieldID, "id"},
+			{"ErrorFieldField", standard.ErrorFieldField, "field"},
+		} {
+			testutil.Equal(t, tc.name, tc.got, tc.want)
+		}
+	})
+
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		if standard.ErrInvalidField == nil {
+			t.Error("ErrInvalidField = nil")
+		}
+	})
 }
 
 func Test_Bundles(t *testing.T) {
@@ -114,13 +119,16 @@ func Test_Bundles(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			client.BreakerConfigPath + "." + standard.Id: container.Bag{factory.ConfigFieldDriver: standard.Driver},
-			standard.DefaultFailureThresholdConfigPath:   5,
-			standard.DefaultOpenTimeoutConfigPath:        "30s",
-			standard.DefaultHalfOpenRequestsConfigPath:   10,
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{client.BreakerConfigPath + "." + standard.Id, container.Bag{factory.ConfigFieldDriver: standard.Driver}},
+			{standard.DefaultFailureThresholdConfigPath, 5},
+			{standard.DefaultOpenTimeoutConfigPath, "30s"},
+			{standard.DefaultHalfOpenRequestsConfigPath, 10},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
 		}
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
@@ -222,33 +230,36 @@ func Test_Creator(t *testing.T) {
 		}
 	})
 
-	for name, tc := range map[string]struct {
-		fields container.Bag
-		values map[string]any
-		field  string
-	}{
-		"a failure threshold of another type":   {container.Bag{standard.ConfigFieldFailureThreshold: "5"}, nil, standard.ConfigFieldFailureThreshold},
-		"a zero failure threshold":              {container.Bag{standard.ConfigFieldFailureThreshold: 0}, nil, standard.ConfigFieldFailureThreshold},
-		"an invalid default failure threshold":  {container.Bag{}, map[string]any{standard.DefaultFailureThresholdConfigPath: -1}, standard.ConfigFieldFailureThreshold},
-		"an invalid open timeout":               {container.Bag{standard.ConfigFieldOpenTimeout: "soon"}, nil, standard.ConfigFieldOpenTimeout},
-		"a zero open timeout":                   {container.Bag{standard.ConfigFieldOpenTimeout: "0s"}, nil, standard.ConfigFieldOpenTimeout},
-		"a negative open timeout":               {container.Bag{standard.ConfigFieldOpenTimeout: -time.Second}, nil, standard.ConfigFieldOpenTimeout},
-		"a half open requests of another type":  {container.Bag{standard.ConfigFieldHalfOpenRequests: 1.5}, nil, standard.ConfigFieldHalfOpenRequests},
-		"a zero half open requests":             {container.Bag{standard.ConfigFieldHalfOpenRequests: 0}, nil, standard.ConfigFieldHalfOpenRequests},
-		"an invalid default half open requests": {container.Bag{}, map[string]any{standard.DefaultHalfOpenRequestsConfigPath: "1"}, standard.ConfigFieldHalfOpenRequests},
-	} {
-		t.Run("should fail to create a breaker with "+name, func(t *testing.T) {
-			_, err := create(t, tc.fields, tc.values, testutil.NewClock(time.Unix(0, 0)))
-			var e *flam.Error
-			if !errors.Is(err, standard.ErrInvalidField) || !errors.As(err, &e) {
-				t.Fatalf("Get() = %v, want ErrInvalidField", err)
-			}
-			for errors.As(e.Unwrap(), &e) {
-			}
-			testutil.Error(t, e, standard.ErrInvalidField, "unable to create standard client circuit breaker: invalid standard client circuit breaker field",
-				map[string]any{standard.ErrorFieldID: "main", standard.ErrorFieldField: tc.field})
-		})
-	}
+	t.Run("should fail to create a breaker with an invalid field", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+			values map[string]any
+			field  string
+		}{
+			{"a failure threshold of another type", container.Bag{standard.ConfigFieldFailureThreshold: "5"}, nil, standard.ConfigFieldFailureThreshold},
+			{"a zero failure threshold", container.Bag{standard.ConfigFieldFailureThreshold: 0}, nil, standard.ConfigFieldFailureThreshold},
+			{"an invalid default failure threshold", container.Bag{}, map[string]any{standard.DefaultFailureThresholdConfigPath: -1}, standard.ConfigFieldFailureThreshold},
+			{"an invalid open timeout", container.Bag{standard.ConfigFieldOpenTimeout: "soon"}, nil, standard.ConfigFieldOpenTimeout},
+			{"a zero open timeout", container.Bag{standard.ConfigFieldOpenTimeout: "0s"}, nil, standard.ConfigFieldOpenTimeout},
+			{"a negative open timeout", container.Bag{standard.ConfigFieldOpenTimeout: -time.Second}, nil, standard.ConfigFieldOpenTimeout},
+			{"a half open requests of another type", container.Bag{standard.ConfigFieldHalfOpenRequests: 1.5}, nil, standard.ConfigFieldHalfOpenRequests},
+			{"a zero half open requests", container.Bag{standard.ConfigFieldHalfOpenRequests: 0}, nil, standard.ConfigFieldHalfOpenRequests},
+			{"an invalid default half open requests", container.Bag{}, map[string]any{standard.DefaultHalfOpenRequestsConfigPath: "1"}, standard.ConfigFieldHalfOpenRequests},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, tc.fields, tc.values, testutil.NewClock(time.Unix(0, 0)))
+				var e *flam.Error
+				if !errors.Is(err, standard.ErrInvalidField) || !errors.As(err, &e) {
+					t.Fatalf("Get() = %v, want ErrInvalidField", err)
+				}
+				for errors.As(e.Unwrap(), &e) {
+				}
+				testutil.Error(t, e, standard.ErrInvalidField, "unable to create standard client circuit breaker: invalid standard client circuit breaker field",
+					map[string]any{standard.ErrorFieldID: "main", standard.ErrorFieldField: tc.field})
+			})
+		}
+	})
 }
 
 func Test_Breaker(t *testing.T) {

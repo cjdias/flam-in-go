@@ -5,9 +5,11 @@ import (
 	"slices"
 
 	"go.uber.org/dig"
+	"gorm.io/plugin/dbresolver"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/poller"
 )
 
 // creatorArgs are the dependencies of the creator, taken from the
@@ -56,38 +58,37 @@ func (c *creator) Create(
 	bag flam.IBag,
 ) (flam.IJobQueue, error) {
 	id := bag.String(factory.ConfigFieldId)
-	r := &reader{config: c.args.Config, bag: bag}
+	r := &poller.Reader{Config: c.args.Config, Bag: bag}
 
-	connection := r.string(ConfigFieldConnection, DefaultConnectionConfigPath, "", true)
+	connection := r.String(ConfigFieldConnection, DefaultConnectionConfigPath, "", true)
 	q := &queue{
 		id:          id,
 		clock:       c.args.Clock,
-		topic:       r.string(ConfigFieldTopic, "", topicPrefix+id, true),
-		maxAttempts: r.int(ConfigFieldMaxAttempts, DefaultMaxAttemptsConfigPath, defaultMaxAttempts, 1),
+		topic:       r.String(ConfigFieldTopic, "", topicPrefix+id, true),
+		maxAttempts: r.Int(ConfigFieldMaxAttempts, DefaultMaxAttemptsConfigPath, defaultMaxAttempts, 1),
 		logger:      c.args.Logger,
 	}
 	w := &worker{
-		id:          r.string(ConfigFieldProcess, "", processPrefix+id, true),
+		id:          r.String(ConfigFieldProcess, "", processPrefix+id, true),
 		queue:       q,
-		poll:        r.duration(ConfigFieldPoll, DefaultPollConfigPath, defaultPoll, true),
-		concurrency: r.int(ConfigFieldConcurrency, DefaultConcurrencyConfigPath, defaultConcurrency, 1),
-		lease:       r.duration(ConfigFieldLease, DefaultLeaseConfigPath, defaultLease, true),
-		backoff:     r.duration(ConfigFieldBackoff, DefaultBackoffConfigPath, defaultBackoff, false),
-		maxBackoff:  r.duration(ConfigFieldMaxBackoff, DefaultMaxBackoffConfigPath, defaultMaxBackoff, false),
-		retention:   r.duration(ConfigFieldRetention, DefaultRetentionConfigPath, defaultRetention, false),
-		cleanup:     r.duration(ConfigFieldCleanup, DefaultCleanupConfigPath, defaultCleanup, true),
-		stopTimeout: r.duration(ConfigFieldStopTimeout, DefaultStopTimeoutConfigPath, defaultStopTimeout, false),
+		poll:        r.Duration(ConfigFieldPoll, DefaultPollConfigPath, defaultPoll, true),
+		concurrency: r.Int(ConfigFieldConcurrency, DefaultConcurrencyConfigPath, defaultConcurrency, 1),
+		lease:       r.Duration(ConfigFieldLease, DefaultLeaseConfigPath, defaultLease, true),
+		backoff:     r.Duration(ConfigFieldBackoff, DefaultBackoffConfigPath, defaultBackoff, false),
+		maxBackoff:  r.Duration(ConfigFieldMaxBackoff, DefaultMaxBackoffConfigPath, defaultMaxBackoff, false),
+		retention:   r.Duration(ConfigFieldRetention, DefaultRetentionConfigPath, defaultRetention, false),
+		cleanup:     r.Duration(ConfigFieldCleanup, DefaultCleanupConfigPath, defaultCleanup, true),
 		wakeCh:      make(chan struct{}, 1),
-		stop:        make(chan struct{}),
 	}
-	r.check(ConfigFieldMaxBackoff, w.maxBackoff >= w.backoff)
-	locking := r.oneOf(ConfigFieldLocking, DefaultLockingConfigPath, defaultLocking, LockingAuto, LockingSkipLocked, LockingNone)
-	migrate := r.bool(ConfigFieldMigrate, DefaultMigrateConfigPath, defaultMigrate)
-	brokerId := r.string(ConfigFieldBroker, DefaultBrokerConfigPath, "", false)
-	if r.invalid != "" {
-		return nil, newErrQueue(ErrInvalidField, creatorCreateMessage, id, nil).
-			With(ErrorFieldField, r.invalid)
+	stopTimeout := r.Duration(ConfigFieldStopTimeout, DefaultStopTimeoutConfigPath, defaultStopTimeout, false)
+	r.Check(ConfigFieldMaxBackoff, w.maxBackoff >= w.backoff)
+	locking := r.OneOf(ConfigFieldLocking, DefaultLockingConfigPath, defaultLocking, LockingAuto, LockingSkipLocked, LockingNone)
+	migrate := r.Bool(ConfigFieldMigrate, DefaultMigrateConfigPath, defaultMigrate)
+	brokerId := r.String(ConfigFieldBroker, DefaultBrokerConfigPath, "", false)
+	if r.Invalid != "" {
+		return nil, newErrInvalidField(creatorCreateMessage, id, r.Invalid)
 	}
+	w.poller = poller.New(c.args.Clock, c.args.Logger, LogChannel, stopTimeout)
 	q.worker = w
 
 	handlers, err := c.handlers(id)
@@ -97,19 +98,16 @@ func (c *creator) Create(
 	w.handlers = handlers
 
 	if q.conn, err = c.connection(connection); err != nil {
-		return nil, newErrQueue(ErrConnection, creatorCreateMessage, id, err).
-			With(ErrorFieldConnection, connection)
+		return nil, newErrConnection(creatorCreateMessage, id, connection, err)
 	}
 	if brokerId != "" {
 		if q.broker, err = c.broker(brokerId); err != nil {
-			return nil, newErrQueue(ErrBroker, creatorCreateMessage, id, err).
-				With(ErrorFieldBroker, brokerId)
+			return nil, newErrBroker(creatorCreateMessage, id, brokerId, err)
 		}
 	}
 	if migrate {
-		if err := q.conn.AutoMigrate(&Row{}); err != nil {
-			return nil, newErrQueue(ErrMigrate, creatorCreateMessage, id, err).
-				With(ErrorFieldConnection, connection)
+		if err := q.conn.Clauses(dbresolver.Write).AutoMigrate(&Row{}); err != nil {
+			return nil, newErrMigrateQueue(creatorCreateMessage, id, connection, err)
 		}
 	}
 	w.skipLocked = locking == LockingSkipLocked ||
@@ -125,12 +123,11 @@ func (c *creator) handlers(
 	handlers := make(map[string]flam.IJobHandler, len(c.args.Handlers))
 	for _, h := range c.args.Handlers {
 		if h == nil {
-			return nil, newErrQueue(ErrNilHandler, creatorCreateMessage, id, nil)
+			return nil, newErrNilHandler(creatorCreateMessage, id)
 		}
 		kind := h.Kind()
 		if _, ok := handlers[kind]; ok {
-			return nil, newErrQueue(ErrDuplicateKind, creatorCreateMessage, id, nil).
-				With(ErrorFieldKind, kind)
+			return nil, newErrDuplicateKind(creatorCreateMessage, id, kind)
 		}
 		handlers[kind] = h
 	}

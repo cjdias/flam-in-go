@@ -5,13 +5,17 @@
 // The handler runs in its own goroutine, with a request whose context
 // expires once the timeout of the middleware, [ConfigFieldTimeout], has
 // passed, writing its response in a buffer. Once the handler returns, the
-// response buffered is written as it is. When the context is done before,
-// as the timeout passed, or the client went away, the response buffered
-// is dropped, and the request is answered at once with a 503 envelope,
-// written by [github.com/cjdias/flam-in-go/pkg/flam/rest.WriteEnvelope],
-// holding [ErrTimeout], while the writes of the handler, still running,
-// fail from then on with [net/http.ErrHandlerTimeout]: the handler should
-// stop once the context of its request is done.
+// response buffered is written as it is. When the timeout passes before,
+// the response buffered is dropped, and the request is answered at once
+// with a 503 envelope, written by
+// [github.com/cjdias/flam-in-go/pkg/flam/rest.WriteEnvelope], holding
+// [ErrTimeout], while the writes of the handler, still running, fail from
+// then on with [net/http.ErrHandlerTimeout]: the handler should stop once
+// the context of its request is done. When the context of the request
+// received is done before, such as when the client went away, the
+// response buffered is dropped too, but nothing is written, as no one
+// awaits it, so that the middlewares listed before, such as the log
+// middleware, do not take it for a failure of the server.
 //
 // The writer given to the handler is a
 // [github.com/cjdias/flam-in-go/pkg/flam.IRestResponseWriter], so that
@@ -32,5 +36,14 @@
 // goroutine serving the request, so that the middlewares listed before
 // this one, such as the envelope middleware of
 // [github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares/envelope], can
-// answer it, while a later one is dropped, as the request is answered.
+// answer it. A later one cannot go on there, as the request is answered,
+// nor in the goroutine of the handler, as it would end the process: it
+// is reported to the [github.com/cjdias/flam-in-go/pkg/flam.ILogger] of
+// the container, when provided, as an entry signaled on the channel of
+// the middleware, [ConfigFieldChannel], at its level, [ConfigFieldLevel],
+// with the endpoint id and pattern, the value of the panic and the stack
+// in its context, at [ContextFieldEndpoint], [ContextFieldPattern],
+// [ContextFieldPanic] and [ContextFieldStack], or else to the standard
+// logger of the [log] package, as the server reports the panics of its
+// handlers by default.
 package timeout

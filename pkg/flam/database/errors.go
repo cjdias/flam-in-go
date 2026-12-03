@@ -148,14 +148,55 @@ func newErrRetry(
 		With(ErrorFieldAttempts, attempts)
 }
 
-// newErrNil returns the error wrapping the sentinel of a nil argument with
-// the message and the ErrorFieldID context field.
-func newErrNil(
-	sentinel error,
+// newErrNilClock returns the error wrapping ErrNilClock with the message
+// and the ErrorFieldID context field.
+func newErrNilClock(
 	message string,
 	id string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrNilClock, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrNilClockRetry returns the error wrapping ErrNilClock with the
+// message of Retry.
+func newErrNilClockRetry() *flam.Error {
+	return flam.NewWrappedError(ErrNilClock, retryMessage)
+}
+
+// newErrNilRetryFunc returns the error wrapping ErrNilRetryFunc with the
+// message of Retry.
+func newErrNilRetryFunc() *flam.Error {
+	return flam.NewWrappedError(ErrNilRetryFunc, retryMessage)
+}
+
+// newErrNilDialector returns the error wrapping ErrNilDialector with the
+// message and the ErrorFieldID context field.
+func newErrNilDialector(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilDialector, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrNilDB returns the error wrapping ErrNilDB with the message and the
+// ErrorFieldID context field.
+func newErrNilDB(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilDB, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrNilConnection returns the error wrapping ErrNilConnection with the
+// message and the ErrorFieldID context field.
+func newErrNilConnection(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilConnection, message).
 		With(ErrorFieldID, id)
 }
 
@@ -169,12 +210,4 @@ func newErrClose(
 ) *flam.Error {
 	return flam.NewWrappedError(err, message).
 		With(ErrorFieldID, id)
-}
-
-// newErrRetryNil returns the error wrapping the sentinel of a nil argument
-// of Retry.
-func newErrRetryNil(
-	sentinel error,
-) *flam.Error {
-	return flam.NewWrappedError(sentinel, retryMessage)
 }

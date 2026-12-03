@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/secrets"
 )
 
 var (
@@ -13,7 +14,8 @@ var (
 	// does not hold a valid value: a non-empty project and version holding
 	// no slash, strings for the endpoint and the credentials, a single one
 	// of the credentials file and JSON, a known credentials type, an
-	// endpoint when insecure, a bool insecure and non-negative durations.
+	// endpoint when insecure, a bool insecure, a positive timeout and a
+	// non-negative cache ttl.
 	ErrInvalidField = errors.New("invalid gcpsm secret store field")
 
 	// ErrClient is the error wrapped, along with the error of the Google
@@ -37,21 +39,6 @@ var (
 	ErrFormat = errors.New("gcpsm secret is not a JSON object")
 )
 
-// newErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message and the ErrorFieldID context field.
-func newErr(
-	sentinel error,
-	message string,
-	id string,
-	cause error,
-) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message).
-		With(ErrorFieldID, id)
-}
-
 // newErrInvalidField returns the error wrapping ErrInvalidField with the
 // message and the ErrorFieldID and ErrorFieldField context fields.
 func newErrInvalidField(
@@ -59,20 +46,84 @@ func newErrInvalidField(
 	id string,
 	field string,
 ) *flam.Error {
-	return newErr(ErrInvalidField, message, id, nil).
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
 		With(ErrorFieldField, field)
 }
 
-// newErrKey returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message and the ErrorFieldID and ErrorFieldKey
-// context fields.
-func newErrKey(
-	sentinel error,
+// newErrClient returns the error wrapping ErrClient, joined with the cause
+// when not nil, with the message and the ErrorFieldID context field.
+func newErrClient(
+	message string,
+	id string,
+	cause error,
+) *flam.Error {
+	err := ErrClient
+	if cause != nil {
+		err = fmt.Errorf("%w: %w", ErrClient, cause)
+	}
+	return flam.NewWrappedError(err, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrInvalidKey returns the error wrapping secrets.ErrInvalidKey with the
+// message and the ErrorFieldID and ErrorFieldKey context fields.
+func newErrInvalidKey(
+	message string,
+	id string,
+	key string,
+) *flam.Error {
+	return flam.NewWrappedError(secrets.ErrInvalidKey, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key)
+}
+
+// newErrNotFound returns the error wrapping secrets.ErrNotFound with the
+// message and the ErrorFieldID and ErrorFieldKey context fields.
+func newErrNotFound(
+	message string,
+	id string,
+	key string,
+) *flam.Error {
+	return flam.NewWrappedError(secrets.ErrNotFound, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key)
+}
+
+// newErrRequest returns the error wrapping ErrRequest, joined with the
+// cause, with the message and the ErrorFieldID and ErrorFieldKey context
+// fields.
+func newErrRequest(
 	message string,
 	id string,
 	key string,
 	cause error,
 ) *flam.Error {
-	return newErr(sentinel, message, id, cause).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrRequest, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key)
+}
+
+// newErrResponse returns the error wrapping ErrResponse with the message and
+// the ErrorFieldID and ErrorFieldKey context fields.
+func newErrResponse(
+	message string,
+	id string,
+	key string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrResponse, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key)
+}
+
+// newErrFormat returns the error wrapping ErrFormat with the message and the
+// ErrorFieldID and ErrorFieldKey context fields.
+func newErrFormat(
+	message string,
+	id string,
+	key string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrFormat, message).
+		With(ErrorFieldID, id).
 		With(ErrorFieldKey, key)
 }

@@ -54,19 +54,22 @@ type user struct {
 }
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "SerializerConfigPath", cache.SerializerConfigPath, "flam.cache.serializers")
-	testutil.Equal(t, "SerializerCreatorGroup", cache.SerializerCreatorGroup, "flam.cache.serializers.creator")
-	testutil.Equal(t, "KeyGeneratorConfigPath", cache.KeyGeneratorConfigPath, "flam.cache.key_generators")
-	testutil.Equal(t, "KeyGeneratorCreatorGroup", cache.KeyGeneratorCreatorGroup, "flam.cache.key_generators.creator")
-	testutil.Equal(t, "AdaptorConfigPath", cache.AdaptorConfigPath, "flam.cache.adaptors")
-	testutil.Equal(t, "AdaptorCreatorGroup", cache.AdaptorCreatorGroup, "flam.cache.adaptors.creator")
-	testutil.Equal(t, "ConfigFieldSerializer", cache.ConfigFieldSerializer, "serializer")
-	testutil.Equal(t, "ConfigFieldKeyGenerator", cache.ConfigFieldKeyGenerator, "key_generator")
-	testutil.Equal(t, "DefaultSerializerConfigPath", cache.DefaultSerializerConfigPath, "flam.cache.defaults.adaptors.serializer")
-	testutil.Equal(t, "DefaultKeyGeneratorConfigPath", cache.DefaultKeyGeneratorConfigPath, "flam.cache.defaults.adaptors.key_generator")
-	testutil.Equal(t, "ErrorFieldID", cache.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldType", cache.ErrorFieldType, "type")
-	testutil.Equal(t, "ErrorFieldKey", cache.ErrorFieldKey, "key")
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "SerializerConfigPath", cache.SerializerConfigPath, "flam.cache.serializers")
+		testutil.Equal(t, "SerializerCreatorGroup", cache.SerializerCreatorGroup, "flam.cache.serializers.creator")
+		testutil.Equal(t, "KeyGeneratorConfigPath", cache.KeyGeneratorConfigPath, "flam.cache.key_generators")
+		testutil.Equal(t, "KeyGeneratorCreatorGroup", cache.KeyGeneratorCreatorGroup, "flam.cache.key_generators.creator")
+		testutil.Equal(t, "AdaptorConfigPath", cache.AdaptorConfigPath, "flam.cache.adaptors")
+		testutil.Equal(t, "AdaptorDefaultsConfigPath", cache.AdaptorDefaultsConfigPath, "flam.cache.defaults.adaptors")
+		testutil.Equal(t, "AdaptorCreatorGroup", cache.AdaptorCreatorGroup, "flam.cache.adaptors.creator")
+		testutil.Equal(t, "ConfigFieldSerializer", cache.ConfigFieldSerializer, "serializer")
+		testutil.Equal(t, "ConfigFieldKeyGenerator", cache.ConfigFieldKeyGenerator, "key_generator")
+		testutil.Equal(t, "DefaultSerializerConfigPath", cache.DefaultSerializerConfigPath, "flam.cache.defaults.adaptors.serializer")
+		testutil.Equal(t, "DefaultKeyGeneratorConfigPath", cache.DefaultKeyGeneratorConfigPath, "flam.cache.defaults.adaptors.key_generator")
+		testutil.Equal(t, "ErrorFieldID", cache.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldType", cache.ErrorFieldType, "type")
+		testutil.Equal(t, "ErrorFieldKey", cache.ErrorFieldKey, "key")
+	})
 }
 
 func Test_Bundle(t *testing.T) {
@@ -105,8 +108,17 @@ func Test_Bundle(t *testing.T) {
 			t.Fatalf("Close() = %v, want errBoom", err)
 		}
 		testutil.Equal(t, "errors", len(err.(interface{ Unwrap() []error }).Unwrap()), 3)
-		for name, f := range map[string]interface{ Has(string) bool }{"serializers": s, "key generators": g, "adaptors": ad} {
-			testutil.Equal(t, name+" closed", f.Has("bad"), false)
+		for _, tc := range []struct {
+			name    string
+			factory interface{ Has(string) bool }
+		}{
+			{"serializers", s},
+			{"key generators", g},
+			{"adaptors", ad},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "closed", tc.factory.Has("bad"), false)
+			})
 		}
 		testutil.NoError(t, cache.NewBundle().(flam.IClosableBundle).Close(a))
 	})
@@ -129,34 +141,36 @@ func Test_Bundle(t *testing.T) {
 }
 
 func Test_Application(t *testing.T) {
-	values := container.Bag{}
-	testutil.NoError(t, values.Set(redis.ConnectionConfigPath+".main", container.Bag{factory.ConfigFieldDriver: mini.Driver}))
-	testutil.NoError(t, values.Set(cache.AdaptorConfigPath+".main", container.Bag{
-		factory.ConfigFieldDriver: "flam.cache.adaptors.driver.redis",
-		"connection":              "main",
-	}))
-	a := app.New(values)
-	for _, b := range []flam.IBundle{
-		redis.NewBundle(), connections.NewBundle(),
-		cache.NewBundle(), serializers.NewBundle(), key_generators.NewBundle(), adaptors.NewBundle(),
-	} {
-		testutil.NoError(t, a.RegisterBundle(b))
-	}
-	testutil.NoError(t, a.Boot())
+	t.Run("should cache and fetch a record through a configured adaptor", func(t *testing.T) {
+		values := container.Bag{}
+		testutil.NoError(t, values.Set(redis.ConnectionConfigPath+".main", container.Bag{factory.ConfigFieldDriver: mini.Driver}))
+		testutil.NoError(t, values.Set(cache.AdaptorConfigPath+".main", container.Bag{
+			factory.ConfigFieldDriver: "flam.cache.adaptors.driver.redis",
+			"connection":              "main",
+		}))
+		a := app.New(values)
+		for _, b := range []flam.IBundle{
+			redis.NewBundle(), connections.NewBundle(),
+			cache.NewBundle(), serializers.NewBundle(), key_generators.NewBundle(), adaptors.NewBundle(),
+		} {
+			testutil.NoError(t, a.RegisterBundle(b))
+		}
+		testutil.NoError(t, a.Boot())
 
-	testutil.NoError(t, a.Invoke(func(f flam.ICacheAdaptorFactory) error {
-		adaptor, err := f.Get("main")
-		if err != nil {
+		testutil.NoError(t, a.Invoke(func(f flam.ICacheAdaptorFactory) error {
+			adaptor, err := f.Get("main")
+			if err != nil {
+				return err
+			}
+			if err := adaptor.Set(context.Background(), &user{Record: flam.Record{Id: 7}, Name: "ann"}); err != nil {
+				return err
+			}
+			got := &user{Record: flam.Record{Id: 7}}
+			found, err := adaptor.Get(context.Background(), got)
+			testutil.Equal(t, "Get()", found, []any{got})
+			testutil.Equal(t, "Name", got.Name, "ann")
 			return err
-		}
-		if err := adaptor.Set(context.Background(), &user{Record: flam.Record{Id: 7}, Name: "ann"}); err != nil {
-			return err
-		}
-		got := &user{Record: flam.Record{Id: 7}}
-		found, err := adaptor.Get(context.Background(), got)
-		testutil.Equal(t, "Get()", found, []any{got})
-		testutil.Equal(t, "Name", got.Name, "ann")
-		return err
-	}))
-	testutil.NoError(t, a.Close())
+		}))
+		testutil.NoError(t, a.Close())
+	})
 }

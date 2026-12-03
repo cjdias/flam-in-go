@@ -2,10 +2,51 @@ package log
 
 import (
 	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/rest"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.rest.middlewares.log"
+
+// Configuration paths of the values taken by the fields missing from a
+// middleware configuration.
+const (
+	// DefaultChannelConfigPath is the path of the default of
+	// [ConfigFieldChannel], "flam.rest" unless changed.
+	DefaultChannelConfigPath = rest.MiddlewareDefaultsConfigPath + ".log.channel"
+
+	// DefaultLevelRequestConfigPath is the path of the default of
+	// [ConfigFieldLevelRequest], "info" unless changed.
+	DefaultLevelRequestConfigPath = rest.MiddlewareDefaultsConfigPath + ".log.level_request"
+
+	// DefaultLevelResponseConfigPath is the path of the default of
+	// [ConfigFieldLevelResponse], "info" unless changed.
+	DefaultLevelResponseConfigPath = rest.MiddlewareDefaultsConfigPath + ".log.level_response"
+
+	// DefaultLevelErrorConfigPath is the path of the default of
+	// [ConfigFieldLevelError], "error" unless changed.
+	DefaultLevelErrorConfigPath = rest.MiddlewareDefaultsConfigPath + ".log.level_error"
+
+	// DefaultParseJSONConfigPath is the path of the default of
+	// [ConfigFieldParseJSON], false unless changed.
+	DefaultParseJSONConfigPath = rest.MiddlewareDefaultsConfigPath + ".log.parse_json"
+
+	// DefaultMaxBodyConfigPath is the path of the default of
+	// [ConfigFieldMaxBody], 0 unless changed, leaving the bodies out of
+	// the entries.
+	DefaultMaxBodyConfigPath = rest.MiddlewareDefaultsConfigPath + ".log.max_body"
+
+	// DefaultRedactHeadersConfigPath is the path of the default of
+	// [ConfigFieldRedactHeaders], "Authorization", "Cookie", "Set-Cookie",
+	// "Proxy-Authorization", "X-Api-Key" and "X-Auth-Token" unless
+	// changed.
+	DefaultRedactHeadersConfigPath = rest.MiddlewareDefaultsConfigPath + ".log.redact_headers"
+
+	// DefaultRedactParamsConfigPath is the path of the default of
+	// [ConfigFieldRedactParams], "access_token", "api_key", "apikey",
+	// "password", "secret" and "token" unless changed.
+	DefaultRedactParamsConfigPath = rest.MiddlewareDefaultsConfigPath + ".log.redact_params"
+)
 
 const (
 	// Id is the id of the middleware configured by the bundle returned
@@ -41,12 +82,14 @@ const (
 	ConfigFieldLevelError = "level_error"
 
 	// ConfigFieldParseJSON is the field holding the bool telling whether
-	// the JSON bodies logged are also decoded, at [ContextFieldBodyJSON].
+	// the JSON bodies logged are also decoded, at [ContextFieldBodyJSON],
+	// the values of their keys listed by [ConfigFieldRedactParams] being
+	// redacted.
 	ConfigFieldParseJSON = "parse_json"
 
 	// ConfigFieldMaxBody is the field holding the int maximum number of
-	// bytes of a body logged, 0 or more, 0 leaving the bodies out of the
-	// entries.
+	// bytes of a body logged, 0 or more, 0, the default, leaving the
+	// bodies out of the entries, as they may hold private data.
 	ConfigFieldMaxBody = "max_body"
 
 	// ConfigFieldRedactHeaders is the field holding the list of the names
@@ -56,51 +99,16 @@ const (
 
 	// ConfigFieldRedactParams is the field holding the list of the names
 	// of the query parameters whose values are logged as [RedactedValue],
-	// whatever their case, a []string or a []any of strings.
+	// whatever their case, a []string or a []any of strings. They also
+	// name the keys of the objects of the JSON bodies decoded with
+	// [ConfigFieldParseJSON], at any depth, whose values are logged as
+	// [RedactedValue].
 	ConfigFieldRedactParams = "redact_params"
 )
 
-// Configuration paths of the values taken by the fields missing from a
-// middleware configuration.
-const (
-	// DefaultChannelConfigPath is the path of the default of
-	// [ConfigFieldChannel], "flam.rest" unless changed.
-	DefaultChannelConfigPath = "flam.rest.defaults.middlewares.log.channel"
-
-	// DefaultLevelRequestConfigPath is the path of the default of
-	// [ConfigFieldLevelRequest], "info" unless changed.
-	DefaultLevelRequestConfigPath = "flam.rest.defaults.middlewares.log.level_request"
-
-	// DefaultLevelResponseConfigPath is the path of the default of
-	// [ConfigFieldLevelResponse], "info" unless changed.
-	DefaultLevelResponseConfigPath = "flam.rest.defaults.middlewares.log.level_response"
-
-	// DefaultLevelErrorConfigPath is the path of the default of
-	// [ConfigFieldLevelError], "error" unless changed.
-	DefaultLevelErrorConfigPath = "flam.rest.defaults.middlewares.log.level_error"
-
-	// DefaultParseJSONConfigPath is the path of the default of
-	// [ConfigFieldParseJSON], false unless changed.
-	DefaultParseJSONConfigPath = "flam.rest.defaults.middlewares.log.parse_json"
-
-	// DefaultMaxBodyConfigPath is the path of the default of
-	// [ConfigFieldMaxBody], 65536 unless changed.
-	DefaultMaxBodyConfigPath = "flam.rest.defaults.middlewares.log.max_body"
-
-	// DefaultRedactHeadersConfigPath is the path of the default of
-	// [ConfigFieldRedactHeaders], "Authorization", "Cookie", "Set-Cookie"
-	// and "Proxy-Authorization" unless changed.
-	DefaultRedactHeadersConfigPath = "flam.rest.defaults.middlewares.log.redact_headers"
-
-	// DefaultRedactParamsConfigPath is the path of the default of
-	// [ConfigFieldRedactParams], "access_token", "api_key", "apikey",
-	// "password", "secret" and "token" unless changed.
-	DefaultRedactParamsConfigPath = "flam.rest.defaults.middlewares.log.redact_params"
-)
-
 // RedactedValue is the value logged in place of the values of a header
-// listed by [ConfigFieldRedactHeaders], or of a query parameter listed by
-// [ConfigFieldRedactParams].
+// listed by [ConfigFieldRedactHeaders], or of a query parameter, or a key
+// of a JSON body decoded, listed by [ConfigFieldRedactParams].
 const RedactedValue = "[redacted]"
 
 // Context fields of the log entries.
@@ -169,7 +177,9 @@ const (
 
 	// ContextFieldBody holds the body, as a string of at most
 	// [ConfigFieldMaxBody] bytes, left out when that maximum is 0, and
-	// from the bag of a request expecting a "100-continue".
+	// from the bag of a request expecting a "100-continue". When its JSON
+	// decoding, at [ContextFieldBodyJSON], had values redacted, it holds
+	// the JSON encoding of the decoding redacted instead.
 	ContextFieldBody = "body"
 
 	// ContextFieldBodyTruncated holds true when the body is longer than
@@ -178,7 +188,9 @@ const (
 
 	// ContextFieldBodyJSON holds the body decoded from JSON, when
 	// [ConfigFieldParseJSON] holds true, the content type is JSON and the
-	// body logged, whole, decodes, and is left out otherwise.
+	// body logged, whole, decodes, and is left out otherwise, the values
+	// of the keys of its objects listed by [ConfigFieldRedactParams], at
+	// any depth, being [RedactedValue].
 	ContextFieldBodyJSON = "body_json"
 
 	// ContextFieldStatus holds the status of the response, or 0 when the
@@ -205,13 +217,13 @@ const (
 	defaultLevelResponse = flam.LogInfo
 	defaultLevelError    = flam.LogError
 	defaultParseJSON     = false
-	defaultMaxBody       = 65536
+	defaultMaxBody       = 0
 )
 
 // defaultRedactHeaders returns the default of [ConfigFieldRedactHeaders],
 // a new list each time, so that the configuration never shares it.
 func defaultRedactHeaders() []string {
-	return []string{"Authorization", "Cookie", "Set-Cookie", "Proxy-Authorization"}
+	return []string{"Authorization", "Cookie", "Set-Cookie", "Proxy-Authorization", "X-Api-Key", "X-Auth-Token"}
 }
 
 // defaultRedactParams returns the default of [ConfigFieldRedactParams], a

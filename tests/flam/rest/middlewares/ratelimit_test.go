@@ -71,16 +71,24 @@ func Test_Ratelimit_Bundle(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			rest.MiddlewareConfigPath + "." + ratelimit.Id: container.Bag{factory.ConfigFieldDriver: ratelimit.Driver},
-			ratelimit.DefaultRateConfigPath:                10.0,
-			ratelimit.DefaultBurstConfigPath:               20,
-			ratelimit.DefaultMaxKeysConfigPath:             10000,
-			ratelimit.DefaultTrustedProxyHeaderConfigPath:  "",
-			ratelimit.DefaultIPv6PrefixConfigPath:          64,
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{rest.MiddlewareConfigPath + "." + ratelimit.Id, container.Bag{factory.ConfigFieldDriver: ratelimit.Driver}},
+			{ratelimit.DefaultRateConfigPath, 10.0},
+			{ratelimit.DefaultBurstConfigPath, 20},
+			{ratelimit.DefaultMaxKeysConfigPath, 10000},
+			{ratelimit.DefaultTrustedProxyHeaderConfigPath, ""},
+			{ratelimit.DefaultIPv6PrefixConfigPath, 64},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.path, func(t *testing.T) {
+				testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+			})
 		}
+	})
+
+	t.Run("should declare the constants", func(t *testing.T) {
 		testutil.Equal(t, "Id", ratelimit.Id, "ratelimit")
 		testutil.Equal(t, "Driver", ratelimit.Driver, "flam.rest.middlewares.driver.ratelimit")
 		for got, want := range map[string]string{
@@ -92,6 +100,10 @@ func Test_Ratelimit_Bundle(t *testing.T) {
 		} {
 			testutil.Equal(t, "path", got, want)
 		}
+	})
+
+	t.Run("should fail to configure over a scalar", func(t *testing.T) {
+		b := ratelimit.NewBundle()
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
 		}
@@ -100,50 +112,58 @@ func Test_Ratelimit_Bundle(t *testing.T) {
 
 func Test_Ratelimit_Create(t *testing.T) {
 	t.Run("should create the middleware of each rate type", func(t *testing.T) {
-		for name, fields := range map[string]container.Bag{
-			"defaults": {},
-			"float":    {ratelimit.ConfigFieldRate: 0.5},
-			"int":      {ratelimit.ConfigFieldRate: 3},
-			"int64":    {ratelimit.ConfigFieldRate: int64(3)},
-			"prefixes": {ratelimit.ConfigFieldIPv6Prefix: 0, ratelimit.ConfigFieldMaxKeys: 1, ratelimit.ConfigFieldBurst: 1},
-			"header":   {ratelimit.ConfigFieldTrustedProxyHeader: "X-Forwarded-For", ratelimit.ConfigFieldIPv6Prefix: 128},
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+		}{
+			{"defaults", container.Bag{}},
+			{"float", container.Bag{ratelimit.ConfigFieldRate: 0.5}},
+			{"int", container.Bag{ratelimit.ConfigFieldRate: 3}},
+			{"int64", container.Bag{ratelimit.ConfigFieldRate: int64(3)}},
+			{"prefixes", container.Bag{ratelimit.ConfigFieldIPv6Prefix: 0, ratelimit.ConfigFieldMaxKeys: 1, ratelimit.ConfigFieldBurst: 1}},
+			{"header", container.Bag{ratelimit.ConfigFieldTrustedProxyHeader: "X-Forwarded-For", ratelimit.ConfigFieldIPv6Prefix: 128}},
 		} {
-			m, err := createRatelimit(t, fields, nil, testutil.NewClock(epoch))
-			if err != nil {
-				t.Fatalf("%s: error = %v", name, err)
-			}
-			testutil.Equal(t, name+" Id()", m.Id(), "main")
+			t.Run(tc.name, func(t *testing.T) {
+				m, err := createRatelimit(t, tc.fields, nil, testutil.NewClock(epoch))
+				if err != nil {
+					t.Fatalf("error = %v", err)
+				}
+				testutil.Equal(t, "Id()", m.Id(), "main")
+			})
 		}
 	})
 
 	t.Run("should fail on an invalid field", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name   string
 			fields container.Bag
 			values map[string]any
 			field  string
 		}{
-			"rate type":     {container.Bag{ratelimit.ConfigFieldRate: "10"}, nil, ratelimit.ConfigFieldRate},
-			"rate zero":     {container.Bag{ratelimit.ConfigFieldRate: 0}, nil, ratelimit.ConfigFieldRate},
-			"rate negative": {container.Bag{ratelimit.ConfigFieldRate: -1.5}, nil, ratelimit.ConfigFieldRate},
-			"rate infinite": {container.Bag{ratelimit.ConfigFieldRate: math.Inf(1)}, nil, ratelimit.ConfigFieldRate},
-			"rate nan":      {container.Bag{ratelimit.ConfigFieldRate: math.NaN()}, nil, ratelimit.ConfigFieldRate},
-			"rate default":  {container.Bag{}, map[string]any{ratelimit.DefaultRateConfigPath: int64(0)}, ratelimit.ConfigFieldRate},
-			"burst type":    {container.Bag{ratelimit.ConfigFieldBurst: 1.0}, nil, ratelimit.ConfigFieldBurst},
-			"burst zero":    {container.Bag{ratelimit.ConfigFieldBurst: 0}, nil, ratelimit.ConfigFieldBurst},
-			"max keys type": {container.Bag{ratelimit.ConfigFieldMaxKeys: "1"}, nil, ratelimit.ConfigFieldMaxKeys},
-			"max keys zero": {container.Bag{ratelimit.ConfigFieldMaxKeys: 0}, nil, ratelimit.ConfigFieldMaxKeys},
-			"header":        {container.Bag{ratelimit.ConfigFieldTrustedProxyHeader: true}, nil, ratelimit.ConfigFieldTrustedProxyHeader},
-			"prefix type":   {container.Bag{ratelimit.ConfigFieldIPv6Prefix: "64"}, nil, ratelimit.ConfigFieldIPv6Prefix},
-			"prefix low":    {container.Bag{ratelimit.ConfigFieldIPv6Prefix: -1}, nil, ratelimit.ConfigFieldIPv6Prefix},
-			"prefix high":   {container.Bag{ratelimit.ConfigFieldIPv6Prefix: 129}, nil, ratelimit.ConfigFieldIPv6Prefix},
+			{"rate type", container.Bag{ratelimit.ConfigFieldRate: "10"}, nil, ratelimit.ConfigFieldRate},
+			{"rate zero", container.Bag{ratelimit.ConfigFieldRate: 0}, nil, ratelimit.ConfigFieldRate},
+			{"rate negative", container.Bag{ratelimit.ConfigFieldRate: -1.5}, nil, ratelimit.ConfigFieldRate},
+			{"rate infinite", container.Bag{ratelimit.ConfigFieldRate: math.Inf(1)}, nil, ratelimit.ConfigFieldRate},
+			{"rate nan", container.Bag{ratelimit.ConfigFieldRate: math.NaN()}, nil, ratelimit.ConfigFieldRate},
+			{"rate default", container.Bag{}, map[string]any{ratelimit.DefaultRateConfigPath: int64(0)}, ratelimit.ConfigFieldRate},
+			{"burst type", container.Bag{ratelimit.ConfigFieldBurst: 1.0}, nil, ratelimit.ConfigFieldBurst},
+			{"burst zero", container.Bag{ratelimit.ConfigFieldBurst: 0}, nil, ratelimit.ConfigFieldBurst},
+			{"max keys type", container.Bag{ratelimit.ConfigFieldMaxKeys: "1"}, nil, ratelimit.ConfigFieldMaxKeys},
+			{"max keys zero", container.Bag{ratelimit.ConfigFieldMaxKeys: 0}, nil, ratelimit.ConfigFieldMaxKeys},
+			{"header", container.Bag{ratelimit.ConfigFieldTrustedProxyHeader: true}, nil, ratelimit.ConfigFieldTrustedProxyHeader},
+			{"prefix type", container.Bag{ratelimit.ConfigFieldIPv6Prefix: "64"}, nil, ratelimit.ConfigFieldIPv6Prefix},
+			{"prefix low", container.Bag{ratelimit.ConfigFieldIPv6Prefix: -1}, nil, ratelimit.ConfigFieldIPv6Prefix},
+			{"prefix high", container.Bag{ratelimit.ConfigFieldIPv6Prefix: 129}, nil, ratelimit.ConfigFieldIPv6Prefix},
 		} {
-			_, err := createRatelimit(t, tc.fields, tc.values, testutil.NewClock(epoch))
-			if err == nil {
-				t.Fatalf("%s: error = nil", name)
-			}
-			testutil.Error(t, errors.Unwrap(err), ratelimit.ErrInvalidField,
-				"unable to create ratelimit rest middleware: invalid ratelimit rest middleware field",
-				map[string]any{ratelimit.ErrorFieldID: "main", ratelimit.ErrorFieldField: tc.field})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := createRatelimit(t, tc.fields, tc.values, testutil.NewClock(epoch))
+				if err == nil {
+					t.Fatal("error = nil")
+				}
+				testutil.Error(t, errors.Unwrap(err), ratelimit.ErrInvalidField,
+					"unable to create ratelimit rest middleware: invalid ratelimit rest middleware field",
+					map[string]any{ratelimit.ErrorFieldID: "main", ratelimit.ErrorFieldField: tc.field})
+			})
 		}
 	})
 }
@@ -223,8 +243,11 @@ func Test_Ratelimit(t *testing.T) {
 		assertLimited(t, mws, ratelimitFrom("[2001:db8:1:2:ffff::9]:1"), "1")
 		assertLimited(t, mws, ratelimitFrom("[2001:db8:1:2::1%eth0]:1"), "1")
 		assertAllowed(t, "other prefix", mws, ratelimitFrom("[2001:db8:1:3::1]:1"))
+	})
 
-		mws = limiter(t, container.Bag{ratelimit.ConfigFieldRate: 1, ratelimit.ConfigFieldBurst: 1, ratelimit.ConfigFieldIPv6Prefix: 128}, clock)
+	t.Run("should limit each ipv6 address apart with a prefix of 128", func(t *testing.T) {
+		clock := testutil.NewClock(epoch)
+		mws := limiter(t, container.Bag{ratelimit.ConfigFieldRate: 1, ratelimit.ConfigFieldBurst: 1, ratelimit.ConfigFieldIPv6Prefix: 128}, clock)
 		assertAllowed(t, "full", mws, ratelimitFrom("[2001:db8:1:2::1]:1"), ratelimitFrom("[2001:db8:1:2::2]:1"))
 		assertLimited(t, mws, ratelimitFrom("[2001:db8:1:2::1]:2"), "1")
 	})

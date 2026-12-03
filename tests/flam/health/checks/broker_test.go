@@ -95,42 +95,50 @@ func brokerApp(t *testing.T, fake flam.IBroker, values map[string]any) *testutil
 }
 
 func Test_Broker_Declarations(t *testing.T) {
-	testutil.Equal(t, "Driver", brokercheck.Driver, "flam.health.checks.driver.broker")
-	testutil.Equal(t, "ConfigFieldBroker", brokercheck.ConfigFieldBroker, "broker")
-	testutil.Equal(t, "ConfigFieldTopic", brokercheck.ConfigFieldTopic, "topic")
-	testutil.Equal(t, "ErrorFieldID", brokercheck.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldField", brokercheck.ErrorFieldField, "field")
-	testutil.Equal(t, "ErrorFieldBroker", brokercheck.ErrorFieldBroker, "broker")
-	testutil.Equal(t, "ErrorFieldTopic", brokercheck.ErrorFieldTopic, "topic")
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "Driver", brokercheck.Driver, "flam.health.checks.driver.broker")
+		testutil.Equal(t, "ConfigFieldBroker", brokercheck.ConfigFieldBroker, "broker")
+		testutil.Equal(t, "ConfigFieldTopic", brokercheck.ConfigFieldTopic, "topic")
+		testutil.Equal(t, "ErrorFieldID", brokercheck.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldField", brokercheck.ErrorFieldField, "field")
+		testutil.Equal(t, "ErrorFieldBroker", brokercheck.ErrorFieldBroker, "broker")
+		testutil.Equal(t, "ErrorFieldTopic", brokercheck.ErrorFieldTopic, "topic")
+	})
 }
 
 func Test_Broker_Bundle(t *testing.T) {
-	b := brokercheck.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.health.checks.broker")
+	t.Run("should expose its id", func(t *testing.T) {
+		testutil.Equal(t, "Id()", brokercheck.NewBundle().Id(), "flam.health.checks.broker")
+	})
 
-	a := newApp(t, nil, b)
-	c := creatorOf(t, a)
-	testutil.Equal(t, "Accept(driver)", c.Accept(checkBag("events", brokercheck.Driver, nil)), true)
-	testutil.Equal(t, "Accept(other)", c.Accept(checkBag("events", "other", nil)), false)
+	t.Run("should register a creator accepting only its driver", func(t *testing.T) {
+		a := newApp(t, nil, brokercheck.NewBundle())
+		c := creatorOf(t, a)
+		testutil.Equal(t, "Accept(driver)", c.Accept(checkBag("events", brokercheck.Driver, nil)), true)
+		testutil.Equal(t, "Accept(other)", c.Accept(checkBag("events", "other", nil)), false)
+	})
 }
 
 func Test_Broker_Create(t *testing.T) {
 	t.Run("should refuse an invalid field", func(t *testing.T) {
 		for _, tc := range []struct {
+			name   string
 			fields container.Bag
 			field  string
 		}{
-			{container.Bag{health.ConfigFieldKind: "none"}, health.ConfigFieldKind},
-			{container.Bag{brokercheck.ConfigFieldTopic: 1}, brokercheck.ConfigFieldTopic},
-			{container.Bag{brokercheck.ConfigFieldBroker: true}, brokercheck.ConfigFieldBroker},
-			{container.Bag{brokercheck.ConfigFieldBroker: ""}, brokercheck.ConfigFieldBroker},
+			{"unknown kind", container.Bag{health.ConfigFieldKind: "none"}, health.ConfigFieldKind},
+			{"non-string topic", container.Bag{brokercheck.ConfigFieldTopic: 1}, brokercheck.ConfigFieldTopic},
+			{"non-string broker", container.Bag{brokercheck.ConfigFieldBroker: true}, brokercheck.ConfigFieldBroker},
+			{"empty broker", container.Bag{brokercheck.ConfigFieldBroker: ""}, brokercheck.ConfigFieldBroker},
 		} {
-			a := brokerApp(t, nil, nil)
-			check, err := creatorOf(t, a).Create(checkBag("events", brokercheck.Driver, tc.fields))
-			testutil.Error(t, err, brokercheck.ErrInvalidField,
-				"unable to create broker health check: invalid broker health check field",
-				map[string]any{brokercheck.ErrorFieldID: "events", brokercheck.ErrorFieldField: tc.field})
-			testutil.Equal(t, "check", check, nil)
+			t.Run(tc.name, func(t *testing.T) {
+				a := brokerApp(t, nil, nil)
+				check, err := creatorOf(t, a).Create(checkBag("events", brokercheck.Driver, tc.fields))
+				testutil.Error(t, err, brokercheck.ErrInvalidField,
+					"unable to create broker health check: invalid broker health check field",
+					map[string]any{brokercheck.ErrorFieldID: "events", brokercheck.ErrorFieldField: tc.field})
+				testutil.Equal(t, "check", check, nil)
+			})
 		}
 	})
 

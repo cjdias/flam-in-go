@@ -1,16 +1,12 @@
 package metrics
 
 import (
-	"errors"
-	"math"
-	"reflect"
-	"slices"
-
 	"github.com/prometheus/client_golang/prometheus"
 	"go.uber.org/dig"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/promreg"
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/settings"
 )
 
@@ -57,8 +53,8 @@ func (c *creator) Accept(
 // Create returns the interceptor of the namespace and the buckets of the
 // configuration, or of their defaults, after registering its metrics, or
 // taking those registered already by an interceptor of the same
-// namespace. When one of its metrics cannot be registered, those it
-// registered are unregistered.
+// namespace, when of the same buckets. When one of its metrics cannot be
+// registered, those it registered are unregistered.
 func (c *creator) Create(
 	bag flam.IBag,
 ) (flam.IGrpcInterceptor, error) {
@@ -66,34 +62,33 @@ func (c *creator) Create(
 
 	namespace, ok := c.field(bag, ConfigFieldNamespace, DefaultNamespaceConfigPath, defaultNamespace).(string)
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldNamespace, nil)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldNamespace)
 	}
-	buckets, ok := creatorBuckets(c.field(bag, ConfigFieldBuckets, DefaultBucketsConfigPath, defaultBuckets()))
+	buckets, ok := promreg.Buckets(c.field(bag, ConfigFieldBuckets, DefaultBucketsConfigPath, defaultBuckets()))
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldBuckets, nil)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldBuckets)
 	}
 	if c.registerer == nil {
-		return nil, newErrCreate(ErrMissingRegisterer, creatorCreateMessage, id, "", nil)
+		return nil, newErrMissingRegisterer(creatorCreateMessage, id)
 	}
 
 	labels := []string{LabelService, LabelMethod, LabelCode}
-	r := &creatorRegistration{registerer: c.registerer}
-	handled := creatorRegister(r, prometheus.NewCounterVec(prometheus.CounterOpts{
+	r := promreg.NewRegistration(c.registerer)
+	handled := promreg.Register(r, prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: namespace,
 		Subsystem: Subsystem,
 		Name:      MetricHandled,
 		Help:      creatorHandledHelp,
 	}, labels))
-	duration := creatorRegister(r, prometheus.NewHistogramVec(prometheus.HistogramOpts{
+	duration := promreg.RegisterHistogram(r, prometheus.HistogramOpts{
 		Namespace: namespace,
 		Subsystem: Subsystem,
 		Name:      MetricDuration,
 		Help:      creatorDurationHelp,
 		Buckets:   buckets,
-	}, labels))
-	if r.err != nil {
-		r.rollback()
-		return nil, newErrCreate(ErrRegister, creatorCreateMessage, id, "", r.err)
+	}, labels)
+	if err := r.Done(); err != nil {
+		return nil, newErrRegister(creatorCreateMessage, id, err)
 	}
 
 	return &interceptor{
@@ -114,96 +109,6 @@ func (c *creator) field(
 	builtIn any,
 ) any {
 	return settings.Field(c.config, bag, field, defaultPath, builtIn)
-}
-
-// creatorRegistration registers the metrics of an interceptor, keeping the
-// first error, after which it registers nothing, and the metrics it
-// registered, to unregister them on failure.
-type creatorRegistration struct {
-	registerer prometheus.Registerer
-	registered []prometheus.Collector
-	err        error
-}
-
-// rollback unregisters the metrics registered.
-func (r *creatorRegistration) rollback() {
-	for _, collector := range r.registered {
-		r.registerer.Unregister(collector)
-	}
-}
-
-// creatorRegister registers the metric, returning it, or the metric of the
-// same type registered already under the same description, or the zero
-// value once the registration failed.
-func creatorRegister[C prometheus.Collector](
-	r *creatorRegistration,
-	collector C,
-) C {
-	var zero C
-	if r.err != nil {
-		return zero
-	}
-	err := r.registerer.Register(collector)
-	if err == nil {
-		r.registered = append(r.registered, collector)
-		return collector
-	}
-	var registered prometheus.AlreadyRegisteredError
-	if errors.As(err, &registered) {
-		if existing, ok := registered.ExistingCollector.(C); ok {
-			return existing
-		}
-	}
-	r.err = err
-	return zero
-}
-
-// creatorBuckets returns the buckets of the value, a []float64 or a []any
-// of whole or floating numbers, and whether the value is a non-empty list
-// of increasing numbers, none of which is NaN.
-func creatorBuckets(
-	value any,
-) ([]float64, bool) {
-	var buckets []float64
-	switch list := value.(type) {
-	case []float64:
-		buckets = slices.Clone(list)
-	case []any:
-		buckets = make([]float64, len(list))
-		for i, item := range list {
-			bucket, ok := creatorNumber(item)
-			if !ok {
-				return nil, false
-			}
-			buckets[i] = bucket
-		}
-	}
-	if len(buckets) == 0 {
-		return nil, false
-	}
-	for i, bucket := range buckets {
-		if math.IsNaN(bucket) || (i > 0 && bucket <= buckets[i-1]) {
-			return nil, false
-		}
-	}
-	return buckets, true
-}
-
-// creatorNumber returns the value of the number, of any integer or float
-// kind, as a float64, and whether the value is one.
-func creatorNumber(
-	value any,
-) (float64, bool) {
-	v := reflect.ValueOf(value)
-	switch v.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return float64(v.Int()), true
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return float64(v.Uint()), true
-	case reflect.Float32, reflect.Float64:
-		return v.Float(), true
-	}
-	return 0, false
 }
 
 // creatorCreateMessage is the message of the errors returned by Create.

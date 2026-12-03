@@ -20,14 +20,21 @@ func Test_Flusher_Boot(t *testing.T) {
 		testutil.Equal(t, "observing", a.observing(), true)
 	})
 
-	for name, value := range map[string]any{"not a period": "soon", "not a duration": 30} {
-		t.Run("should flush every second for a "+name, func(t *testing.T) {
-			triggers := &fakeTriggers{}
-			a := newLogApp(t, defaults(t, value, nil), triggers)
-			testutil.NoError(t, a.boot())
-			testutil.Equal(t, "running", triggers.running(), []time.Duration{time.Second})
-		})
-	}
+	t.Run("should flush every second for an invalid period", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			value any
+		}{
+			{"not a period", "soon"}, {"not a duration", 30},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				triggers := &fakeTriggers{}
+				a := newLogApp(t, defaults(t, tc.value, nil), triggers)
+				testutil.NoError(t, a.boot())
+				testutil.Equal(t, "running", triggers.running(), []time.Duration{time.Second})
+			})
+		}
+	})
 
 	t.Run("should fail by default without a trigger factory", func(t *testing.T) {
 		a := newLogApp(t, defaults(t, unset, nil), nil)
@@ -36,33 +43,45 @@ func Test_Flusher_Boot(t *testing.T) {
 			map[string]any{log.ErrorFieldPeriod: time.Second})
 	})
 
-	for name, value := range map[string]any{
-		"zero": time.Duration(0), "negative": -time.Second,
-	} {
-		t.Run("should not flush with a "+name+" period", func(t *testing.T) {
-			triggers := &fakeTriggers{}
-			a := newLogApp(t, defaults(t, value, nil), triggers)
-			testutil.NoError(t, a.boot())
-			testutil.Equal(t, "running", triggers.running(), []time.Duration{})
-		})
-	}
+	t.Run("should not flush with a non-positive period", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			value any
+		}{
+			{"zero", time.Duration(0)}, {"negative", -time.Second},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				triggers := &fakeTriggers{}
+				a := newLogApp(t, defaults(t, tc.value, nil), triggers)
+				testutil.NoError(t, a.boot())
+				testutil.Equal(t, "running", triggers.running(), []time.Duration{})
+			})
+		}
+	})
 
-	for name, value := range map[string]any{"duration": 30 * time.Second, "string": "30s"} {
-		t.Run("should flush the logger at a "+name+" period", func(t *testing.T) {
-			triggers := &fakeTriggers{}
-			a := newLogApp(t, defaults(t, value, map[string][]string{"a": nil}), triggers)
-			testutil.NoError(t, a.boot())
+	t.Run("should flush the logger at the configured period", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			value any
+		}{
+			{"duration", 30 * time.Second}, {"string", "30s"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				triggers := &fakeTriggers{}
+				a := newLogApp(t, defaults(t, tc.value, map[string][]string{"a": nil}), triggers)
+				testutil.NoError(t, a.boot())
 
-			created := triggers.all()
-			testutil.Equal(t, "created", len(created), 1)
-			testutil.Equal(t, "Id()", created[0].Id(), log.FlusherTriggerID)
-			testutil.Equal(t, "running", triggers.running(), []time.Duration{30 * time.Second})
+				created := triggers.all()
+				testutil.Equal(t, "created", len(created), 1)
+				testutil.Equal(t, "Id()", created[0].Id(), log.FlusherTriggerID)
+				testutil.Equal(t, "running", triggers.running(), []time.Duration{30 * time.Second})
 
-			a.logger(t).BroadcastInfo("m")
-			created[0].fire()
-			testutil.Equal(t, "written", a.streams.get("a").messages(), []string{"m"})
-		})
-	}
+				a.logger(t).BroadcastInfo("m")
+				created[0].fire()
+				testutil.Equal(t, "written", a.streams.get("a").messages(), []string{"m"})
+			})
+		}
+	})
 
 	t.Run("should log a failed flush, written by the next flush", func(t *testing.T) {
 		triggers := &fakeTriggers{}
@@ -148,15 +167,22 @@ func Test_Flusher_Period(t *testing.T) {
 		testutil.Equal(t, "created", len(triggers.all()), 2)
 	})
 
-	for name, value := range map[string]any{"zero": "0s", "negative": "-1s"} {
-		t.Run("should stop flushing on a "+name+" period", func(t *testing.T) {
-			triggers := &fakeTriggers{}
-			a := newLogApp(t, defaults(t, "30s", nil), triggers)
-			testutil.NoError(t, a.boot())
-			testutil.NoError(t, a.cfg.Set(log.FlusherPeriodConfigPath, value))
-			testutil.Equal(t, "running", triggers.running(), []time.Duration{})
-		})
-	}
+	t.Run("should stop flushing on a non-positive period", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			value any
+		}{
+			{"zero", "0s"}, {"negative", "-1s"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				triggers := &fakeTriggers{}
+				a := newLogApp(t, defaults(t, "30s", nil), triggers)
+				testutil.NoError(t, a.boot())
+				testutil.NoError(t, a.cfg.Set(log.FlusherPeriodConfigPath, tc.value))
+				testutil.Equal(t, "running", triggers.running(), []time.Duration{})
+			})
+		}
+	})
 
 	t.Run("should start flushing on a positive period", func(t *testing.T) {
 		triggers := &fakeTriggers{}

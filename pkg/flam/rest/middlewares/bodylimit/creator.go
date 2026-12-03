@@ -49,7 +49,7 @@ func (c *creator) Create(
 
 	maxBytes, ok := settings.Field(c.config, bag, ConfigFieldMaxBytes, DefaultMaxBytesConfigPath, defaultMaxBytes).(int)
 	if !ok || maxBytes <= 0 {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldMaxBytes)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldMaxBytes)
 	}
 
 	return &middleware{

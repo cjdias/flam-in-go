@@ -216,6 +216,20 @@ type flag bool
 // point is a struct, formatted by fmt.
 type point struct{ X, Y int }
 
+// ptrError is an error, and ptrStringer a fmt.Stringer, whose method
+// panics on a nil receiver.
+type (
+	ptrError    struct{ msg string }
+	ptrStringer struct{ s string }
+)
+
+func (e *ptrError) Error() string { return e.msg }
+
+func (s *ptrStringer) String() string { return s.s }
+
+// ptrBag is a flam.IBag whose methods panic on a nil receiver.
+type ptrBag struct{ flam.IBag }
+
 // ---------------------------------------------------------------------------
 // bundle
 // ---------------------------------------------------------------------------
@@ -357,9 +371,11 @@ func Test_Creator(t *testing.T) {
 		}
 		testutil.Equal(t, "records", len(got), len(levels))
 		for i, level := range levels {
-			testutil.Equal(t, "severity of "+level.String(), got[i].GetSeverityNumber(), want[i])
-			testutil.Equal(t, "severity text of "+level.String(), got[i].GetSeverityText(), strings.ToUpper(level.String()))
-			testutil.Equal(t, "body of "+level.String(), plain(got[i].GetBody()), level.String())
+			t.Run(level.String(), func(t *testing.T) {
+				testutil.Equal(t, "severity", got[i].GetSeverityNumber(), want[i])
+				testutil.Equal(t, "severity text", got[i].GetSeverityText(), strings.ToUpper(level.String()))
+				testutil.Equal(t, "body", plain(got[i].GetBody()), level.String())
+			})
 		}
 	})
 
@@ -418,16 +434,49 @@ func Test_Creator(t *testing.T) {
 		})
 	})
 
-	t.Run("should take the headers of a map", func(t *testing.T) {
-		for _, headers := range []any{map[string]string{"x-key": "k"}, map[string]any{"x-key": "k"}} {
-			col := newCollector(t)
-			s, err := creator(t, newApp(t, nil, otlp.NewBundle())).Create(streamConfig(col.local(), container.Bag{
-				otlp.ConfigFieldHeaders: headers,
+	t.Run("should convert the nil errors, stringers and bags to empty values", func(t *testing.T) {
+		col := newCollector(t)
+		s, err := creator(t, newApp(t, nil, otlp.NewBundle())).Create(streamConfig(col.local()))
+		testutil.NoError(t, err)
+		testutil.NotPanics(t, "broadcast", func() {
+			testutil.NoError(t, s.Broadcast(ts, flam.LogInfo, "m", container.Bag{
+				"error":    (*ptrError)(nil),
+				"stringer": (*ptrStringer)(nil),
+				"bag":      (*ptrBag)(nil),
+				"nilBag":   container.Bag(nil),
+				"nested":   []any{(*ptrError)(nil)},
 			}))
-			testutil.NoError(t, err)
-			testutil.NoError(t, s.Broadcast(ts, flam.LogInfo, "m"))
-			testutil.NoError(t, s.Close())
-			testutil.Equal(t, "header", col.next().header.Get("X-Key"), "k")
+		})
+		testutil.NoError(t, s.Close())
+
+		got, _ := records(col.next())
+		testutil.Equal(t, "attributes", attributes(got[0].GetAttributes()), map[string]any{
+			"error":    nil,
+			"stringer": nil,
+			"bag":      nil,
+			"nilBag":   nil,
+			"nested":   []any{nil},
+		})
+	})
+
+	t.Run("should take the headers of a map", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			headers any
+		}{
+			{"map of strings", map[string]string{"x-key": "k"}},
+			{"map of any", map[string]any{"x-key": "k"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				col := newCollector(t)
+				s, err := creator(t, newApp(t, nil, otlp.NewBundle())).Create(streamConfig(col.local(), container.Bag{
+					otlp.ConfigFieldHeaders: tc.headers,
+				}))
+				testutil.NoError(t, err)
+				testutil.NoError(t, s.Broadcast(ts, flam.LogInfo, "m"))
+				testutil.NoError(t, s.Close())
+				testutil.Equal(t, "header", col.next().header.Get("X-Key"), "k")
+			})
 		}
 	})
 
@@ -472,27 +521,33 @@ func Test_Creator(t *testing.T) {
 		}
 	})
 
-	for name, fields := range map[string]container.Bag{
-		"level":         {otlp.ConfigFieldLevel: 9},
-		"channels":      {otlp.ConfigFieldChannels: 1},
-		"endpoint":      {otlp.ConfigFieldEndpoint: ""},
-		"endpoint ":     {otlp.ConfigFieldEndpoint: 1},
-		"insecure":      {otlp.ConfigFieldInsecure: "yes"},
-		"headers":       {otlp.ConfigFieldHeaders: 1},
-		"headers ":      {otlp.ConfigFieldHeaders: container.Bag{"a": 1}},
-		"headers  ":     {otlp.ConfigFieldHeaders: map[string]any{"a": 1}},
-		"timeout":       {otlp.ConfigFieldTimeout: "0s"},
-		"timeout ":      {otlp.ConfigFieldTimeout: "x"},
-		"service_name":  {otlp.ConfigFieldServiceName: 1},
-		"service_name ": {otlp.ConfigFieldServiceName: true},
-	} {
-		t.Run("should refuse an invalid "+name, func(t *testing.T) {
-			_, err := creator(t, newApp(t, nil, otlp.NewBundle())).Create(streamConfig(fields))
-			testutil.Error(t, err, otlp.ErrInvalidField,
-				"unable to create otlp log stream: invalid otlp log stream field",
-				map[string]any{otlp.ErrorFieldID: "s", otlp.ErrorFieldField: strings.TrimSpace(name)})
-		})
-	}
+	t.Run("should refuse an invalid field", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			field  string
+			fields container.Bag
+		}{
+			{"level out of range", "level", container.Bag{otlp.ConfigFieldLevel: 9}},
+			{"channels not a list", "channels", container.Bag{otlp.ConfigFieldChannels: 1}},
+			{"empty endpoint", "endpoint", container.Bag{otlp.ConfigFieldEndpoint: ""}},
+			{"endpoint not a string", "endpoint", container.Bag{otlp.ConfigFieldEndpoint: 1}},
+			{"insecure not a bool", "insecure", container.Bag{otlp.ConfigFieldInsecure: "yes"}},
+			{"headers not a map", "headers", container.Bag{otlp.ConfigFieldHeaders: 1}},
+			{"header bag with a non-string value", "headers", container.Bag{otlp.ConfigFieldHeaders: container.Bag{"a": 1}}},
+			{"header map with a non-string value", "headers", container.Bag{otlp.ConfigFieldHeaders: map[string]any{"a": 1}}},
+			{"zero timeout", "timeout", container.Bag{otlp.ConfigFieldTimeout: "0s"}},
+			{"timeout not a duration", "timeout", container.Bag{otlp.ConfigFieldTimeout: "x"}},
+			{"numeric service name", "service_name", container.Bag{otlp.ConfigFieldServiceName: 1}},
+			{"boolean service name", "service_name", container.Bag{otlp.ConfigFieldServiceName: true}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := creator(t, newApp(t, nil, otlp.NewBundle())).Create(streamConfig(tc.fields))
+				testutil.Error(t, err, otlp.ErrInvalidField,
+					"unable to create otlp log stream: invalid otlp log stream field",
+					map[string]any{otlp.ErrorFieldID: "s", otlp.ErrorFieldField: tc.field})
+			})
+		}
+	})
 
 	t.Run("should fail for an endpoint that is not a host", func(t *testing.T) {
 		_, err := creator(t, newApp(t, nil, otlp.NewBundle())).Create(streamConfig(container.Bag{

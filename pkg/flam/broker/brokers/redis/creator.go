@@ -9,7 +9,6 @@ import (
 	"go.uber.org/dig"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
-	"github.com/cjdias/flam-in-go/pkg/flam/broker"
 	"github.com/cjdias/flam-in-go/pkg/flam/broker/brokers/internal/base"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
 )
@@ -73,11 +72,11 @@ func (c *creator) Create(
 	r.Check(ConfigFieldBlock, b.block > 0) // a zero block waits forever
 	telemetry := r.Telemetry()
 	if field := r.Invalid(); field != "" {
-		return nil, base.NewErrInvalidField(ErrInvalidField, creatorCreateMessage, id, field)
+		return nil, newErrInvalidField(creatorCreateMessage, id, field)
 	}
 	var err error
 	if b.telemetry, err = base.NewTelemetry(c.telemetry, telemetry, id, messagingSystem); err != nil {
-		return nil, base.NewErr(broker.ErrRegister, creatorCreateMessage, id, err)
+		return nil, base.NewErrRegister(creatorCreateMessage, id, err)
 	}
 	if b.group == "" {
 		b.group = id
@@ -89,8 +88,7 @@ func (c *creator) Create(
 		b.conn, err = c.connections.Get(connection)
 	}
 	if err != nil {
-		return nil, base.NewErr(ErrConnection, creatorCreateMessage, id, err).
-			With(ErrorFieldConnection, connection)
+		return nil, newErrConnection(creatorCreateMessage, id, connection, err)
 	}
 	return b, nil
 }

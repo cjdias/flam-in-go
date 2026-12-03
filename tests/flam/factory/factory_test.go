@@ -179,22 +179,26 @@ func countWaitingGets() int {
 // ---------------------------------------------------------------------------
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "ConfigFieldId", factory.ConfigFieldId, "id")
-	testutil.Equal(t, "ErrorFieldID", factory.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldResourceID", factory.ErrorFieldResourceID, "resource_id")
+	t.Run("should declare the config and error context fields", func(t *testing.T) {
+		testutil.Equal(t, "ConfigFieldId", factory.ConfigFieldId, "id")
+		testutil.Equal(t, "ErrorFieldID", factory.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldResourceID", factory.ErrorFieldResourceID, "resource_id")
+	})
 
-	sentinels := []error{
-		factory.ErrNilCreator, factory.ErrClosed, factory.ErrUnknownID,
-		factory.ErrDuplicateID, factory.ErrNoCreator, factory.ErrNilResource,
-		factory.ErrIDMismatch, factory.ErrCreatorPanic,
-	}
-	for i, err := range sentinels {
-		for j, other := range sentinels {
-			if i != j && errors.Is(err, other) {
-				t.Errorf("%q matches %q", err, other)
+	t.Run("should declare distinct sentinels", func(t *testing.T) {
+		sentinels := []error{
+			factory.ErrNilCreator, factory.ErrClosed, factory.ErrUnknownID,
+			factory.ErrDuplicateID, factory.ErrNoCreator, factory.ErrNilResource,
+			factory.ErrIDMismatch, factory.ErrCreatorPanic,
+		}
+		for i, err := range sentinels {
+			for j, other := range sentinels {
+				if i != j && errors.Is(err, other) {
+					t.Errorf("%q matches %q", err, other)
+				}
 			}
 		}
-	}
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -553,20 +557,31 @@ func Test_Remove(t *testing.T) {
 
 func Test_RemoveAll(t *testing.T) {
 	cause := errors.New("boom")
-	f := newFactory(t, Bag{})
-	a, b, c := &resource{id: "a", closeErr: cause}, &resource{id: "b"}, &resource{id: "c", closeErr: cause}
-	for _, r := range []*resource{a, b, c} {
-		testutil.NoError(t, f.Store(r.id, r))
+	setup := func(t *testing.T) (flam.IFactory[*resource], [3]*resource) {
+		f := newFactory(t, Bag{})
+		rs := [3]*resource{{id: "a", closeErr: cause}, {id: "b"}, {id: "c", closeErr: cause}}
+		for _, r := range rs {
+			testutil.NoError(t, f.Store(r.id, r))
+		}
+		return f, rs
 	}
 
-	err := f.RemoveAll()
-	testutil.Equal(t, "error", err.Error(), "unable to remove resource: boom\nunable to remove resource: boom")
-	if !errors.Is(err, cause) {
-		t.Error("RemoveAll() error does not wrap the Close error")
-	}
-	testutil.Equal(t, "closed", [3]int32{a.closed.Load(), b.closed.Load(), c.closed.Load()}, [3]int32{1, 1, 1})
-	testutil.Equal(t, "Stored()", f.Stored(), []string{})
-	testutil.NoError(t, f.RemoveAll())
+	t.Run("should close every resource, joining their Close errors", func(t *testing.T) {
+		f, rs := setup(t)
+		err := f.RemoveAll()
+		testutil.Equal(t, "error", err.Error(), "unable to remove resource: boom\nunable to remove resource: boom")
+		if !errors.Is(err, cause) {
+			t.Error("RemoveAll() error does not wrap the Close error")
+		}
+		testutil.Equal(t, "closed", [3]int32{rs[0].closed.Load(), rs[1].closed.Load(), rs[2].closed.Load()}, [3]int32{1, 1, 1})
+	})
+
+	t.Run("should leave nothing stored, a second call succeeding", func(t *testing.T) {
+		f, _ := setup(t)
+		_ = f.RemoveAll()
+		testutil.Equal(t, "Stored()", f.Stored(), []string{})
+		testutil.NoError(t, f.RemoveAll())
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -1127,10 +1142,19 @@ func Test_Get_Concurrency(t *testing.T) {
 func Test_Store_Rules(t *testing.T) {
 	t.Run("should fail on a nil resource of an interface type", func(t *testing.T) {
 		f := newAnyFactory(t, Bag{})
-		for name, r := range map[string]flam.IResource{"nil": nil, "typed nil": (*resource)(nil), "typed nil plain": (*plain)(nil)} {
-			testutil.Error(t, f.Store("a", r), factory.ErrNilResource,
-				"unable to store resource: nil factory resource", map[string]any{"id": "a"})
-			testutil.Equal(t, "Stored() after "+name, f.Stored(), []string{})
+		for _, tc := range []struct {
+			name     string
+			resource flam.IResource
+		}{
+			{"nil interface", nil},
+			{"typed nil", (*resource)(nil)},
+			{"typed nil plain", (*plain)(nil)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Error(t, f.Store("a", tc.resource), factory.ErrNilResource,
+					"unable to store resource: nil factory resource", map[string]any{"id": "a"})
+				testutil.Equal(t, "Stored()", f.Stored(), []string{})
+			})
 		}
 	})
 
@@ -1211,16 +1235,33 @@ func Test_Lookup(t *testing.T) {
 		created, err := f.Get("a")
 		testutil.NoError(t, err)
 
-		for id, want := range map[string]*resource{"s": stored, "a": created} {
-			got, ok := f.Lookup(id)
-			if !ok || got != want {
-				t.Errorf("Lookup(%s) = %v, %v, want the stored resource", id, got, ok)
-			}
+		for _, tc := range []struct {
+			name string
+			id   string
+			want *resource
+		}{
+			{"stored resource", "s", stored},
+			{"created resource", "a", created},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, ok := f.Lookup(tc.id)
+				if !ok || got != tc.want {
+					t.Errorf("Lookup(%s) = %v, %v, want the stored resource", tc.id, got, ok)
+				}
+			})
 		}
-		for _, id := range []string{"b", "x"} {
-			if got, ok := f.Lookup(id); ok || got != nil {
-				t.Errorf("Lookup(%s) = %v, %v, want nil, false", id, got, ok)
-			}
+		for _, tc := range []struct {
+			name string
+			id   string
+		}{
+			{"configured, not created", "b"},
+			{"unknown", "x"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if got, ok := f.Lookup(tc.id); ok || got != nil {
+					t.Errorf("Lookup(%s) = %v, %v, want nil, false", tc.id, got, ok)
+				}
+			})
 		}
 		testutil.Equal(t, "created", c.created.Load(), int32(1))
 		testutil.Equal(t, "Stored()", f.Stored(), []string{"a", "s"})
@@ -1276,8 +1317,20 @@ func Test_Listing(t *testing.T) {
 		_, err := f.Get("both")
 		testutil.NoError(t, err)
 
-		for id, want := range map[string]bool{"configured": true, "both": true, "stored": true, "unknown": false, "": false} {
-			testutil.Equal(t, "Has("+id+")", f.Has(id), want)
+		for _, tc := range []struct {
+			name string
+			id   string
+			want bool
+		}{
+			{"configured", "configured", true},
+			{"configured and created", "both", true},
+			{"stored", "stored", true},
+			{"unknown", "unknown", false},
+			{"empty id", "", false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Has("+tc.id+")", f.Has(tc.id), tc.want)
+			})
 		}
 
 		testutil.NoError(t, f.Remove("stored"))
@@ -1495,7 +1548,7 @@ func Test_Release(t *testing.T) {
 		})
 	}
 
-	t.Run("RemoveAll should keep the configurations and the factory open", func(t *testing.T) {
+	t.Run("should keep the configurations and the factory open on RemoveAll", func(t *testing.T) {
 		c := &creator{}
 		f := newFactory(t, Bag{"a": Bag{}}, c)
 		r1, err := f.Get("a")
@@ -1621,31 +1674,42 @@ func Test_Contract(t *testing.T) {
 	t.Run("should return *flam.Error values from every method but Close and RemoveAll", func(t *testing.T) {
 		f := newFactory(t, Bag{})
 		_, err := f.Get("x")
-		var e *flam.Error
-		for name, err := range map[string]error{
-			"Get":      err,
-			"Store":    f.Store("x", nil),
-			"Remove":   f.Remove("x"),
-			"Generate": func() error { _, err := f.Generate("x"); return err }(),
+		for _, tc := range []struct {
+			name string
+			err  error
+		}{
+			{"Get", err},
+			{"Store", f.Store("x", nil)},
+			{"Remove", f.Remove("x")},
+			{"Generate", func() error { _, err := f.Generate("x"); return err }()},
 		} {
-			if !errors.As(err, &e) || e != err {
-				t.Errorf("%s() error = %T, want a *flam.Error", name, err)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				var e *flam.Error
+				if !errors.As(tc.err, &e) || e != tc.err {
+					t.Errorf("%s() error = %T, want a *flam.Error", tc.name, tc.err)
+				}
+			})
 		}
 	})
 
 	t.Run("should have the documented sentinel messages", func(t *testing.T) {
-		for sentinel, text := range map[error]string{
-			factory.ErrNilCreator:   "nil factory creator",
-			factory.ErrClosed:       "factory closed",
-			factory.ErrUnknownID:    "unknown factory resource id",
-			factory.ErrDuplicateID:  "factory resource id already in use",
-			factory.ErrNoCreator:    "no factory creator accepts the resource",
-			factory.ErrNilResource:  "nil factory resource",
-			factory.ErrIDMismatch:   "factory resource id mismatch",
-			factory.ErrCreatorPanic: "factory creator panicked",
+		for _, tc := range []struct {
+			name     string
+			sentinel error
+			text     string
+		}{
+			{"ErrNilCreator", factory.ErrNilCreator, "nil factory creator"},
+			{"ErrClosed", factory.ErrClosed, "factory closed"},
+			{"ErrUnknownID", factory.ErrUnknownID, "unknown factory resource id"},
+			{"ErrDuplicateID", factory.ErrDuplicateID, "factory resource id already in use"},
+			{"ErrNoCreator", factory.ErrNoCreator, "no factory creator accepts the resource"},
+			{"ErrNilResource", factory.ErrNilResource, "nil factory resource"},
+			{"ErrIDMismatch", factory.ErrIDMismatch, "factory resource id mismatch"},
+			{"ErrCreatorPanic", factory.ErrCreatorPanic, "factory creator panicked"},
 		} {
-			testutil.Equal(t, "Error()", sentinel.Error(), text)
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Error()", tc.sentinel.Error(), tc.text)
+			})
 		}
 		testutil.Equal(t, "ConfigFieldDriver", factory.ConfigFieldDriver, "driver")
 	})

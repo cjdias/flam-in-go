@@ -1,7 +1,29 @@
 package invalidating
 
+import "github.com/cjdias/flam-in-go/pkg/flam/cache"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.cache.adaptors.invalidating"
+
+// Configuration paths of the values taken by the fields missing from an
+// adaptor configuration.
+const (
+	// DefaultAdaptorConfigPath is the path of the default of
+	// [ConfigFieldAdaptor], unset unless configured.
+	DefaultAdaptorConfigPath = cache.AdaptorDefaultsConfigPath + ".invalidating.adaptor"
+
+	// DefaultBrokerConfigPath is the path of the default of
+	// [ConfigFieldBroker], unset unless configured.
+	DefaultBrokerConfigPath = cache.AdaptorDefaultsConfigPath + ".invalidating.broker"
+
+	// DefaultTopicConfigPath is the path of the default of
+	// [ConfigFieldTopic], unset unless configured.
+	DefaultTopicConfigPath = cache.AdaptorDefaultsConfigPath + ".invalidating.topic"
+
+	// DefaultPublishSetConfigPath is the path of the default of
+	// [ConfigFieldPublishSet], unset unless configured.
+	DefaultPublishSetConfigPath = cache.AdaptorDefaultsConfigPath + ".invalidating.publish_set"
+)
 
 // Driver is the driver name of the invalidating adaptors, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -34,26 +56,6 @@ const (
 	// objects stored are published too, a bool, [DefaultPublishSet]
 	// unless set.
 	ConfigFieldPublishSet = "publish_set"
-)
-
-// Configuration paths of the values taken by the fields missing from an
-// adaptor configuration.
-const (
-	// DefaultAdaptorConfigPath is the path of the default of
-	// [ConfigFieldAdaptor], unset unless configured.
-	DefaultAdaptorConfigPath = "flam.cache.defaults.adaptors.invalidating.adaptor"
-
-	// DefaultBrokerConfigPath is the path of the default of
-	// [ConfigFieldBroker], unset unless configured.
-	DefaultBrokerConfigPath = "flam.cache.defaults.adaptors.invalidating.broker"
-
-	// DefaultTopicConfigPath is the path of the default of
-	// [ConfigFieldTopic], unset unless configured.
-	DefaultTopicConfigPath = "flam.cache.defaults.adaptors.invalidating.topic"
-
-	// DefaultPublishSetConfigPath is the path of the default of
-	// [ConfigFieldPublishSet], unset unless configured.
-	DefaultPublishSetConfigPath = "flam.cache.defaults.adaptors.invalidating.publish_set"
 )
 
 // Built-in defaults of the fields missing from an adaptor configuration

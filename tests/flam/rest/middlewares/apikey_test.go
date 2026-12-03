@@ -28,17 +28,26 @@ func Test_Apikey_Bundle(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			rest.MiddlewareConfigPath + "." + apikey.Id: container.Bag{factory.ConfigFieldDriver: apikey.Driver},
-			apikey.DefaultHeaderConfigPath:              "X-Api-Key",
-			apikey.DefaultQueryConfigPath:               "",
-			apikey.DefaultOptionalConfigPath:            false,
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{rest.MiddlewareConfigPath + "." + apikey.Id, container.Bag{factory.ConfigFieldDriver: apikey.Driver}},
+			{apikey.DefaultHeaderConfigPath, "X-Api-Key"},
+			{apikey.DefaultQueryConfigPath, ""},
+			{apikey.DefaultOptionalConfigPath, false},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.path, func(t *testing.T) {
+				testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+			})
 		}
+	})
+
+	t.Run("should declare the constants", func(t *testing.T) {
 		testutil.Equal(t, "Id", apikey.Id, "apikey")
 		testutil.Equal(t, "Driver", apikey.Driver, "flam.rest.middlewares.driver.apikey")
 		testutil.Equal(t, "Challenge", apikey.Challenge, "ApiKey")
+		testutil.Equal(t, "PrincipalSource", apikey.PrincipalSource, "apikey")
 		for got, want := range map[string]string{
 			apikey.DefaultHeaderConfigPath:   "flam.rest.defaults.middlewares.apikey.header",
 			apikey.DefaultQueryConfigPath:    "flam.rest.defaults.middlewares.apikey.query",
@@ -46,6 +55,10 @@ func Test_Apikey_Bundle(t *testing.T) {
 		} {
 			testutil.Equal(t, "path", got, want)
 		}
+	})
+
+	t.Run("should fail to configure over a scalar", func(t *testing.T) {
+		b := apikey.NewBundle()
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
 		}
@@ -54,50 +67,58 @@ func Test_Apikey_Bundle(t *testing.T) {
 
 func Test_Apikey_Create(t *testing.T) {
 	t.Run("should create the middleware of each key form", func(t *testing.T) {
-		for name, fields := range map[string]container.Bag{
-			"strings":         {apikey.ConfigFieldKeys: []string{"a", "b"}},
-			"any list":        {apikey.ConfigFieldKeys: []any{"a"}},
-			"bag":             {apikey.ConfigFieldKeys: container.Bag{"alice": "a", "bob": []any{"b", "c"}}},
-			"map":             {apikey.ConfigFieldKeys: map[string]any{"alice": []string{"a"}}},
-			"query only":      {apikey.ConfigFieldKeys: []any{"a"}, apikey.ConfigFieldHeader: "", apikey.ConfigFieldQuery: "api_key"},
-			"empty principal": {apikey.ConfigFieldKeys: container.Bag{"alice": "a", "bob": []any{}}},
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+		}{
+			{"strings", container.Bag{apikey.ConfigFieldKeys: []string{"a", "b"}}},
+			{"any list", container.Bag{apikey.ConfigFieldKeys: []any{"a"}}},
+			{"bag", container.Bag{apikey.ConfigFieldKeys: container.Bag{"alice": "a", "bob": []any{"b", "c"}}}},
+			{"map", container.Bag{apikey.ConfigFieldKeys: map[string]any{"alice": []string{"a"}}}},
+			{"query only", container.Bag{apikey.ConfigFieldKeys: []any{"a"}, apikey.ConfigFieldHeader: "", apikey.ConfigFieldQuery: "api_key"}},
+			{"empty principal", container.Bag{apikey.ConfigFieldKeys: container.Bag{"alice": "a", "bob": []any{}}}},
 		} {
-			m, err := createApikey(t, fields, nil)
-			if err != nil {
-				t.Fatalf("%s: error = %v", name, err)
-			}
-			testutil.Equal(t, name+" Id()", m.Id(), "main")
+			t.Run(tc.name, func(t *testing.T) {
+				m, err := createApikey(t, tc.fields, nil)
+				if err != nil {
+					t.Fatalf("error = %v", err)
+				}
+				testutil.Equal(t, "Id()", m.Id(), "main")
+			})
 		}
 	})
 
 	t.Run("should fail on an invalid field", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name   string
 			fields container.Bag
 			values map[string]any
 			field  string
 		}{
-			"header":           {container.Bag{apikey.ConfigFieldKeys: []any{"a"}, apikey.ConfigFieldHeader: 1}, nil, apikey.ConfigFieldHeader},
-			"query":            {container.Bag{apikey.ConfigFieldKeys: []any{"a"}, apikey.ConfigFieldQuery: 1}, nil, apikey.ConfigFieldQuery},
-			"no source":        {container.Bag{apikey.ConfigFieldKeys: []any{"a"}, apikey.ConfigFieldHeader: ""}, nil, apikey.ConfigFieldQuery},
-			"no keys":          {container.Bag{}, nil, apikey.ConfigFieldKeys},
-			"empty keys":       {container.Bag{apikey.ConfigFieldKeys: []any{}}, nil, apikey.ConfigFieldKeys},
-			"empty map":        {container.Bag{apikey.ConfigFieldKeys: container.Bag{}}, nil, apikey.ConfigFieldKeys},
-			"key string":       {container.Bag{apikey.ConfigFieldKeys: "a"}, nil, apikey.ConfigFieldKeys},
-			"key number":       {container.Bag{apikey.ConfigFieldKeys: []any{"a", 1}}, nil, apikey.ConfigFieldKeys},
-			"empty key":        {container.Bag{apikey.ConfigFieldKeys: []any{"a", ""}}, nil, apikey.ConfigFieldKeys},
-			"duplicate key":    {container.Bag{apikey.ConfigFieldKeys: []any{"a", "a"}}, nil, apikey.ConfigFieldKeys},
-			"duplicate shared": {container.Bag{apikey.ConfigFieldKeys: container.Bag{"alice": "a", "bob": "a"}}, nil, apikey.ConfigFieldKeys},
-			"principal value":  {container.Bag{apikey.ConfigFieldKeys: container.Bag{"alice": 1}}, nil, apikey.ConfigFieldKeys},
-			"empty map key":    {container.Bag{apikey.ConfigFieldKeys: map[string]any{"alice": ""}}, nil, apikey.ConfigFieldKeys},
-			"optional":         {container.Bag{apikey.ConfigFieldKeys: []any{"a"}}, map[string]any{apikey.DefaultOptionalConfigPath: "no"}, apikey.ConfigFieldOptional},
+			{"header", container.Bag{apikey.ConfigFieldKeys: []any{"a"}, apikey.ConfigFieldHeader: 1}, nil, apikey.ConfigFieldHeader},
+			{"query", container.Bag{apikey.ConfigFieldKeys: []any{"a"}, apikey.ConfigFieldQuery: 1}, nil, apikey.ConfigFieldQuery},
+			{"no source", container.Bag{apikey.ConfigFieldKeys: []any{"a"}, apikey.ConfigFieldHeader: ""}, nil, apikey.ConfigFieldQuery},
+			{"no keys", container.Bag{}, nil, apikey.ConfigFieldKeys},
+			{"empty keys", container.Bag{apikey.ConfigFieldKeys: []any{}}, nil, apikey.ConfigFieldKeys},
+			{"empty map", container.Bag{apikey.ConfigFieldKeys: container.Bag{}}, nil, apikey.ConfigFieldKeys},
+			{"key string", container.Bag{apikey.ConfigFieldKeys: "a"}, nil, apikey.ConfigFieldKeys},
+			{"key number", container.Bag{apikey.ConfigFieldKeys: []any{"a", 1}}, nil, apikey.ConfigFieldKeys},
+			{"empty key", container.Bag{apikey.ConfigFieldKeys: []any{"a", ""}}, nil, apikey.ConfigFieldKeys},
+			{"duplicate key", container.Bag{apikey.ConfigFieldKeys: []any{"a", "a"}}, nil, apikey.ConfigFieldKeys},
+			{"duplicate shared", container.Bag{apikey.ConfigFieldKeys: container.Bag{"alice": "a", "bob": "a"}}, nil, apikey.ConfigFieldKeys},
+			{"principal value", container.Bag{apikey.ConfigFieldKeys: container.Bag{"alice": 1}}, nil, apikey.ConfigFieldKeys},
+			{"empty map key", container.Bag{apikey.ConfigFieldKeys: map[string]any{"alice": ""}}, nil, apikey.ConfigFieldKeys},
+			{"optional", container.Bag{apikey.ConfigFieldKeys: []any{"a"}}, map[string]any{apikey.DefaultOptionalConfigPath: "no"}, apikey.ConfigFieldOptional},
 		} {
-			_, err := createApikey(t, tc.fields, tc.values)
-			if err == nil {
-				t.Fatalf("%s: error = nil", name)
-			}
-			testutil.Error(t, errors.Unwrap(err), apikey.ErrInvalidField,
-				"unable to create apikey rest middleware: invalid apikey rest middleware field",
-				map[string]any{apikey.ErrorFieldID: "main", apikey.ErrorFieldField: tc.field})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := createApikey(t, tc.fields, tc.values)
+				if err == nil {
+					t.Fatal("error = nil")
+				}
+				testutil.Error(t, errors.Unwrap(err), apikey.ErrInvalidField,
+					"unable to create apikey rest middleware: invalid apikey rest middleware field",
+					map[string]any{apikey.ErrorFieldID: "main", apikey.ErrorFieldField: tc.field})
+			})
 		}
 	})
 }
@@ -108,23 +129,27 @@ func Test_Apikey(t *testing.T) {
 	t.Run("should serve a request of a known key with its principal", func(t *testing.T) {
 		m, err := createApikey(t, container.Bag{apikey.ConfigFieldKeys: keys, apikey.ConfigFieldQuery: "api_key"}, nil)
 		testutil.NoError(t, err)
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name      string
 			req       *http.Request
 			principal string
 		}{
-			"header":           {authRequest("/items/1", "X-Api-Key", "alice-key"), "alice"},
-			"header case":      {authRequest("/items/1", "x-api-key", "bob-old"), "bob"},
-			"rotated":          {authRequest("/items/1", "X-Api-Key", "bob-new"), "bob"},
-			"query":            {authRequest("/items/1?api_key=alice-key"), "alice"},
-			"header first":     {authRequest("/items/1?api_key=wrong", "X-Api-Key", "bob-new"), "bob"},
-			"empty header":     {authRequest("/items/1?api_key=alice-key", "X-Api-Key", ""), "alice"},
-			"first of headers": {authRequest("/items/1", "X-Api-Key", "alice-key", "X-Api-Key", "bob-new"), "alice"},
+			{"header", authRequest("/items/1", "X-Api-Key", "alice-key"), "alice"},
+			{"header case", authRequest("/items/1", "x-api-key", "bob-old"), "bob"},
+			{"rotated", authRequest("/items/1", "X-Api-Key", "bob-new"), "bob"},
+			{"query", authRequest("/items/1?api_key=alice-key"), "alice"},
+			{"header first", authRequest("/items/1?api_key=wrong", "X-Api-Key", "bob-new"), "bob"},
+			{"empty header", authRequest("/items/1?api_key=alice-key", "X-Api-Key", ""), "alice"},
+			{"first of headers", authRequest("/items/1", "X-Api-Key", "alice-key", "X-Api-Key", "bob-new"), "alice"},
 		} {
-			result := authServe(t, tc.req, m)
-			testutil.Equal(t, name+" status", result.rec.Code, http.StatusNoContent)
-			testutil.Equal(t, name+" served", result.served, true)
-			testutil.Equal(t, name+" principal", result.principal, tc.principal)
-			testutil.Equal(t, name+" has principal", result.hasPrinc, true)
+			t.Run(tc.name, func(t *testing.T) {
+				result := authServe(t, tc.req, m)
+				testutil.Equal(t, "status", result.rec.Code, http.StatusNoContent)
+				testutil.Equal(t, "served", result.served, true)
+				testutil.Equal(t, "principal", result.principal, tc.principal)
+				testutil.Equal(t, "has principal", result.hasPrinc, true)
+				testutil.Equal(t, "source", result.source, apikey.PrincipalSource)
+			})
 		}
 	})
 
@@ -154,13 +179,16 @@ func Test_Apikey(t *testing.T) {
 	t.Run("should answer a request without key with a 401", func(t *testing.T) {
 		m, err := createApikey(t, container.Bag{apikey.ConfigFieldKeys: keys, apikey.ConfigFieldQuery: "api_key"}, nil)
 		testutil.NoError(t, err)
-		for name, req := range map[string]*http.Request{
-			"none":         authRequest("/items/1"),
-			"empty header": authRequest("/items/1", "X-Api-Key", ""),
-			"empty query":  authRequest("/items/1?api_key="),
+		for _, tc := range []struct {
+			name string
+			req  *http.Request
+		}{
+			{"none", authRequest("/items/1")},
+			{"empty header", authRequest("/items/1", "X-Api-Key", "")},
+			{"empty query", authRequest("/items/1?api_key=")},
 		} {
-			t.Run(name, func(t *testing.T) {
-				assertProblem(t, authServe(t, req, m), http.StatusUnauthorized, "missing api key", "WWW-Authenticate", apikey.Challenge)
+			t.Run(tc.name, func(t *testing.T) {
+				assertProblem(t, authServe(t, tc.req, m), http.StatusUnauthorized, "missing api key", "WWW-Authenticate", apikey.Challenge)
 			})
 		}
 	})
@@ -168,17 +196,20 @@ func Test_Apikey(t *testing.T) {
 	t.Run("should answer an unknown key with a 401", func(t *testing.T) {
 		m, err := createApikey(t, container.Bag{apikey.ConfigFieldKeys: keys, apikey.ConfigFieldQuery: "api_key"}, nil)
 		testutil.NoError(t, err)
-		for name, req := range map[string]*http.Request{
-			"unknown":    authRequest("/items/1", "X-Api-Key", "mallory"),
-			"prefix":     authRequest("/items/1", "X-Api-Key", "alice-ke"),
-			"longer":     authRequest("/items/1", "X-Api-Key", "alice-key "),
-			"case":       authRequest("/items/1", "X-Api-Key", "ALICE-KEY"),
-			"name":       authRequest("/items/1", "X-Api-Key", "alice"),
-			"query":      authRequest("/items/1?api_key=mallory"),
-			"bad header": authRequest("/items/1?api_key=alice-key", "X-Api-Key", "mallory"),
+		for _, tc := range []struct {
+			name string
+			req  *http.Request
+		}{
+			{"unknown", authRequest("/items/1", "X-Api-Key", "mallory")},
+			{"prefix", authRequest("/items/1", "X-Api-Key", "alice-ke")},
+			{"longer", authRequest("/items/1", "X-Api-Key", "alice-key ")},
+			{"case", authRequest("/items/1", "X-Api-Key", "ALICE-KEY")},
+			{"name", authRequest("/items/1", "X-Api-Key", "alice")},
+			{"query", authRequest("/items/1?api_key=mallory")},
+			{"bad header", authRequest("/items/1?api_key=alice-key", "X-Api-Key", "mallory")},
 		} {
-			t.Run(name, func(t *testing.T) {
-				assertProblem(t, authServe(t, req, m), http.StatusUnauthorized, "invalid api key", "WWW-Authenticate", apikey.Challenge)
+			t.Run(tc.name, func(t *testing.T) {
+				assertProblem(t, authServe(t, tc.req, m), http.StatusUnauthorized, "invalid api key", "WWW-Authenticate", apikey.Challenge)
 			})
 		}
 	})

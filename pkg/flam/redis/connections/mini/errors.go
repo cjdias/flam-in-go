@@ -19,6 +19,18 @@ var (
 	ErrStart = errors.New("unable to start mini redis server")
 )
 
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
+	message string,
+	id string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
 // newErrStart returns the error wrapping ErrStart, joined with the error
 // of the server, with the message and the ErrorFieldID and
 // ErrorFieldAddress context fields.

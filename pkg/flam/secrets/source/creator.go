@@ -85,11 +85,10 @@ func (c *creator) Create(
 		}
 		stores, err := c.factory()
 		if err != nil {
-			return nil, newErr(ErrMissingFactory, creatorCreateMessage, id, err)
+			return nil, newErrMissingFactory(creatorCreateMessage, id, err)
 		}
 		if s.store, err = stores.Get(storeID); err != nil {
-			return nil, newErr(ErrStore, creatorCreateMessage, id, err).
-				With(ErrorFieldStore, storeID)
+			return nil, newErrStore(creatorCreateMessage, id, storeID, err)
 		}
 		if s.bag, err = s.load(creatorCreateMessage); err != nil {
 			return nil, err

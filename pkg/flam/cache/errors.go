@@ -61,21 +61,69 @@ var (
 	ErrLoadPanic = errors.New("cache loader load function panicked")
 )
 
-// newErrLoader returns the error wrapping the cause with the message, and
-// the ErrorFieldID context field of the adaptor, and the ErrorFieldKey
-// one when the key is known.
-func newErrLoader(
-	cause error,
+// newErrNilAdaptor returns the error wrapping ErrNilAdaptor with the
+// message.
+func newErrNilAdaptor(
+	message string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilAdaptor, message)
+}
+
+// newErrNilLoad returns the error wrapping ErrNilLoad with the message and
+// the ErrorFieldID context field of the adaptor.
+func newErrNilLoad(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilLoad, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrNotKeyed returns the error wrapping ErrNotKeyed with the message
+// and the ErrorFieldID context field of the adaptor.
+func newErrNotKeyed(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNotKeyed, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrNilObject returns the error wrapping ErrNilObject with the message
+// and the ErrorFieldID context field of the adaptor.
+func newErrNilObject(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilObject, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrNotFound returns the error wrapping ErrNotFound with the message,
+// the ErrorFieldID context field of the adaptor and the ErrorFieldKey one.
+func newErrNotFound(
 	message string,
 	id string,
 	key string,
 ) *flam.Error {
-	e := flam.NewWrappedError(cause, message).
-		With(ErrorFieldID, id)
-	if key != "" {
-		e = e.With(ErrorFieldKey, key)
-	}
-	return e
+	return flam.NewWrappedError(ErrNotFound, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key)
+}
+
+// newErrLoadPanic returns the error wrapping ErrLoadPanic with the
+// message, the ErrorFieldID context field of the adaptor, the
+// ErrorFieldKey one and the ErrorFieldPanic one of the recovered value.
+func newErrLoadPanic(
+	message string,
+	id string,
+	key string,
+	recovered any,
+) *flam.Error {
+	return flam.NewWrappedError(ErrLoadPanic, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key).
+		With(ErrorFieldPanic, recovered)
 }
 
 // newErrInvalidOption returns the error wrapping ErrInvalidOption with
@@ -88,4 +136,22 @@ func newErrInvalidOption(
 	return flam.NewWrappedError(ErrInvalidOption, loaderNewMessage).
 		With(ErrorFieldID, id).
 		With(ErrorFieldOption, option)
+}
+
+// newErrWrapped returns the error wrapping err with the message, the
+// ErrorFieldID context field of the adaptor, and the ErrorFieldKey one
+// when the key is known: the error of the key function, or of the done
+// context.
+func newErrWrapped(
+	message string,
+	id string,
+	key string,
+	err error,
+) *flam.Error {
+	e := flam.NewWrappedError(err, message).
+		With(ErrorFieldID, id)
+	if key != "" {
+		e = e.With(ErrorFieldKey, key)
+	}
+	return e
 }

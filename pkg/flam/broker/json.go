@@ -19,13 +19,11 @@ func PublishJSON(
 	headers map[string]string,
 ) error {
 	if b == nil {
-		return newErr(ErrNilBroker, publishJSONMessage, nil).
-			With(ErrorFieldTopic, topic)
+		return newErrNilBroker(publishJSONMessage, topic)
 	}
 	payload, err := json.Marshal(value)
 	if err != nil {
-		return newErr(ErrEncode, publishJSONMessage, err).
-			With(ErrorFieldTopic, topic)
+		return newErrEncode(publishJSONMessage, topic, err)
 	}
 	return b.Publish(ctx, topic, payload, headers)
 }
@@ -47,18 +45,14 @@ func SubscribeJSON[T any](
 ) (flam.IBrokerSubscription, error) {
 	switch {
 	case b == nil:
-		return nil, newErr(ErrNilBroker, subscribeJSONMessage, nil).
-			With(ErrorFieldTopic, topic)
+		return nil, newErrNilBroker(subscribeJSONMessage, topic)
 	case handler == nil:
-		return nil, newErr(ErrNilHandler, subscribeJSONMessage, nil).
-			With(ErrorFieldTopic, topic)
+		return nil, newErrNilHandler(subscribeJSONMessage, topic)
 	}
 	return b.Subscribe(ctx, topic, func(ctx context.Context, msg flam.IBrokerMessage) error {
 		var value T
 		if err := json.Unmarshal(msg.Payload(), &value); err != nil {
-			return newErr(ErrDecode, subscribeJSONMessage, err).
-				With(ErrorFieldTopic, msg.Topic()).
-				With(ErrorFieldMessage, msg.Id())
+			return newErrDecode(subscribeJSONMessage, msg.Topic(), msg.Id(), err)
 		}
 		return handler(ctx, msg, value)
 	})

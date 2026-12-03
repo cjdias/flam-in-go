@@ -51,22 +51,26 @@ func with(values map[string]any, id string, fields container.Bag) map[string]any
 
 func Test_Declarations(t *testing.T) {
 	t.Run("should have the documented sentinel messages", func(t *testing.T) {
-		for err, text := range map[error]string{
-			scheduler.ErrInvalidJob:   "invalid scheduled job",
-			scheduler.ErrDuplicateJob: "scheduled job id already in use",
-			scheduler.ErrInvalidField: "invalid scheduled job field",
-			scheduler.ErrLocker:       "unable to get scheduled job locker",
-			scheduler.ErrRunning:      "scheduler running",
-			scheduler.ErrClosed:       "scheduler closed",
-			scheduler.ErrSchedule:     "unable to schedule job",
-			scheduler.ErrJob:          "scheduled job failed",
-			scheduler.ErrPanic:        "scheduled job panicked",
-			scheduler.ErrExit:         "scheduled job exited",
-			scheduler.ErrTimeout:      "scheduled job timed out",
-			scheduler.ErrLock:         "unable to lock scheduled job",
+		for _, c := range []struct {
+			err  error
+			text string
+		}{
+			{scheduler.ErrInvalidJob, "invalid scheduled job"},
+			{scheduler.ErrDuplicateJob, "scheduled job id already in use"},
+			{scheduler.ErrInvalidField, "invalid scheduled job field"},
+			{scheduler.ErrLocker, "unable to get scheduled job locker"},
+			{scheduler.ErrRunning, "scheduler running"},
+			{scheduler.ErrClosed, "scheduler closed"},
+			{scheduler.ErrSchedule, "unable to schedule job"},
+			{scheduler.ErrJob, "scheduled job failed"},
+			{scheduler.ErrPanic, "scheduled job panicked"},
+			{scheduler.ErrExit, "scheduled job exited"},
+			{scheduler.ErrTimeout, "scheduled job timed out"},
+			{scheduler.ErrLock, "unable to lock scheduled job"},
+			{scheduler.ErrLockLost, "scheduled job lock lost"},
 		} {
-			testutil.Equal(t, "sentinel", err.Error(), text)
-			testutil.Equal(t, "unwrap", errors.Unwrap(err), nil)
+			testutil.Equal(t, "sentinel", c.err.Error(), c.text)
+			testutil.Equal(t, "unwrap", errors.Unwrap(c.err), nil)
 		}
 	})
 
@@ -75,6 +79,7 @@ func Test_Declarations(t *testing.T) {
 			{scheduler.ProcessId, "scheduler"},
 			{scheduler.JobGroup, "flam.scheduler.jobs"},
 			{scheduler.JobConfigPath, "flam.scheduler.jobs"},
+			{scheduler.JobDefaultsConfigPath, "flam.scheduler.defaults.jobs"},
 			{scheduler.LogChannelConfigPath, "flam.scheduler.log.channel"},
 			{scheduler.TriggerIdPrefix, "flam.scheduler.jobs."},
 			{scheduler.DefaultLogChannel, "flam.scheduler"},
@@ -239,6 +244,8 @@ func Test_Configuration(t *testing.T) {
 			{"locker not a string", with(hourly("a"), "a", container.Bag{"singleton": true, "locker": 1}), "locker"},
 			{"lock ttl not a duration", with(hourly("a"), "a", container.Bag{"singleton": true, "lock_ttl": "x"}), "lock_ttl"},
 			{"lock ttl too short", with(hourly("a"), "a", container.Bag{"singleton": true, "lock_ttl": "999us"}), "lock_ttl"},
+			{"lock ttl shorter than the timeout", with(hourly("a"), "a",
+				container.Bag{"singleton": true, "timeout": "5m", "lock_ttl": "4m"}), "lock_ttl"},
 		}
 		for _, s := range scenarios {
 			t.Run(s.name, func(t *testing.T) {
@@ -251,22 +258,53 @@ func Test_Configuration(t *testing.T) {
 
 	t.Run("should refuse an invalid default", func(t *testing.T) {
 		scenarios := []struct {
+			name  string
 			path  string
 			value any
 			field string
 		}{
-			{scheduler.DefaultLocationConfigPath, 1, "location"},
-			{scheduler.DefaultTimeoutConfigPath, "-5s", "timeout"},
-			{scheduler.DefaultLockerConfigPath, 1, "locker"},
-			{scheduler.DefaultLockTTLConfigPath, "0s", "lock_ttl"},
+			{"location not a string", scheduler.DefaultLocationConfigPath, 1, "location"},
+			{"negative timeout", scheduler.DefaultTimeoutConfigPath, "-5s", "timeout"},
+			{"locker not a string", scheduler.DefaultLockerConfigPath, 1, "locker"},
+			{"zero lock ttl", scheduler.DefaultLockTTLConfigPath, "0s", "lock_ttl"},
+			{"lock ttl shorter than the timeout", scheduler.DefaultLockTTLConfigPath, "30s", "lock_ttl"},
 		}
 		for _, s := range scenarios {
-			t.Run(s.field, func(t *testing.T) {
+			t.Run(s.name, func(t *testing.T) {
 				values := with(hourly("a"), "a", container.Bag{"singleton": true})
+				values[scheduler.DefaultTimeoutConfigPath] = "1m"
 				values[s.path] = s.value
 				err := provideErr(t, options{values: values, jobs: []flam.IScheduledJob{newJob("a", nil)}})
 				testutil.Error(t, errorOf(t, err), scheduler.ErrInvalidField,
 					message+": invalid scheduled job field", map[string]any{"id": "a", "field": s.field})
+			})
+		}
+	})
+
+	t.Run("should refuse an invalid schedule", func(t *testing.T) {
+		scenarios := []struct {
+			name   string
+			values map[string]any
+		}{
+			{"invalid expression", with(hourly("a"), "a", container.Bag{"schedule": "not a schedule"})},
+			{"seconds without option", with(hourly("a"), "a", container.Bag{"schedule": "0 * * * * *"})},
+			{"unknown location", with(hourly("a"), "a", container.Bag{"location": "Nowhere/City"})},
+			{"unknown default location", map[string]any{
+				path: container.Bag{"schedule": "@hourly"}, scheduler.DefaultLocationConfigPath: "Nowhere/City",
+			}},
+			{"inactive job", with(hourly("a"), "a", container.Bag{"schedule": "61 * * * *", "active": false})},
+		}
+		for _, s := range scenarios {
+			t.Run(s.name, func(t *testing.T) {
+				err := errorOf(t, provideErr(t, options{values: s.values, jobs: []flam.IScheduledJob{newJob("a", nil)}}))
+				if !errors.Is(err, scheduler.ErrSchedule) || !errors.Is(err, trigger.ErrInvalidSchedule) {
+					t.Fatalf("error = %v, want ErrSchedule and ErrInvalidSchedule", err)
+				}
+				prefix := message + ": unable to schedule job: unable to validate cron schedule: invalid trigger schedule: "
+				if !strings.HasPrefix(err.Error(), prefix) {
+					t.Fatalf("Error() = %q, want the prefix %q", err.Error(), prefix)
+				}
+				testutil.Context(t, asFlamError(t, err), map[string]any{"id": "a"})
 			})
 		}
 	})
@@ -453,19 +491,29 @@ func Test_Run(t *testing.T) {
 	})
 
 	t.Run("should fail when a trigger cannot be created, closing the others", func(t *testing.T) {
-		values := with(hourly("a", "b"), "b", container.Bag{"schedule": "not a schedule"})
-		p, clock := newProcess(t, options{values: values,
+		a, clock := newApp(t, options{values: hourly("a", "b"),
 			jobs: []flam.IScheduledJob{newJob("a", nil), newJob("b", nil)}})
-		err := p.Run(context.Background())
-		if !errors.Is(err, scheduler.ErrSchedule) || !errors.Is(err, trigger.ErrInvalidSchedule) {
-			t.Fatalf("Run() = %v, want ErrSchedule and ErrInvalidSchedule", err)
+		ps, err := processes(a)
+		testutil.NoError(t, err)
+		p := ps[0]
+		t.Cleanup(func() { _ = p.Close() })
+		// a trigger of the id of b, holding it, so that its trigger cannot be
+		// created
+		testutil.NoError(t, a.Invoke(func(f flam.ICronTriggerFactory) error {
+			_, err := f.NewCron(scheduler.TriggerIdPrefix+"b", flam.CronSchedule{Spec: "@yearly"}, func() error { return nil })
+			return err
+		}))
+		timers(t, clock, 1)
+
+		err = p.Run(context.Background())
+		if !errors.Is(err, scheduler.ErrSchedule) || !errors.Is(err, trigger.ErrDuplicateID) {
+			t.Fatalf("Run() = %v, want ErrSchedule and ErrDuplicateID", err)
 		}
 		testutil.Context(t, asFlamError(t, err), map[string]any{"id": "b"})
-		if !strings.HasPrefix(err.Error(), "unable to run scheduler: unable to schedule job: ") {
-			t.Fatalf("Error() = %q", err.Error())
-		}
+		testutil.Equal(t, "Error()", err.Error(),
+			"unable to run scheduler: unable to schedule job: unable to create cron trigger: trigger id already in use")
 		testutil.Equal(t, "IsRunning()", p.IsRunning(), false)
-		testutil.Equal(t, "timers", clock.Timers(), 0)
+		testutil.Equal(t, "timers", clock.Timers(), 1)
 	})
 }
 
@@ -487,6 +535,7 @@ func Test_Close(t *testing.T) {
 		var ended atomic.Bool
 		j := newJob("a", func(ctx context.Context) error {
 			<-ctx.Done()
+			// a slow ending, which Close returning after it shows waited for
 			time.Sleep(quiet)
 			ended.Store(true)
 			return ctx.Err()
@@ -649,6 +698,84 @@ func Test_Failures(t *testing.T) {
 		}
 	})
 
+	t.Run("should return the failure of the last run of each job once stopped", func(t *testing.T) {
+		var n atomic.Int32
+		a := newJob("a", func(context.Context) error {
+			if n.Add(1) == 1 {
+				panic("boom")
+			}
+			return errBoom
+		})
+		b := newJob("b", func(context.Context) error { return errBoom })
+		values := with(hourly("a", "b"), "b", container.Bag{"schedule": "30 * * * *"})
+		p, clock := newProcess(t, options{values: values, jobs: []flam.IScheduledJob{a, b}})
+		_, result := run(t, p)
+		timers(t, clock, 2)
+		clock.Advance(30 * time.Minute)
+		receive(t, "run of b", b.runs)
+		timers(t, clock, 2)
+		clock.Advance(30 * time.Minute)
+		receive(t, "first run of a", a.runs)
+		timers(t, clock, 2)
+		clock.Advance(time.Hour)
+		receive(t, "second run of b", b.runs)
+		receive(t, "second run of a", a.runs)
+		timers(t, clock, 2)
+
+		testutil.NoError(t, p.Close())
+		err := receive(t, "result", result)
+		if !errors.Is(err, scheduler.ErrJob) || !errors.Is(err, errBoom) || errors.Is(err, scheduler.ErrPanic) {
+			t.Fatalf("Run() = %v, want the last failures, ErrJob and boom, but not ErrPanic", err)
+		}
+		testutil.Equal(t, "Error()", err.Error(), "unable to run scheduled job: scheduled job failed: boom\n"+
+			"unable to run scheduled job: scheduled job failed: boom")
+		var joined interface{ Unwrap() []error }
+		if !errors.As(err, &joined) || len(joined.Unwrap()) != 2 {
+			t.Fatalf("Run() = %v, want two failures joined", err)
+		}
+		testutil.Context(t, asFlamError(t, joined.Unwrap()[0]), map[string]any{"id": "a"})
+		testutil.Context(t, asFlamError(t, joined.Unwrap()[1]), map[string]any{"id": "b"})
+	})
+
+	t.Run("should forget the failure of a job that ran fine since", func(t *testing.T) {
+		var n atomic.Int32
+		j := newJob("a", func(context.Context) error {
+			if n.Add(1) == 1 {
+				return errBoom
+			}
+			return nil
+		})
+		p, clock := newProcess(t, options{values: hourly("a"), jobs: []flam.IScheduledJob{j}})
+		_, result := run(t, p)
+		for i := range 2 {
+			timers(t, clock, 1)
+			clock.Advance(time.Hour)
+			receive(t, fmt.Sprintf("run %d", i), j.runs)
+		}
+		timers(t, clock, 1)
+		testutil.NoError(t, p.Close())
+		testutil.NoError(t, receive(t, "result", result))
+	})
+
+	t.Run("should forget the failures of a previous run of the scheduler", func(t *testing.T) {
+		j := newJob("a", func(context.Context) error { return errBoom })
+		p, clock := newProcess(t, options{values: hourly("a"), jobs: []flam.IScheduledJob{j}})
+		cancel, result := run(t, p)
+		timers(t, clock, 1)
+		clock.Advance(time.Hour)
+		receive(t, "run", j.runs)
+		timers(t, clock, 1)
+		cancel()
+		if err := receive(t, "first result", result); !errors.Is(err, errBoom) {
+			t.Fatalf("Run() = %v, want boom", err)
+		}
+
+		_, result = run(t, p)
+		timers(t, clock, 1)
+		testutil.NoError(t, p.Close())
+		testutil.NoError(t, receive(t, "second result", result))
+	})
+
 	t.Run("should run without logger", func(t *testing.T) {
 		j := newJob("a", func(context.Context) error { return errBoom })
 		p, clock := newProcess(t, options{values: hourly("a"), jobs: []flam.IScheduledJob{j}})
@@ -757,7 +884,7 @@ func Test_Singleton(t *testing.T) {
 		clock.Advance(time.Hour)
 		log.next(t, flam.LogInfo, "scheduled job started", "a")
 		log.next(t, flam.LogInfo, "scheduled job done", "a")
-		eventually(t, "released", func() bool { _, released, _ := l.calls(); return len(released) == 1 })
+		testutil.Eventually(t, "released", patience, func() bool { _, released, _ := l.calls(); return len(released) == 1 })
 
 		testutil.Equal(t, "held during the run", held.Load(), true)
 		tries, released, releaseErrs := l.calls()
@@ -807,6 +934,76 @@ func Test_Singleton(t *testing.T) {
 			"unable to run scheduled job: unable to lock scheduled job: boom", map[string]any{"id": "a"})
 	})
 
+	t.Run("should cancel the context of the run once the lock is lost", func(t *testing.T) {
+		l := newLocker()
+		j := newJob("a", func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
+		log, clock := singleton(t, j, l, container.Bag{}, nil)
+		clock.Advance(time.Hour)
+		ctx := receive(t, "run", j.runs)
+		log.next(t, flam.LogInfo, "scheduled job started", "a")
+		staysQuiet(t, "early cancel", ctx.Done())
+		l.lose()
+
+		err := log.failure(t, "a")
+		testutil.Error(t, err, scheduler.ErrLockLost,
+			"unable to run scheduled job: scheduled job lock lost: unable to run scheduled job: scheduled job failed: context canceled",
+			map[string]any{"id": "a"})
+		if !errors.Is(err, scheduler.ErrJob) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("failure = %v, want ErrJob and context.Canceled", err)
+		}
+		testutil.Error(t, context.Cause(ctx), scheduler.ErrLockLost,
+			"unable to run scheduled job: scheduled job lock lost", map[string]any{"id": "a"})
+		testutil.Eventually(t, "released", patience, func() bool { _, released, _ := l.calls(); return len(released) == 1 })
+	})
+
+	t.Run("should signal a lost lock though the job returned nil", func(t *testing.T) {
+		l := newLocker()
+		j := newJob("a", func(ctx context.Context) error { <-ctx.Done(); return nil })
+		log, clock := singleton(t, j, l, container.Bag{}, nil)
+		clock.Advance(time.Hour)
+		receive(t, "run", j.runs)
+		log.next(t, flam.LogInfo, "scheduled job started", "a")
+		l.lose()
+		testutil.Error(t, log.failure(t, "a"), scheduler.ErrLockLost,
+			"unable to run scheduled job: scheduled job lock lost", map[string]any{"id": "a"})
+	})
+
+	t.Run("should return the failures of the lock once stopped, but not the skips", func(t *testing.T) {
+		scenarios := []struct {
+			name    string
+			prepare func(l *locker)
+			want    error
+		}{
+			{"acquire", func(l *locker) { l.tryErr = errBoom }, scheduler.ErrLock},
+			{"release", func(l *locker) { l.releaseErr = errBoom }, scheduler.ErrLock},
+			{"skip", func(l *locker) { l.hold("flam.scheduler.jobs.a", true) }, nil},
+		}
+		for _, sc := range scenarios {
+			t.Run(sc.name, func(t *testing.T) {
+				l := newLocker()
+				sc.prepare(l)
+				values := with(hourly("a"), "a", container.Bag{"singleton": true, "locker": "main"})
+				f := &lockers{lockers: map[string]flam.ILocker{"main": l}}
+				log := newLogger()
+				p, clock := newProcess(t, options{values: values, jobs: []flam.IScheduledJob{newJob("a", nil)},
+					logger: log, lockers: f})
+				_, result := run(t, p)
+				timers(t, clock, 1)
+				clock.Advance(time.Hour)
+				testutil.Eventually(t, "tried", patience, func() bool { tries, _, _ := l.calls(); return len(tries) == 1 })
+				timers(t, clock, 1)
+				testutil.NoError(t, p.Close())
+				err := receive(t, "result", result)
+				if sc.want == nil {
+					testutil.NoError(t, err)
+					return
+				}
+				testutil.Error(t, err, sc.want,
+					"unable to run scheduled job: unable to lock scheduled job: boom", map[string]any{"id": "a"})
+			})
+		}
+	})
+
 	t.Run("should release the lock of a job that panicked", func(t *testing.T) {
 		l := newLocker()
 		j := newJob("a", func(context.Context) error { panic("boom") })
@@ -816,7 +1013,7 @@ func Test_Singleton(t *testing.T) {
 		if err := log.failure(t, "a"); !errors.Is(err, scheduler.ErrPanic) {
 			t.Fatalf("failure = %v, want ErrPanic", err)
 		}
-		eventually(t, "released", func() bool { _, released, _ := l.calls(); return len(released) == 1 })
+		testutil.Eventually(t, "released", patience, func() bool { _, released, _ := l.calls(); return len(released) == 1 })
 	})
 
 	t.Run("should take the lock ttl of its field, its default, or the timeout", func(t *testing.T) {
@@ -826,9 +1023,10 @@ func Test_Singleton(t *testing.T) {
 			values map[string]any
 			ttl    time.Duration
 		}{
-			{"field", container.Bag{"lock_ttl": "10s", "timeout": "5m"}, nil, 10 * time.Second},
+			{"field", container.Bag{"lock_ttl": "10m", "timeout": "5m"}, nil, 10 * time.Minute},
+			{"field as long as the timeout", container.Bag{"lock_ttl": "5m", "timeout": "5m"}, nil, 5 * time.Minute},
 			{"default path", container.Bag{"timeout": "5m"},
-				map[string]any{scheduler.DefaultLockTTLConfigPath: "20s"}, 20 * time.Second},
+				map[string]any{scheduler.DefaultLockTTLConfigPath: "20m"}, 20 * time.Minute},
 			{"timeout", container.Bag{"timeout": "5m"}, nil, 5 * time.Minute},
 			{"built-in", container.Bag{}, nil, time.Minute},
 		}

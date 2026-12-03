@@ -38,18 +38,13 @@ func NewProcess(
 	topic string,
 	handler flam.BrokerHandler,
 ) (flam.IWatchdogProcess, error) {
-	var sentinel error
 	switch {
 	case b == nil:
-		sentinel = ErrNilBroker
+		return nil, newErrNilBrokerProcess(processNewMessage, id, topic)
 	case handler == nil:
-		sentinel = ErrNilHandler
-	default:
-		return &process{id: id, broker: b, topic: topic, handler: handler, stop: make(chan struct{})}, nil
+		return nil, newErrNilHandlerProcess(processNewMessage, id, topic)
 	}
-	return nil, newErr(sentinel, processNewMessage, nil).
-		With(ErrorFieldID, id).
-		With(ErrorFieldTopic, topic)
+	return &process{id: id, broker: b, topic: topic, handler: handler, stop: make(chan struct{})}, nil
 }
 
 // process is the [flam.IWatchdogProcess] returned by [NewProcess].
@@ -91,9 +86,7 @@ func (p *process) Run(
 		return nil
 	case p.running:
 		p.mu.Unlock()
-		return newErr(ErrRunning, processRunMessage, nil).
-			With(ErrorFieldID, p.id).
-			With(ErrorFieldTopic, p.topic)
+		return newErrRunning(processRunMessage, p.id, p.topic)
 	}
 	p.running = true
 	p.mu.Unlock()

@@ -28,15 +28,16 @@
 //     VAULT_TOKEN environment variable, read when the store is created:
 //     the token of the requests, the file being read again on each
 //     request, so that an agent may renew it;
-//   - [ConfigFieldTimeout]: the bound of each request, 10s by default,
-//     zero leaving the context as the only bound;
+//   - [ConfigFieldTimeout]: the bound of each request, positive, 10s by
+//     default;
 //   - [ConfigFieldCAFile]: the PEM file of the certificate authorities
 //     trusted for the server, instead of those of the system, and
 //     [ConfigFieldSkipVerify], disabling the verification of the
 //     certificate of the server, for tests only;
 //   - [ConfigFieldCacheTTL]: how long the fields of a secret are kept,
 //     read from the [github.com/cjdias/flam-in-go/pkg/flam.IClock] of the
-//     container, 30s by default, zero disabling the cache.
+//     container, 30s by default, zero disabling the cache, the callers
+//     reading a secret together sharing a single request in any case.
 //
 // A missing field takes the value stored at its default path, such as
 // [DefaultAddressConfigPath]. A response of status 404, or holding no

@@ -40,10 +40,10 @@ func (b *booter) Boot() error {
 		}
 		source, err := b.sources.Get(id)
 		if err != nil {
-			return newErrBoot(booterBootMessage, id, err)
+			return newErrSource(booterBootMessage, id, err)
 		}
 		if err := b.config.AddSource(source); err != nil {
-			return newErrBoot(booterBootMessage, id, err)
+			return newErrSource(booterBootMessage, id, err)
 		}
 	}
 	return nil

@@ -89,29 +89,42 @@ func (k *keys) Extract(ctx context.Context, carrier propagation.TextMapCarrier) 
 }
 
 func Test_Tracing_Declarations(t *testing.T) {
-	for name, tc := range map[string][2]string{
-		"Id":           {tracing.Id, "tracing"},
-		"Driver":       {tracing.Driver, "flam.grpc.interceptors.driver.tracing"},
-		"ScopeName":    {tracing.ScopeName, "github.com/cjdias/flam-in-go/pkg/flam/grpc/interceptors/tracing"},
-		"ErrorFieldID": {tracing.ErrorFieldID, "id"},
-	} {
-		testutil.Equal(t, name, tc[0], tc[1])
-	}
-	testutil.Equal(t, "ErrMissingTracing", tracing.ErrMissingTracing.Error(), "tracer provider or propagator not provided by the container")
-	testutil.Equal(t, "ErrPanicked", tracing.ErrPanicked.Error(), "grpc handler panicked")
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, tc := range []struct{ name, got, want string }{
+			{"Id", tracing.Id, "tracing"},
+			{"Driver", tracing.Driver, "flam.grpc.interceptors.driver.tracing"},
+			{"ScopeName", tracing.ScopeName, "github.com/cjdias/flam-in-go/pkg/flam/grpc/interceptors/tracing"},
+			{"ErrorFieldID", tracing.ErrorFieldID, "id"},
+		} {
+			testutil.Equal(t, tc.name, tc.got, tc.want)
+		}
+	})
+
+	t.Run("should declare the sentinels with their messages", func(t *testing.T) {
+		testutil.Equal(t, "ErrMissingTracing", tracing.ErrMissingTracing.Error(), "tracer provider or propagator not provided by the container")
+		testutil.Equal(t, "ErrPanicked", tracing.ErrPanicked.Error(), "grpc handler panicked")
+	})
 }
 
 func Test_Tracing_Bundle(t *testing.T) {
 	b := tracing.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.grpc.interceptors.tracing")
 
-	bag := container.Bag{}
-	testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-	testutil.Equal(t, "interceptor", bag.Get(flamgrpc.InterceptorConfigPath+"."+tracing.Id),
-		any(container.Bag{factory.ConfigFieldDriver: tracing.Driver}))
-	if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
-		t.Fatal("Config() did not fail")
-	}
+	t.Run("should identify the bundle", func(t *testing.T) {
+		testutil.Equal(t, "Id()", b.Id(), "flam.grpc.interceptors.tracing")
+	})
+
+	t.Run("should configure the interceptor", func(t *testing.T) {
+		bag := container.Bag{}
+		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
+		testutil.Equal(t, "interceptor", bag.Get(flamgrpc.InterceptorConfigPath+"."+tracing.Id),
+			any(container.Bag{factory.ConfigFieldDriver: tracing.Driver}))
+	})
+
+	t.Run("should fail to configure a conflicting bag", func(t *testing.T) {
+		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
+			t.Fatal("Config() did not fail")
+		}
+	})
 }
 
 func Test_Tracing_Interceptor(t *testing.T) {
@@ -169,32 +182,35 @@ func Test_Tracing_Interceptor(t *testing.T) {
 		testutil.Equal(t, "parent", recorder.Ended()[0].Parent().IsValid(), false)
 	})
 
-	for name, tc := range map[string]struct {
-		err   error
-		code  string
-		error bool
-	}{
-		"CANCELLED":           {status.Error(codes.Canceled, ""), "CANCELLED", false},
-		"NOT_FOUND":           {status.Error(codes.NotFound, ""), "NOT_FOUND", false},
-		"INVALID_ARGUMENT":    {status.Error(codes.InvalidArgument, ""), "INVALID_ARGUMENT", false},
-		"UNAUTHENTICATED":     {status.Error(codes.Unauthenticated, ""), "UNAUTHENTICATED", false},
-		"DEADLINE_EXCEEDED":   {status.Error(codes.DeadlineExceeded, ""), "DEADLINE_EXCEEDED", true},
-		"INTERNAL":            {status.Error(codes.Internal, ""), "INTERNAL", true},
-		"UNKNOWN of an error": {errBoom, "UNKNOWN", true},
-		"an unknown code":     {status.Error(codes.Code(99), ""), "99", false},
-	} {
-		t.Run("should record the code "+name, func(t *testing.T) {
-			i, recorder := traced(t, traceContext)
-			_, err := unary(i, context.Background(), nil, nil, tc.err, false)
-			testutil.Equal(t, "error", err, tc.err)
-			span := recorder.Ended()[0]
-			attributes := spanAttributes(span)
-			testutil.Equal(t, "code", attributes["rpc.response.status_code"], tc.code)
-			_, typed := attributes["error.type"]
-			testutil.Equal(t, "error type", typed, tc.error)
-			testutil.Equal(t, "error status", span.Status().Code == otelcodes.Error, tc.error)
-		})
-	}
+	t.Run("should record the status code of the call", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			err   error
+			code  string
+			error bool
+		}{
+			{"CANCELLED", status.Error(codes.Canceled, ""), "CANCELLED", false},
+			{"NOT_FOUND", status.Error(codes.NotFound, ""), "NOT_FOUND", false},
+			{"INVALID_ARGUMENT", status.Error(codes.InvalidArgument, ""), "INVALID_ARGUMENT", false},
+			{"UNAUTHENTICATED", status.Error(codes.Unauthenticated, ""), "UNAUTHENTICATED", false},
+			{"DEADLINE_EXCEEDED", status.Error(codes.DeadlineExceeded, ""), "DEADLINE_EXCEEDED", true},
+			{"INTERNAL", status.Error(codes.Internal, ""), "INTERNAL", true},
+			{"UNKNOWN of an error", errBoom, "UNKNOWN", true},
+			{"an unknown code", status.Error(codes.Code(99), ""), "99", false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				i, recorder := traced(t, traceContext)
+				_, err := unary(i, context.Background(), nil, nil, tc.err, false)
+				testutil.Equal(t, "error", err, tc.err)
+				span := recorder.Ended()[0]
+				attributes := spanAttributes(span)
+				testutil.Equal(t, "code", attributes["rpc.response.status_code"], tc.code)
+				_, typed := attributes["error.type"]
+				testutil.Equal(t, "error type", typed, tc.error)
+				testutil.Equal(t, "error status", span.Status().Code == otelcodes.Error, tc.error)
+			})
+		}
+	})
 
 	t.Run("should record the panics of the handlers, the panic going on", func(t *testing.T) {
 		i, recorder := traced(t, traceContext)
@@ -227,21 +243,24 @@ func Test_Tracing_Interceptor(t *testing.T) {
 	})
 
 	t.Run("should fail without tracer provider or propagator", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name       string
 			provider   trace.TracerProvider
 			propagator propagation.TextMapPropagator
 		}{
-			"neither":       {nil, nil},
-			"no propagator": {sdktrace.NewTracerProvider(), nil},
-			"no provider":   {nil, traceContext},
+			{"neither", nil, nil},
+			{"no propagator", sdktrace.NewTracerProvider(), nil},
+			{"no provider", nil, traceContext},
 		} {
-			_, err := tracingWith(t, container.Bag{}, tc.provider, tc.propagator)
-			if !errors.Is(err, tracing.ErrMissingTracing) {
-				t.Fatalf("%s: Get() = %v, want ErrMissingTracing", name, err)
-			}
-			testutil.Error(t, errors.Unwrap(err), tracing.ErrMissingTracing,
-				"unable to create tracing grpc interceptor: tracer provider or propagator not provided by the container",
-				map[string]any{tracing.ErrorFieldID: "main"})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := tracingWith(t, container.Bag{}, tc.provider, tc.propagator)
+				if !errors.Is(err, tracing.ErrMissingTracing) {
+					t.Fatalf("Get() = %v, want ErrMissingTracing", err)
+				}
+				testutil.Error(t, errors.Unwrap(err), tracing.ErrMissingTracing,
+					"unable to create tracing grpc interceptor: tracer provider or propagator not provided by the container",
+					map[string]any{tracing.ErrorFieldID: "main"})
+			})
 		}
 	})
 

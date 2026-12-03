@@ -1,7 +1,37 @@
 package postgres
 
+import "github.com/cjdias/flam-in-go/pkg/flam/database"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.database.dialects.postgres"
+
+// Configuration paths of the values taken by the fields missing from a
+// dialect configuration.
+const (
+	// DefaultHostConfigPath is the path of the default of
+	// [ConfigFieldHost], "127.0.0.1" unless changed.
+	DefaultHostConfigPath = database.DialectDefaultsConfigPath + ".postgres.host"
+
+	// DefaultPortConfigPath is the path of the default of
+	// [ConfigFieldPort], 5432 unless changed.
+	DefaultPortConfigPath = database.DialectDefaultsConfigPath + ".postgres.port"
+
+	// DefaultDatabaseConfigPath is the path of the default of
+	// [ConfigFieldDatabase], "flam" unless changed.
+	DefaultDatabaseConfigPath = database.DialectDefaultsConfigPath + ".postgres.database"
+
+	// DefaultUsernameConfigPath is the path of the default of
+	// [ConfigFieldUsername], "postgres" unless changed.
+	DefaultUsernameConfigPath = database.DialectDefaultsConfigPath + ".postgres.username"
+
+	// DefaultPasswordConfigPath is the path of the default of
+	// [ConfigFieldPassword], empty unless changed.
+	DefaultPasswordConfigPath = database.DialectDefaultsConfigPath + ".postgres.password" //nolint:gosec // a configuration path, not a credential
+
+	// DefaultParamsConfigPath is the path of the default of
+	// [ConfigFieldParams], none unless changed.
+	DefaultParamsConfigPath = database.DialectDefaultsConfigPath + ".postgres.params"
+)
 
 // Driver is the driver name of the PostgreSQL dialects, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -30,34 +60,6 @@ const (
 	// ConfigFieldParams is the field holding the parameters of the
 	// connection string, a bag of keywords and values, such as "sslmode".
 	ConfigFieldParams = "params"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// dialect configuration.
-const (
-	// DefaultHostConfigPath is the path of the default of
-	// [ConfigFieldHost], "127.0.0.1" unless changed.
-	DefaultHostConfigPath = "flam.database.defaults.dialects.postgres.host"
-
-	// DefaultPortConfigPath is the path of the default of
-	// [ConfigFieldPort], 5432 unless changed.
-	DefaultPortConfigPath = "flam.database.defaults.dialects.postgres.port"
-
-	// DefaultDatabaseConfigPath is the path of the default of
-	// [ConfigFieldDatabase], "flam" unless changed.
-	DefaultDatabaseConfigPath = "flam.database.defaults.dialects.postgres.database"
-
-	// DefaultUsernameConfigPath is the path of the default of
-	// [ConfigFieldUsername], "postgres" unless changed.
-	DefaultUsernameConfigPath = "flam.database.defaults.dialects.postgres.username"
-
-	// DefaultPasswordConfigPath is the path of the default of
-	// [ConfigFieldPassword], empty unless changed.
-	DefaultPasswordConfigPath = "flam.database.defaults.dialects.postgres.password" //nolint:gosec // a configuration path, not a credential
-
-	// DefaultParamsConfigPath is the path of the default of
-	// [ConfigFieldParams], none unless changed.
-	DefaultParamsConfigPath = "flam.database.defaults.dialects.postgres.params"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.

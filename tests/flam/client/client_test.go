@@ -97,31 +97,49 @@ func newApp(t *testing.T, clients []string, breakers []string) *testutil.App {
 }
 
 func Test_Declarations(t *testing.T) {
-	for name, tc := range map[string][2]string{
-		"ClientConfigPath":         {client.ClientConfigPath, "flam.client.clients"},
-		"ClientCreatorGroup":       {client.ClientCreatorGroup, "flam.client.clients.creator"},
-		"BreakerConfigPath":        {client.BreakerConfigPath, "flam.client.breakers"},
-		"BreakerCreatorGroup":      {client.BreakerCreatorGroup, "flam.client.breakers.creator"},
-		"DefaultBreakerConfigPath": {client.DefaultBreakerConfigPath, "flam.client.defaults.clients.breaker"},
-	} {
-		testutil.Equal(t, name, tc[0], tc[1])
-	}
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, tc := range []struct{ name, got, want string }{
+			{"ClientConfigPath", client.ClientConfigPath, "flam.client.clients"},
+			{"ClientDefaultsConfigPath", client.ClientDefaultsConfigPath, "flam.client.defaults.clients"},
+			{"ClientCreatorGroup", client.ClientCreatorGroup, "flam.client.clients.creator"},
+			{"BreakerConfigPath", client.BreakerConfigPath, "flam.client.breakers"},
+			{"BreakerDefaultsConfigPath", client.BreakerDefaultsConfigPath, "flam.client.defaults.breakers"},
+			{"BreakerCreatorGroup", client.BreakerCreatorGroup, "flam.client.breakers.creator"},
+			{"DefaultBreakerConfigPath", client.DefaultBreakerConfigPath, "flam.client.defaults.clients.breaker"},
+		} {
+			testutil.Equal(t, tc.name, tc.got, tc.want)
+		}
+	})
 }
 
 func Test_ClientCircuitState(t *testing.T) {
-	for state, want := range map[flam.ClientCircuitState]string{
-		flam.ClientCircuitClosed:       "closed",
-		flam.ClientCircuitOpen:         "open",
-		flam.ClientCircuitHalfOpen:     "half-open",
-		flam.ClientCircuitState(-1):    "unknown",
-		flam.ClientCircuitHalfOpen + 1: "unknown",
-	} {
-		testutil.Equal(t, "String()", state.String(), want)
-	}
-	testutil.Equal(t, "states", []flam.ClientCircuitState{flam.ClientCircuitClosed, flam.ClientCircuitOpen, flam.ClientCircuitHalfOpen},
-		[]flam.ClientCircuitState{0, 1, 2})
-	testutil.Equal(t, "outcomes", []flam.ClientOutcome{flam.ClientOutcomeSuccess, flam.ClientOutcomeFailure, flam.ClientOutcomeIgnored},
-		[]flam.ClientOutcome{0, 1, 2})
+	t.Run("should name the states", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			state flam.ClientCircuitState
+			want  string
+		}{
+			{"closed", flam.ClientCircuitClosed, "closed"},
+			{"open", flam.ClientCircuitOpen, "open"},
+			{"half open", flam.ClientCircuitHalfOpen, "half-open"},
+			{"below the states", flam.ClientCircuitState(-1), "unknown"},
+			{"above the states", flam.ClientCircuitHalfOpen + 1, "unknown"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "String()", tc.state.String(), tc.want)
+			})
+		}
+	})
+
+	t.Run("should number the states from zero", func(t *testing.T) {
+		testutil.Equal(t, "states", []flam.ClientCircuitState{flam.ClientCircuitClosed, flam.ClientCircuitOpen, flam.ClientCircuitHalfOpen},
+			[]flam.ClientCircuitState{0, 1, 2})
+	})
+
+	t.Run("should number the outcomes from zero", func(t *testing.T) {
+		testutil.Equal(t, "outcomes", []flam.ClientOutcome{flam.ClientOutcomeSuccess, flam.ClientOutcomeFailure, flam.ClientOutcomeIgnored},
+			[]flam.ClientOutcome{0, 1, 2})
+	})
 }
 
 func Test_Bundle(t *testing.T) {

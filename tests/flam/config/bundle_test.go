@@ -173,14 +173,21 @@ func Test_Bundle(t *testing.T) {
 
 	t.Run("should return the error of the application", func(t *testing.T) {
 		boom := errors.New("boom")
-		for name, b := range map[string]flam.IBundle{
-			"config": config.NewBundle(), "parsers": parsers.NewBundle(), "sources": sources.NewBundle(),
+		for _, tc := range []struct {
+			name   string
+			bundle flam.IBundle
+		}{
+			{"config", config.NewBundle()},
+			{"parsers", parsers.NewBundle()},
+			{"sources", sources.NewBundle()},
 		} {
-			app := testutil.NewApp()
-			app.Fail = func(string) error { return boom }
-			if err := b.Register(app); !errors.Is(err, boom) {
-				t.Errorf("%s Register() = %v, want boom", name, err)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				app := testutil.NewApp()
+				app.Fail = func(string) error { return boom }
+				if err := tc.bundle.Register(app); !errors.Is(err, boom) {
+					t.Errorf("Register() = %v, want boom", err)
+				}
+			})
 		}
 	})
 }

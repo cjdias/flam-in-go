@@ -21,7 +21,7 @@ func NewCheck(
 		return nil, err
 	}
 	if fn == nil {
-		return nil, newErr(ErrNilCheck, checkNewMessage, id, nil)
+		return nil, newErrNilCheck(checkNewMessage, id)
 	}
 	return &check{id: id, kind: kind, fn: fn}, nil
 }
@@ -82,10 +82,9 @@ func validate(
 ) error {
 	switch {
 	case id == "":
-		return newErr(ErrInvalidID, message, id, nil)
+		return newErrInvalidID(message, id)
 	case !validKind(kind):
-		return newErr(ErrInvalidKind, message, id, nil).
-			With(ErrorFieldKind, int(kind))
+		return newErrInvalidKind(message, id, int(kind))
 	}
 	return nil
 }

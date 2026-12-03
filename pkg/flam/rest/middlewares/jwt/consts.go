@@ -2,10 +2,57 @@ package jwt
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/rest"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.rest.middlewares.jwt"
+
+// Configuration paths of the values taken by the fields missing from a
+// middleware configuration. The secret, the public keys and the URLs have
+// none, as they belong to each middleware.
+const (
+	// DefaultAlgorithmsConfigPath is the path of the default of
+	// [ConfigFieldAlgorithms], "HS256" unless changed.
+	DefaultAlgorithmsConfigPath = rest.MiddlewareDefaultsConfigPath + ".jwt.algorithms"
+
+	// DefaultIssuerConfigPath is the path of the default of
+	// [ConfigFieldIssuer], empty unless changed.
+	DefaultIssuerConfigPath = rest.MiddlewareDefaultsConfigPath + ".jwt.issuer"
+
+	// DefaultAudienceConfigPath is the path of the default of
+	// [ConfigFieldAudience], empty unless changed.
+	DefaultAudienceConfigPath = rest.MiddlewareDefaultsConfigPath + ".jwt.audience"
+
+	// DefaultLeewayConfigPath is the path of the default of
+	// [ConfigFieldLeeway], "0s" unless changed.
+	DefaultLeewayConfigPath = rest.MiddlewareDefaultsConfigPath + ".jwt.leeway"
+
+	// DefaultOptionalConfigPath is the path of the default of
+	// [ConfigFieldOptional], false unless changed.
+	DefaultOptionalConfigPath = rest.MiddlewareDefaultsConfigPath + ".jwt.optional"
+
+	// DefaultRequireExpirationConfigPath is the path of the default of
+	// [ConfigFieldRequireExpiration], true unless changed.
+	DefaultRequireExpirationConfigPath = rest.MiddlewareDefaultsConfigPath + ".jwt.require_expiration"
+
+	// DefaultJWKSRefreshConfigPath is the path of the default of
+	// [ConfigFieldJWKSRefresh], "1h" unless changed.
+	DefaultJWKSRefreshConfigPath = rest.MiddlewareDefaultsConfigPath + ".jwt.jwks_refresh"
+
+	// DefaultJWKSMinRefreshConfigPath is the path of the default of
+	// [ConfigFieldJWKSMinRefresh], "1m" unless changed.
+	DefaultJWKSMinRefreshConfigPath = rest.MiddlewareDefaultsConfigPath + ".jwt.jwks_min_refresh"
+
+	// DefaultJWKSTimeoutConfigPath is the path of the default of
+	// [ConfigFieldJWKSTimeout], "10s" unless changed.
+	DefaultJWKSTimeoutConfigPath = rest.MiddlewareDefaultsConfigPath + ".jwt.jwks_timeout"
+
+	// DefaultJWKSClientConfigPath is the path of the default of
+	// [ConfigFieldJWKSClient], empty unless changed.
+	DefaultJWKSClientConfigPath = rest.MiddlewareDefaultsConfigPath + ".jwt.jwks_client"
+)
 
 const (
 	// Id is the id of the middleware configured by the bundle returned
@@ -95,51 +142,6 @@ const (
 	// ConfigFieldRequireExpiration is the field holding the bool telling
 	// whether the tokens must hold an "exp" claim.
 	ConfigFieldRequireExpiration = "require_expiration"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// middleware configuration. The secret, the public keys and the URLs have
-// none, as they belong to each middleware.
-const (
-	// DefaultAlgorithmsConfigPath is the path of the default of
-	// [ConfigFieldAlgorithms], "HS256" unless changed.
-	DefaultAlgorithmsConfigPath = "flam.rest.defaults.middlewares.jwt.algorithms"
-
-	// DefaultIssuerConfigPath is the path of the default of
-	// [ConfigFieldIssuer], empty unless changed.
-	DefaultIssuerConfigPath = "flam.rest.defaults.middlewares.jwt.issuer"
-
-	// DefaultAudienceConfigPath is the path of the default of
-	// [ConfigFieldAudience], empty unless changed.
-	DefaultAudienceConfigPath = "flam.rest.defaults.middlewares.jwt.audience"
-
-	// DefaultLeewayConfigPath is the path of the default of
-	// [ConfigFieldLeeway], "0s" unless changed.
-	DefaultLeewayConfigPath = "flam.rest.defaults.middlewares.jwt.leeway"
-
-	// DefaultOptionalConfigPath is the path of the default of
-	// [ConfigFieldOptional], false unless changed.
-	DefaultOptionalConfigPath = "flam.rest.defaults.middlewares.jwt.optional"
-
-	// DefaultRequireExpirationConfigPath is the path of the default of
-	// [ConfigFieldRequireExpiration], true unless changed.
-	DefaultRequireExpirationConfigPath = "flam.rest.defaults.middlewares.jwt.require_expiration"
-
-	// DefaultJWKSRefreshConfigPath is the path of the default of
-	// [ConfigFieldJWKSRefresh], "1h" unless changed.
-	DefaultJWKSRefreshConfigPath = "flam.rest.defaults.middlewares.jwt.jwks_refresh"
-
-	// DefaultJWKSMinRefreshConfigPath is the path of the default of
-	// [ConfigFieldJWKSMinRefresh], "1m" unless changed.
-	DefaultJWKSMinRefreshConfigPath = "flam.rest.defaults.middlewares.jwt.jwks_min_refresh"
-
-	// DefaultJWKSTimeoutConfigPath is the path of the default of
-	// [ConfigFieldJWKSTimeout], "10s" unless changed.
-	DefaultJWKSTimeoutConfigPath = "flam.rest.defaults.middlewares.jwt.jwks_timeout"
-
-	// DefaultJWKSClientConfigPath is the path of the default of
-	// [ConfigFieldJWKSClient], empty unless changed.
-	DefaultJWKSClientConfigPath = "flam.rest.defaults.middlewares.jwt.jwks_client"
 )
 
 // JWKSMaxSize is the maximum size, in bytes, of the discovery document and

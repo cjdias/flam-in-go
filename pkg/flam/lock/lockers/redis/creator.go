@@ -54,18 +54,18 @@ func (c *creator) Create(
 
 	connection, ok := settings.Field(c.config, bag, ConfigFieldConnection, DefaultConnectionConfigPath, defaultConnection).(string)
 	if !ok || connection == "" {
-		return nil, base.NewErrInvalidField(ErrInvalidField, creatorCreateMessage, id, ConfigFieldConnection)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldConnection)
 	}
 	prefix, ok := settings.Field(c.config, bag, ConfigFieldPrefix, DefaultPrefixConfigPath, defaultPrefix).(string)
 	if !ok {
-		return nil, base.NewErrInvalidField(ErrInvalidField, creatorCreateMessage, id, ConfigFieldPrefix)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldPrefix)
 	}
 	options, field := base.ReadOptions(c.config, bag)
 	if field != "" {
-		return nil, base.NewErrInvalidField(ErrInvalidField, creatorCreateMessage, id, field)
+		return nil, newErrInvalidField(creatorCreateMessage, id, field)
 	}
 	if c.clock == nil {
-		return nil, base.NewErr(ErrClock, creatorCreateMessage, id, nil)
+		return nil, newErrClock(creatorCreateMessage, id)
 	}
 
 	var conn flam.IRedisConnection
@@ -76,8 +76,7 @@ func (c *creator) Create(
 		conn, err = c.connections.Get(connection)
 	}
 	if err != nil {
-		return nil, base.NewErr(ErrConnection, creatorCreateMessage, id, err).
-			With(ErrorFieldConnection, connection)
+		return nil, newErrConnection(creatorCreateMessage, id, connection, err)
 	}
 	return base.NewLocker(id, &backend{conn: conn, prefix: prefix}, c.clock, options), nil
 }

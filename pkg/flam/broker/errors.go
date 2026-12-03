@@ -69,15 +69,85 @@ var (
 	ErrRunning = errors.New("broker process running")
 )
 
-// newErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message.
-func newErr(
-	sentinel error,
+// newErrNilBroker returns the error wrapping ErrNilBroker with the message
+// and the ErrorFieldTopic context field.
+func newErrNilBroker(
 	message string,
+	topic string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilBroker, message).
+		With(ErrorFieldTopic, topic)
+}
+
+// newErrNilBrokerProcess returns the error wrapping ErrNilBroker with the
+// message and the ErrorFieldID and ErrorFieldTopic context fields of a
+// process.
+func newErrNilBrokerProcess(
+	message string,
+	id string,
+	topic string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilBroker, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldTopic, topic)
+}
+
+// newErrNilHandler returns the error wrapping ErrNilHandler with the
+// message and the ErrorFieldTopic context field.
+func newErrNilHandler(
+	message string,
+	topic string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilHandler, message).
+		With(ErrorFieldTopic, topic)
+}
+
+// newErrNilHandlerProcess returns the error wrapping ErrNilHandler with
+// the message and the ErrorFieldID and ErrorFieldTopic context fields of a
+// process.
+func newErrNilHandlerProcess(
+	message string,
+	id string,
+	topic string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilHandler, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldTopic, topic)
+}
+
+// newErrEncode returns the error wrapping ErrEncode, joined with the
+// cause, with the message and the ErrorFieldTopic context field.
+func newErrEncode(
+	message string,
+	topic string,
 	cause error,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message)
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrEncode, cause), message).
+		With(ErrorFieldTopic, topic)
+}
+
+// newErrDecode returns the error wrapping ErrDecode, joined with the
+// cause, with the message and the ErrorFieldTopic and ErrorFieldMessage
+// context fields.
+func newErrDecode(
+	message string,
+	topic string,
+	messageID string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrDecode, cause), message).
+		With(ErrorFieldTopic, topic).
+		With(ErrorFieldMessage, messageID)
+}
+
+// newErrRunning returns the error wrapping ErrRunning with the message and
+// the ErrorFieldID and ErrorFieldTopic context fields.
+func newErrRunning(
+	message string,
+	id string,
+	topic string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrRunning, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldTopic, topic)
 }

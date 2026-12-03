@@ -1,7 +1,33 @@
 package ratelimit
 
+import "github.com/cjdias/flam-in-go/pkg/flam/rest"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.rest.middlewares.ratelimit"
+
+// Configuration paths of the values taken by the fields missing from a
+// middleware configuration.
+const (
+	// DefaultRateConfigPath is the path of the default of
+	// [ConfigFieldRate], 10 unless changed.
+	DefaultRateConfigPath = rest.MiddlewareDefaultsConfigPath + ".ratelimit.rate"
+
+	// DefaultBurstConfigPath is the path of the default of
+	// [ConfigFieldBurst], 20 unless changed.
+	DefaultBurstConfigPath = rest.MiddlewareDefaultsConfigPath + ".ratelimit.burst"
+
+	// DefaultMaxKeysConfigPath is the path of the default of
+	// [ConfigFieldMaxKeys], 10000 unless changed.
+	DefaultMaxKeysConfigPath = rest.MiddlewareDefaultsConfigPath + ".ratelimit.max_keys"
+
+	// DefaultTrustedProxyHeaderConfigPath is the path of the default of
+	// [ConfigFieldTrustedProxyHeader], empty unless changed.
+	DefaultTrustedProxyHeaderConfigPath = rest.MiddlewareDefaultsConfigPath + ".ratelimit.trusted_proxy_header"
+
+	// DefaultIPv6PrefixConfigPath is the path of the default of
+	// [ConfigFieldIPv6Prefix], 64 unless changed.
+	DefaultIPv6PrefixConfigPath = rest.MiddlewareDefaultsConfigPath + ".ratelimit.ipv6_prefix"
+)
 
 const (
 	// Id is the id of the middleware configured by the bundle returned
@@ -36,30 +62,6 @@ const (
 	// ConfigFieldIPv6Prefix is the field holding the int length, from 0 to
 	// 128, of the prefix of an IPv6 address telling a client.
 	ConfigFieldIPv6Prefix = "ipv6_prefix"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// middleware configuration.
-const (
-	// DefaultRateConfigPath is the path of the default of
-	// [ConfigFieldRate], 10 unless changed.
-	DefaultRateConfigPath = "flam.rest.defaults.middlewares.ratelimit.rate"
-
-	// DefaultBurstConfigPath is the path of the default of
-	// [ConfigFieldBurst], 20 unless changed.
-	DefaultBurstConfigPath = "flam.rest.defaults.middlewares.ratelimit.burst"
-
-	// DefaultMaxKeysConfigPath is the path of the default of
-	// [ConfigFieldMaxKeys], 10000 unless changed.
-	DefaultMaxKeysConfigPath = "flam.rest.defaults.middlewares.ratelimit.max_keys"
-
-	// DefaultTrustedProxyHeaderConfigPath is the path of the default of
-	// [ConfigFieldTrustedProxyHeader], empty unless changed.
-	DefaultTrustedProxyHeaderConfigPath = "flam.rest.defaults.middlewares.ratelimit.trusted_proxy_header"
-
-	// DefaultIPv6PrefixConfigPath is the path of the default of
-	// [ConfigFieldIPv6Prefix], 64 unless changed.
-	DefaultIPv6PrefixConfigPath = "flam.rest.defaults.middlewares.ratelimit.ipv6_prefix"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.

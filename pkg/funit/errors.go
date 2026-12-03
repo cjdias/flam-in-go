@@ -3,6 +3,7 @@ package funit
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 )
@@ -73,15 +74,124 @@ var (
 	ErrRollback = errors.New("unable to roll back funit transaction")
 )
 
-// newErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message.
-func newErr(
-	sentinel error,
+// newErrNilApp returns the error wrapping ErrNilApp with the message.
+func newErrNilApp(
+	message string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilApp, message)
+}
+
+// newErrNilTest returns the error wrapping ErrNilTest with the message.
+func newErrNilTest(
+	message string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilTest, message)
+}
+
+// newErrInvalidStage returns the error wrapping ErrInvalidStage, joined
+// with the cause, with the message and the ErrorFieldStage context field.
+func newErrInvalidStage(
+	message string,
+	stage string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrInvalidStage, cause), message).
+		With(ErrorFieldStage, stage)
+}
+
+// newErrRan returns the error wrapping ErrRan with the message.
+func newErrRan(
+	message string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrRan, message)
+}
+
+// newErrConfig returns the error wrapping ErrConfig, joined with the cause,
+// with the message and the ErrorFieldFile context field.
+func newErrConfig(
+	message string,
+	file string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrConfig, cause), message).
+		With(ErrorFieldFile, file)
+}
+
+// newErrProcess returns the error wrapping ErrProcess, joined with the
+// cause, with the message and the ErrorFieldProcess context field.
+func newErrProcess(
+	message string,
+	process string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrProcess, cause), message).
+		With(ErrorFieldProcess, process)
+}
+
+// newErrBoot returns the error wrapping ErrBoot, joined with the cause,
+// with the message.
+func newErrBoot(
 	message string,
 	cause error,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message)
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrBoot, cause), message)
+}
+
+// newErrStage returns the error wrapping ErrStage, joined with the cause,
+// with the message and the ErrorFieldStage context field.
+func newErrStage(
+	message string,
+	stage string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrStage, cause), message).
+		With(ErrorFieldStage, stage)
+}
+
+// newErrRun returns the error wrapping ErrRun, joined with the cause, with
+// the message.
+func newErrRun(
+	message string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrRun, cause), message)
+}
+
+// newErrStartTimeout returns the error wrapping ErrStartTimeout with the
+// message and the ErrorFieldTimeout context field.
+func newErrStartTimeout(
+	message string,
+	timeout time.Duration,
+) *flam.Error {
+	return flam.NewWrappedError(ErrStartTimeout, message).
+		With(ErrorFieldTimeout, timeout)
+}
+
+// newErrNotRunning returns the error wrapping ErrNotRunning with the
+// message and the ErrorFieldProcess context field.
+func newErrNotRunning(
+	message string,
+	processes []string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNotRunning, message).
+		With(ErrorFieldProcess, processes)
+}
+
+// newErrStopTimeout returns the error wrapping ErrStopTimeout with the
+// message and the ErrorFieldTimeout context field.
+func newErrStopTimeout(
+	message string,
+	timeout time.Duration,
+) *flam.Error {
+	return flam.NewWrappedError(ErrStopTimeout, message).
+		With(ErrorFieldTimeout, timeout)
+}
+
+// newErrRollback returns the error wrapping ErrRollback, joined with the
+// cause, with the message.
+func newErrRollback(
+	message string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrRollback, cause), message)
 }

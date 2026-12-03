@@ -102,15 +102,17 @@ func newStream(t *testing.T, ctx context.Context) (*rest.EventStream, *streamWri
 }
 
 func Test_EventStream_Declarations(t *testing.T) {
-	for name, err := range map[string]error{
-		"ErrStream":       rest.ErrStream,
-		"ErrStreamDone":   rest.ErrStreamDone,
-		"ErrInvalidEvent": rest.ErrInvalidEvent,
-	} {
-		if err == nil {
-			t.Errorf("%s = nil", name)
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		for name, err := range map[string]error{
+			"ErrStream":       rest.ErrStream,
+			"ErrStreamDone":   rest.ErrStreamDone,
+			"ErrInvalidEvent": rest.ErrInvalidEvent,
+		} {
+			if err == nil {
+				t.Errorf("%s = nil", name)
+			}
 		}
-	}
+	})
 }
 
 func Test_NewEventStream(t *testing.T) {
@@ -157,22 +159,25 @@ func Test_EventStream_Send(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid event name or id, writing nothing", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name             string
 			event, id, field string
 		}{
-			"event new line":    {"a\nb", "", "event"},
-			"event return":      {"a\rb", "", "event"},
-			"id new line":       {"", "1\n", "id"},
-			"id carriage":       {"", "1\r", "id"},
-			"id nul":            {"", "1\x00", "id"},
-			"event before id":   {"\n", "\n", "event"},
-			"valid event, id x": {"ok", "\x00", "id"},
+			{"event new line", "a\nb", "", "event"},
+			{"event return", "a\rb", "", "event"},
+			{"id new line", "", "1\n", "id"},
+			{"id carriage", "", "1\r", "id"},
+			{"id nul", "", "1\x00", "id"},
+			{"event before id", "\n", "\n", "event"},
+			{"valid event, id x", "ok", "\x00", "id"},
 		} {
-			stream, w := newStream(t, context.Background())
-			err := stream.Send(tc.event, tc.id, "data")
-			testutil.Error(t, err, rest.ErrInvalidEvent, "unable to stream rest event: invalid rest event",
-				map[string]any{rest.ErrorFieldField: tc.field})
-			testutil.Equal(t, name+" body", w.text(), "")
+			t.Run(tc.name, func(t *testing.T) {
+				stream, w := newStream(t, context.Background())
+				err := stream.Send(tc.event, tc.id, "data")
+				testutil.Error(t, err, rest.ErrInvalidEvent, "unable to stream rest event: invalid rest event",
+					map[string]any{rest.ErrorFieldField: tc.field})
+				testutil.Equal(t, "body", w.text(), "")
+			})
 		}
 	})
 
@@ -189,12 +194,14 @@ func Test_EventStream_Send(t *testing.T) {
 		testutil.Equal(t, "body", w.text(), "")
 	})
 
-	t.Run("should fail when the event cannot be written or flushed", func(t *testing.T) {
+	t.Run("should fail when the event cannot be written", func(t *testing.T) {
 		stream, w := newStream(t, context.Background())
 		w.fail(errBoom, nil)
 		testutil.Error(t, stream.Send("", "", "x"), rest.ErrStream, "unable to stream rest event: unable to stream rest events: boom", map[string]any{})
+	})
 
-		stream, w = newStream(t, context.Background())
+	t.Run("should fail when the event cannot be flushed", func(t *testing.T) {
+		stream, w := newStream(t, context.Background())
 		w.fail(nil, errBoom)
 		testutil.Error(t, stream.Send("", "", "x"), rest.ErrStream, "unable to stream rest event: unable to stream rest events: boom", map[string]any{})
 		testutil.Equal(t, "body", w.text(), "data: x\n\n")
@@ -218,31 +225,28 @@ func Test_EventStream_SendJSON(t *testing.T) {
 }
 
 func Test_EventStream_Comment(t *testing.T) {
-	stream, w := newStream(t, context.Background())
-	testutil.NoError(t, stream.Comment(""))
-	testutil.NoError(t, stream.Comment(" a\nb"))
-	testutil.Equal(t, "body", w.text(), ":\n\n: a\n:b\n\n")
+	t.Run("should write the comments line by line", func(t *testing.T) {
+		stream, w := newStream(t, context.Background())
+		testutil.NoError(t, stream.Comment(""))
+		testutil.NoError(t, stream.Comment(" a\nb"))
+		testutil.Equal(t, "body", w.text(), ":\n\n: a\n:b\n\n")
+	})
 }
 
 func Test_EventStream_Retry(t *testing.T) {
-	stream, w := newStream(t, context.Background())
-	testutil.NoError(t, stream.Retry(1500*time.Millisecond))
-	testutil.NoError(t, stream.Retry(0))
-	testutil.Error(t, stream.Retry(-time.Millisecond), rest.ErrInvalidEvent, "unable to stream rest event: invalid rest event",
-		map[string]any{rest.ErrorFieldField: "retry"})
-	testutil.Equal(t, "body", w.text(), "retry: 1500\n\nretry: 0\n\n")
-}
+	t.Run("should write the retry intervals in milliseconds", func(t *testing.T) {
+		stream, w := newStream(t, context.Background())
+		testutil.NoError(t, stream.Retry(1500*time.Millisecond))
+		testutil.NoError(t, stream.Retry(0))
+		testutil.Equal(t, "body", w.text(), "retry: 1500\n\nretry: 0\n\n")
+	})
 
-// waitFor waits for the condition to hold, failing the test after 5
-// seconds.
-func waitFor(t *testing.T, name string, condition func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); !condition(); {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s did not happen", name)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	t.Run("should fail with a negative interval, writing nothing", func(t *testing.T) {
+		stream, w := newStream(t, context.Background())
+		testutil.Error(t, stream.Retry(-time.Millisecond), rest.ErrInvalidEvent, "unable to stream rest event: invalid rest event",
+			map[string]any{rest.ErrorFieldField: "retry"})
+		testutil.Equal(t, "body", w.text(), "")
+	})
 }
 
 func Test_EventStream_Heartbeat(t *testing.T) {
@@ -256,12 +260,15 @@ func Test_EventStream_Heartbeat(t *testing.T) {
 	t.Run("should write empty comments until stopped", func(t *testing.T) {
 		stream, w := newStream(t, context.Background())
 		stop := stream.Heartbeat(time.Millisecond)
-		waitFor(t, "heartbeats", func() bool { return strings.Count(w.text(), ":\n\n") >= 2 })
+		testutil.Eventually(t, "heartbeats", 5*time.Second, func() bool { return strings.Count(w.text(), ":\n\n") >= 2 })
 		testutil.NoError(t, stream.Send("", "", "between"))
 		stop()
 		stop()
 		after := w.text()
-		time.Sleep(5 * time.Millisecond)
+		// nothing signals a heartbeat written after the stop, so the body
+		// is watched over several intervals for one
+		const watched = 5 * time.Millisecond
+		time.Sleep(watched)
 		testutil.Equal(t, "no more", w.text(), after)
 		testutil.Equal(t, "only comments and the event", strings.ReplaceAll(strings.ReplaceAll(after, ":\n\n", ""), "data: between\n\n", ""), "")
 	})
@@ -271,8 +278,10 @@ func Test_EventStream_Heartbeat(t *testing.T) {
 		stream, w := newStream(t, ctx)
 		stop := stream.Heartbeat(time.Hour)
 		cancel()
-		// lets the goroutine see the context done before it is stopped
-		time.Sleep(20 * time.Millisecond)
+		// lets the goroutine see the context done before it is stopped,
+		// nothing signaling that it saw it
+		const seeing = 20 * time.Millisecond
+		time.Sleep(seeing)
 		stop()
 		testutil.Equal(t, "body", w.text(), "")
 	})
@@ -281,7 +290,7 @@ func Test_EventStream_Heartbeat(t *testing.T) {
 		stream, w := newStream(t, context.Background())
 		w.fail(errBoom, nil)
 		stop := stream.Heartbeat(time.Millisecond)
-		waitFor(t, "failed write", func() bool { return w.written() >= 1 })
+		testutil.Eventually(t, "failed write", 5*time.Second, func() bool { return w.written() >= 1 })
 		stop()
 		testutil.Equal(t, "body", w.text(), "")
 	})

@@ -198,36 +198,50 @@ func Test_Creator(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for name, fields := range map[string]container.Bag{
-			cache.ConfigFieldSerializer:   {cache.ConfigFieldSerializer: "", redis.ConfigFieldConnection: "main"},
-			cache.ConfigFieldKeyGenerator: {cache.ConfigFieldKeyGenerator: 3, redis.ConfigFieldConnection: "main"},
-			redis.ConfigFieldConnection:   {},
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+			field  string
+		}{
+			{"empty serializer", container.Bag{cache.ConfigFieldSerializer: "", redis.ConfigFieldConnection: "main"},
+				cache.ConfigFieldSerializer},
+			{"non-string key generator", container.Bag{cache.ConfigFieldKeyGenerator: 3, redis.ConfigFieldConnection: "main"},
+				cache.ConfigFieldKeyGenerator},
+			{"missing connection", container.Bag{}, redis.ConfigFieldConnection},
 		} {
-			_, err := adaptor(t, fields, nil, true)
-			testutil.Error(t, errors.Unwrap(err), redis.ErrInvalidField,
-				"unable to create redis cache adaptor: invalid redis cache adaptor field",
-				map[string]any{redis.ErrorFieldID: "main", redis.ErrorFieldField: name})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := adaptor(t, tc.fields, nil, true)
+				testutil.Error(t, errors.Unwrap(err), redis.ErrInvalidField,
+					"unable to create redis cache adaptor: invalid redis cache adaptor field",
+					map[string]any{redis.ErrorFieldID: "main", redis.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
 	t.Run("should fail with an unknown serializer, key generator or connection", func(t *testing.T) {
-		for _, c := range []struct {
+		for _, tc := range []struct {
+			name     string
 			fields   container.Bag
 			sentinel error
 			field    string
 			value    string
 		}{
-			{container.Bag{cache.ConfigFieldSerializer: "nope", redis.ConfigFieldConnection: "main"}, redis.ErrSerializer, redis.ErrorFieldSerializer, "nope"},
-			{container.Bag{cache.ConfigFieldKeyGenerator: "nope", redis.ConfigFieldConnection: "main"}, redis.ErrKeyGenerator, redis.ErrorFieldKeyGenerator, "nope"},
-			{container.Bag{redis.ConfigFieldConnection: "nope"}, redis.ErrConnection, redis.ErrorFieldConnection, "nope"},
+			{"unknown serializer", container.Bag{cache.ConfigFieldSerializer: "nope", redis.ConfigFieldConnection: "main"},
+				redis.ErrSerializer, redis.ErrorFieldSerializer, "nope"},
+			{"unknown key generator", container.Bag{cache.ConfigFieldKeyGenerator: "nope", redis.ConfigFieldConnection: "main"},
+				redis.ErrKeyGenerator, redis.ErrorFieldKeyGenerator, "nope"},
+			{"unknown connection", container.Bag{redis.ConfigFieldConnection: "nope"},
+				redis.ErrConnection, redis.ErrorFieldConnection, "nope"},
 		} {
-			_, err := adaptor(t, c.fields, nil, true)
-			if !errors.Is(err, c.sentinel) || !errors.Is(err, factory.ErrUnknownID) {
-				t.Fatalf("Get() = %v, want %v and factory.ErrUnknownID", err, c.sentinel)
-			}
-			var e *flam.Error
-			errors.As(errors.Unwrap(err), &e)
-			testutil.Context(t, e, map[string]any{redis.ErrorFieldID: "main", c.field: c.value})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := adaptor(t, tc.fields, nil, true)
+				if !errors.Is(err, tc.sentinel) || !errors.Is(err, factory.ErrUnknownID) {
+					t.Fatalf("Get() = %v, want %v and factory.ErrUnknownID", err, tc.sentinel)
+				}
+				var e *flam.Error
+				errors.As(errors.Unwrap(err), &e)
+				testutil.Context(t, e, map[string]any{redis.ErrorFieldID: "main", tc.field: tc.value})
+			})
 		}
 	})
 
@@ -241,22 +255,28 @@ func Test_Creator(t *testing.T) {
 
 func Test_NewAdaptor(t *testing.T) {
 	g, s, c := parts(t)
-	for _, tc := range []struct {
-		g        flam.ICacheKeyGenerator
-		s        flam.ICacheSerializer
-		c        flam.IRedisConnection
-		sentinel error
-		text     string
-	}{
-		{nil, s, c, redis.ErrNilKeyGenerator, "nil redis cache adaptor key generator"},
-		{g, nil, c, redis.ErrNilSerializer, "nil redis cache adaptor serializer"},
-		{g, s, nil, redis.ErrNilConnection, "nil redis cache adaptor connection"},
-	} {
-		a, err := redis.NewAdaptor("main", tc.g, tc.s, tc.c)
-		testutil.Error(t, err, tc.sentinel, "unable to create redis cache adaptor: "+tc.text,
-			map[string]any{redis.ErrorFieldID: "main"})
-		testutil.Equal(t, "adaptor", a, nil)
-	}
+
+	t.Run("should fail with nil arguments", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			g        flam.ICacheKeyGenerator
+			s        flam.ICacheSerializer
+			c        flam.IRedisConnection
+			sentinel error
+			text     string
+		}{
+			{"nil key generator", nil, s, c, redis.ErrNilKeyGenerator, "nil redis cache adaptor key generator"},
+			{"nil serializer", g, nil, c, redis.ErrNilSerializer, "nil redis cache adaptor serializer"},
+			{"nil connection", g, s, nil, redis.ErrNilConnection, "nil redis cache adaptor connection"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				a, err := redis.NewAdaptor("main", tc.g, tc.s, tc.c)
+				testutil.Error(t, err, tc.sentinel, "unable to create redis cache adaptor: "+tc.text,
+					map[string]any{redis.ErrorFieldID: "main"})
+				testutil.Equal(t, "adaptor", a, nil)
+			})
+		}
+	})
 }
 
 func Test_Adaptor(t *testing.T) {
@@ -364,27 +384,38 @@ func Test_Adaptor(t *testing.T) {
 		a, _ := newAdaptor(t)
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		_, hasErr := a.Has(ctx, &user{Id: 1})
-		_, getErr := a.Get(ctx, &user{Id: 1})
-		for message, err := range map[string]error{
-			"Has()":          hasErr,
-			"Get()":          getErr,
-			"Set()":          a.Set(ctx, &user{Id: 1}),
-			"SetEphemeral()": a.SetEphemeral(ctx, time.Second, &user{Id: 1}),
-			"Del()":          a.Del(ctx, &user{Id: 1}),
+		for _, tc := range []struct {
+			name string
+			call func() error
+		}{
+			{"Has", func() error { _, err := a.Has(ctx, &user{Id: 1}); return err }},
+			{"Get", func() error { _, err := a.Get(ctx, &user{Id: 1}); return err }},
+			{"Set", func() error { return a.Set(ctx, &user{Id: 1}) }},
+			{"SetEphemeral", func() error { return a.SetEphemeral(ctx, time.Second, &user{Id: 1}) }},
+			{"Del", func() error { return a.Del(ctx, &user{Id: 1}) }},
 		} {
-			if !errors.Is(err, cache.ErrStorage) || !errors.Is(err, context.Canceled) {
-				t.Fatalf("%s = %v, want cache.ErrStorage and context.Canceled", message, err)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				if err := tc.call(); !errors.Is(err, cache.ErrStorage) || !errors.Is(err, context.Canceled) {
+					t.Fatalf("error = %v, want cache.ErrStorage and context.Canceled", err)
+				}
+			})
 		}
 	})
 
 	t.Run("should refuse a ttl that is not positive", func(t *testing.T) {
 		a, _ := newAdaptor(t)
-		for _, ttl := range []time.Duration{0, -time.Second} {
-			testutil.Error(t, a.SetEphemeral(context.Background(), ttl, &user{Id: 1}), redis.ErrInvalidTTL,
-				"unable to set ephemeral in redis cache: invalid redis cache adaptor ttl",
-				map[string]any{redis.ErrorFieldID: "main"})
+		for _, tc := range []struct {
+			name string
+			ttl  time.Duration
+		}{
+			{"zero ttl", 0},
+			{"negative ttl", -time.Second},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Error(t, a.SetEphemeral(context.Background(), tc.ttl, &user{Id: 1}), redis.ErrInvalidTTL,
+					"unable to set ephemeral in redis cache: invalid redis cache adaptor ttl",
+					map[string]any{redis.ErrorFieldID: "main"})
+			})
 		}
 	})
 
@@ -393,16 +424,21 @@ func Test_Adaptor(t *testing.T) {
 		a, err := redis.NewAdaptor("main", failingGenerator{g}, s, c)
 		testutil.NoError(t, err)
 		bad := &user{Name: "bad"}
-		_, hasErr := a.Has(context.Background(), bad)
-		_, getErr := a.Get(context.Background(), bad)
-		for message, err := range map[string]error{
-			"unable to check redis cache":            hasErr,
-			"unable to get from redis cache":         getErr,
-			"unable to set in redis cache":           a.Set(context.Background(), &user{Id: 1}, bad),
-			"unable to set ephemeral in redis cache": a.SetEphemeral(context.Background(), time.Second, bad),
-			"unable to delete from redis cache":      a.Del(context.Background(), bad),
+		ctx := context.Background()
+		for _, tc := range []struct {
+			name    string
+			call    func() error
+			message string
+		}{
+			{"Has", func() error { _, err := a.Has(ctx, bad); return err }, "unable to check redis cache"},
+			{"Get", func() error { _, err := a.Get(ctx, bad); return err }, "unable to get from redis cache"},
+			{"Set", func() error { return a.Set(ctx, &user{Id: 1}, bad) }, "unable to set in redis cache"},
+			{"SetEphemeral", func() error { return a.SetEphemeral(ctx, time.Second, bad) }, "unable to set ephemeral in redis cache"},
+			{"Del", func() error { return a.Del(ctx, bad) }, "unable to delete from redis cache"},
 		} {
-			testutil.Error(t, err, errBoom, message+": boom", map[string]any{redis.ErrorFieldID: "main"})
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Error(t, tc.call(), errBoom, tc.message+": boom", map[string]any{redis.ErrorFieldID: "main"})
+			})
 		}
 	})
 
@@ -457,22 +493,28 @@ func Test_Adaptor(t *testing.T) {
 		a, err := redis.NewAdaptor("main", g, s, c)
 		testutil.NoError(t, err)
 
-		_, hasErr := a.Has(context.Background(), &user{Id: 1})
-		_, getErr := a.Get(context.Background(), &user{Id: 1})
-		for message, err := range map[string]error{
-			"unable to check redis cache":            hasErr,
-			"unable to get from redis cache":         getErr,
-			"unable to set in redis cache":           a.Set(context.Background(), &user{Id: 1}),
-			"unable to set ephemeral in redis cache": a.SetEphemeral(context.Background(), time.Second, &user{Id: 1}),
-			"unable to delete from redis cache":      a.Del(context.Background(), &user{Id: 1}),
+		ctx := context.Background()
+		for _, tc := range []struct {
+			name    string
+			call    func() error
+			message string
+		}{
+			{"Has", func() error { _, err := a.Has(ctx, &user{Id: 1}); return err }, "unable to check redis cache"},
+			{"Get", func() error { _, err := a.Get(ctx, &user{Id: 1}); return err }, "unable to get from redis cache"},
+			{"Set", func() error { return a.Set(ctx, &user{Id: 1}) }, "unable to set in redis cache"},
+			{"SetEphemeral", func() error { return a.SetEphemeral(ctx, time.Second, &user{Id: 1}) }, "unable to set ephemeral in redis cache"},
+			{"Del", func() error { return a.Del(ctx, &user{Id: 1}) }, "unable to delete from redis cache"},
 		} {
-			if !errors.Is(err, cache.ErrStorage) {
-				t.Fatalf("%s: error = %v, want cache.ErrStorage", message, err)
-			}
-			var e *flam.Error
-			errors.As(err, &e)
-			testutil.Equal(t, "message", e.Error()[:len(message)], message)
-			testutil.Context(t, e, map[string]any{redis.ErrorFieldID: "main"})
+			t.Run(tc.name, func(t *testing.T) {
+				err := tc.call()
+				if !errors.Is(err, cache.ErrStorage) {
+					t.Fatalf("error = %v, want cache.ErrStorage", err)
+				}
+				var e *flam.Error
+				errors.As(err, &e)
+				testutil.Equal(t, "message", e.Error()[:len(tc.message)], tc.message)
+				testutil.Context(t, e, map[string]any{redis.ErrorFieldID: "main"})
+			})
 		}
 	})
 }

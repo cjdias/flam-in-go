@@ -2,13 +2,10 @@ package gcpsm
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"hash/crc32"
-	"io"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	secretmanager "cloud.google.com/go/secretmanager/apiv1"
@@ -17,29 +14,20 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
-	"github.com/cjdias/flam-in-go/pkg/flam/secrets"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/jsonfields"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/ttlcache"
 )
 
 // store is the gcpsm [flam.ISecretStore], reading the secrets of Google
 // Cloud Secret Manager with its own client, and keeping the values read
-// for its ttl, while mu guards the cache.
+// in its cache, for its ttl.
 type store struct {
 	id      string
 	client  *secretmanager.Client
 	prefix  string // projects/{project}/secrets/
 	version string
 	timeout time.Duration
-	ttl     time.Duration
-	clock   flam.IClock
-
-	mu    sync.Mutex
-	cache map[string]storeEntry // by secret id
-}
-
-// storeEntry is the value of a secret, kept until expires.
-type storeEntry struct {
-	value   string
-	expires time.Time
+	cache   *ttlcache.Cache[storeRead] // by secret id
 }
 
 // compile time check that *store implements ISecretStore
@@ -52,10 +40,7 @@ func (s *store) Id() string {
 // Close drops the cache and closes the client. The store must not be used
 // after.
 func (s *store) Close() error {
-	s.mu.Lock()
-	clear(s.cache)
-	s.mu.Unlock()
-
+	s.cache.Clear()
 	return s.client.Close()
 }
 
@@ -71,7 +56,7 @@ func (s *store) Get(
 ) (string, error) {
 	name, field, hasField := strings.Cut(key, "#")
 	if !storeValidID(name) || (hasField && field == "") {
-		return "", newErrKey(secrets.ErrInvalidKey, storeGetMessage, s.id, key, nil)
+		return "", newErrInvalidKey(storeGetMessage, s.id, key)
 	}
 	value, err := s.read(ctx, storeGetMessage, key, name)
 	if err != nil || !hasField {
@@ -83,7 +68,7 @@ func (s *store) Get(
 	}
 	text, ok := fields[field]
 	if !ok {
-		return "", newErrKey(secrets.ErrNotFound, storeGetMessage, s.id, key, nil)
+		return "", newErrNotFound(storeGetMessage, s.id, key)
 	}
 	return text, nil
 }
@@ -98,7 +83,7 @@ func (s *store) GetMap(
 	name string,
 ) (map[string]string, error) {
 	if !storeValidID(name) {
-		return nil, newErrKey(secrets.ErrInvalidKey, storeGetMapMessage, s.id, name, nil)
+		return nil, newErrInvalidKey(storeGetMapMessage, s.id, name)
 	}
 	value, err := s.read(ctx, storeGetMapMessage, name, name)
 	if err != nil {
@@ -115,43 +100,60 @@ const (
 
 // read returns the value of the version of the store of the secret of the
 // id, from the cache when kept and not expired, or else from the service,
-// keeping it in the cache when the store has a ttl.
+// keeping it in the cache when the store has a ttl, the callers reading
+// the secret together sharing a single request.
 func (s *store) read(
 	ctx context.Context,
 	message string,
 	key string,
 	name string,
 ) (string, error) {
-	if value, ok := s.cached(name); ok {
-		return value, nil
-	}
-
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if s.timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, s.timeout)
-		defer cancel()
+	read, err := s.cache.Get(ctx, name, func(ctx context.Context) (storeRead, error) {
+		return s.fetch(ctx, name)
+	})
+	switch {
+	case err == nil:
+		return read.value, nil
+	case read.fail != nil:
+		return "", read.fail(message, key)
 	}
+	// the context of the caller was done while waiting for another one
+	return "", newErrRequest(message, s.id, key, err)
+}
+
+// fetch returns the read of the value of the secret of the name from the
+// service, within the timeout of the store, failing with errFetch.
+func (s *store) fetch(
+	ctx context.Context,
+	name string,
+) (storeRead, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
 	response, err := s.client.AccessSecretVersion(ctx, &secretmanagerpb.AccessSecretVersionRequest{
 		Name: s.prefix + name + "/versions/" + s.version,
 	})
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
-			return "", newErrKey(secrets.ErrNotFound, message, s.id, key, nil)
+			return storeFailed(func(message, key string) *flam.Error {
+				return newErrNotFound(message, s.id, key)
+			})
 		}
-		return "", newErrKey(ErrRequest, message, s.id, key, err)
+		return storeFailed(func(message, key string) *flam.Error {
+			return newErrRequest(message, s.id, key, err)
+		})
 	}
 
 	payload := response.GetPayload()
 	data := payload.GetData()
 	if payload.DataCrc32C != nil && int64(crc32.Checksum(data, storeCastagnoli)) != *payload.DataCrc32C {
-		return "", newErrKey(ErrResponse, message, s.id, key, nil)
+		return storeFailed(func(message, key string) *flam.Error {
+			return newErrResponse(message, s.id, key)
+		})
 	}
-	value := string(data)
-	s.keep(name, value)
-	return value, nil
+	return storeRead{value: string(data)}, nil
 }
 
 // fields returns the fields of the JSON object of the value, a string field
@@ -162,55 +164,11 @@ func (s *store) fields(
 	key string,
 	value string,
 ) (map[string]string, error) {
-	decoder := json.NewDecoder(strings.NewReader(value))
-	decoder.UseNumber()
-	var object map[string]any
-	if err := decoder.Decode(&object); err != nil || object == nil || storeTrailing(decoder) {
-		// the error of the decoding is dropped, as it may quote the value
-		return nil, newErrKey(ErrFormat, message, s.id, key, nil)
-	}
-
-	fields := make(map[string]string, len(object))
-	for field, item := range object {
-		if text, ok := item.(string); ok {
-			fields[field] = text
-			continue
-		}
-		// a value decoded from JSON always encodes
-		data, _ := json.Marshal(item)
-		fields[field] = string(data)
+	fields, ok := jsonfields.Parse(value)
+	if !ok {
+		return nil, newErrFormat(message, s.id, key)
 	}
 	return fields, nil
-}
-
-// cached returns the value of the secret of the id kept in the cache, and
-// whether it is kept and not expired.
-func (s *store) cached(
-	name string,
-) (string, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	entry, ok := s.cache[name]
-	if !ok || !s.clock.Now().Before(entry.expires) {
-		return "", false
-	}
-	return entry.value, true
-}
-
-// keep keeps the value of the secret of the id in the cache for the ttl of
-// the store, unless zero.
-func (s *store) keep(
-	name string,
-	value string,
-) {
-	if s.ttl == 0 {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.cache[name] = storeEntry{value: value, expires: s.clock.Now().Add(s.ttl)}
 }
 
 // storeCastagnoli is the CRC32C table of the checksums of the payloads.
@@ -227,11 +185,21 @@ func storeValidID(
 	return storeIDPattern.MatchString(name)
 }
 
-// storeTrailing reports whether the decoder holds more than spaces after
-// the decoded document.
-func storeTrailing(
-	decoder *json.Decoder,
-) bool {
-	_, err := decoder.Token()
-	return !errors.Is(err, io.EOF)
+// storeRead is the read of the value of a secret, shared by the callers
+// reading it together, or the failure of the read, returning the error of
+// each caller, of its message and its key.
+type storeRead struct {
+	value string
+	fail  func(message string, key string) *flam.Error
 }
+
+// storeFailed returns the failed read of the failure, and errFetch.
+func storeFailed(
+	fail func(message string, key string) *flam.Error,
+) (storeRead, error) {
+	return storeRead{fail: fail}, errFetch
+}
+
+// errFetch is the error of a failed read, whose failure builds the error
+// returned to its callers.
+var errFetch = errors.New("unable to fetch gcpsm secret")

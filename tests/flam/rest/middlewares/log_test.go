@@ -128,10 +128,15 @@ func (d discard) Write(p []byte) (int, error) { return len(p), nil }
 
 func (d discard) WriteHeader(int) {}
 
-// newLog returns a log middleware of the fields, along with its logger and
-// clock, failing the test when it cannot be created.
+// newLog returns a log middleware of the fields, logging the bodies of up
+// to 65536 bytes unless the fields tell otherwise, as the bodies are left
+// out by default, along with its logger and clock, failing the test when
+// it cannot be created.
 func newLog(t *testing.T, fields container.Bag) (flam.IRestMiddleware, *entries, *testutil.Clock) {
 	t.Helper()
+	if _, ok := fields[log.ConfigFieldMaxBody]; !ok {
+		fields[log.ConfigFieldMaxBody] = 65536
+	}
 	logger := &entries{}
 	clock := testutil.NewClock(epoch)
 	m, err := createLog(t, fields, nil, logger, clock)
@@ -144,18 +149,26 @@ func Test_Log_Bundle(t *testing.T) {
 		b := log.NewBundle()
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			log.DefaultChannelConfigPath:       "flam.rest",
-			log.DefaultLevelRequestConfigPath:  "info",
-			log.DefaultLevelResponseConfigPath: "info",
-			log.DefaultLevelErrorConfigPath:    "error",
-			log.DefaultParseJSONConfigPath:     false,
-			log.DefaultMaxBodyConfigPath:       65536,
-			log.DefaultRedactHeadersConfigPath: []string{"Authorization", "Cookie", "Set-Cookie", "Proxy-Authorization"},
-			log.DefaultRedactParamsConfigPath:  []string{"access_token", "api_key", "apikey", "password", "secret", "token"},
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{log.DefaultChannelConfigPath, "flam.rest"},
+			{log.DefaultLevelRequestConfigPath, "info"},
+			{log.DefaultLevelResponseConfigPath, "info"},
+			{log.DefaultLevelErrorConfigPath, "error"},
+			{log.DefaultParseJSONConfigPath, false},
+			{log.DefaultMaxBodyConfigPath, 0},
+			{log.DefaultRedactHeadersConfigPath, []string{"Authorization", "Cookie", "Set-Cookie", "Proxy-Authorization", "X-Api-Key", "X-Auth-Token"}},
+			{log.DefaultRedactParamsConfigPath, []string{"access_token", "api_key", "apikey", "password", "secret", "token"}},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.path, func(t *testing.T) {
+				testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+			})
 		}
+	})
+
+	t.Run("should declare the constants", func(t *testing.T) {
 		for got, want := range map[string]string{
 			log.DefaultLevelRequestConfigPath:  "flam.rest.defaults.middlewares.log.level_request",
 			log.DefaultLevelResponseConfigPath: "flam.rest.defaults.middlewares.log.level_response",
@@ -173,42 +186,45 @@ func Test_Log_Bundle(t *testing.T) {
 func Test_Log(t *testing.T) {
 	t.Run("should signal the request and its response at the level of its status", func(t *testing.T) {
 		for _, tc := range []struct {
+			name   string
 			status int
 			level  flam.LogLevel
 			body   bool
 		}{
-			{http.StatusOK, flam.LogInfo, false},
-			{http.StatusNotFound, flam.LogInfo, true},
-			{http.StatusInternalServerError - 1, flam.LogInfo, true},
-			{http.StatusInternalServerError, flam.LogError, true},
-			{http.StatusServiceUnavailable, flam.LogError, true},
+			{"200", http.StatusOK, flam.LogInfo, false},
+			{"404", http.StatusNotFound, flam.LogInfo, true},
+			{"499", http.StatusInternalServerError - 1, flam.LogInfo, true},
+			{"500", http.StatusInternalServerError, flam.LogError, true},
+			{"503", http.StatusServiceUnavailable, flam.LogError, true},
 		} {
-			m, logger, clock := newLog(t, container.Bag{})
-			testutil.Equal(t, "Id()", m.Id(), "main")
+			t.Run(tc.name, func(t *testing.T) {
+				m, logger, clock := newLog(t, container.Bag{})
+				testutil.Equal(t, "Id()", m.Id(), "main")
 
-			rec, panicked := serveLog(m, logEndpoint(0), logRequest(http.MethodGet, "/items/1", nil), func(w http.ResponseWriter, _ *http.Request) {
-				clock.Advance(1500 * time.Millisecond)
-				w.WriteHeader(tc.status)
-				_, _ = w.Write([]byte("hello"))
+				rec, panicked := serveLog(m, logEndpoint(0), logRequest(http.MethodGet, "/items/1", nil), func(w http.ResponseWriter, _ *http.Request) {
+					clock.Advance(1500 * time.Millisecond)
+					w.WriteHeader(tc.status)
+					_, _ = w.Write([]byte("hello"))
+				})
+				testutil.Equal(t, "panicked", panicked, nil)
+				testutil.Equal(t, "status", rec.Code, tc.status)
+				testutil.Equal(t, "body", rec.Body.String(), "hello")
+
+				got := logger.all()
+				testutil.Equal(t, "count", len(got), 2)
+				testutil.Equal(t, "request level", got[0].level, flam.LogInfo)
+				testutil.Equal(t, "request channel", got[0].channel, "flam.rest")
+				testutil.Equal(t, "request message", got[0].message, "rest request received")
+				testutil.Equal(t, "request ctx", got[0].ctx, flam.IBag(container.Bag{log.ContextFieldRequest: requested(nil)}))
+				testutil.Equal(t, "response level", got[1].level, tc.level)
+				testutil.Equal(t, "response channel", got[1].channel, "flam.rest")
+				testutil.Equal(t, "response message", got[1].message, "rest response sent")
+				response := responded(tc.status, 5, nil)
+				if tc.body {
+					response[log.ContextFieldBody] = "hello"
+				}
+				testutil.Equal(t, "response ctx", got[1].ctx, sent(requested(nil), response))
 			})
-			testutil.Equal(t, "panicked", panicked, nil)
-			testutil.Equal(t, "status", rec.Code, tc.status)
-			testutil.Equal(t, "body", rec.Body.String(), "hello")
-
-			got := logger.all()
-			testutil.Equal(t, "count", len(got), 2)
-			testutil.Equal(t, "request level", got[0].level, flam.LogInfo)
-			testutil.Equal(t, "request channel", got[0].channel, "flam.rest")
-			testutil.Equal(t, "request message", got[0].message, "rest request received")
-			testutil.Equal(t, "request ctx", got[0].ctx, flam.IBag(container.Bag{log.ContextFieldRequest: requested(nil)}))
-			testutil.Equal(t, "response level", got[1].level, tc.level)
-			testutil.Equal(t, "response channel", got[1].channel, "flam.rest")
-			testutil.Equal(t, "response message", got[1].message, "rest response sent")
-			response := responded(tc.status, 5, nil)
-			if tc.body {
-				response[log.ContextFieldBody] = "hello"
-			}
-			testutil.Equal(t, "response ctx", got[1].ctx, sent(requested(nil), response))
 		}
 	})
 
@@ -261,28 +277,31 @@ func Test_Log(t *testing.T) {
 
 	t.Run("should log the response body when the status is not the one of the endpoint", func(t *testing.T) {
 		for _, tc := range []struct {
+			name     string
 			expected int
 			status   int
 			body     bool
 		}{
-			{0, http.StatusOK, false},
-			{0, http.StatusCreated, true},
-			{http.StatusCreated, http.StatusCreated, false},
-			{http.StatusCreated, http.StatusOK, true},
+			{"200 of an endpoint expecting none", 0, http.StatusOK, false},
+			{"201 of an endpoint expecting none", 0, http.StatusCreated, true},
+			{"201 of an endpoint expecting a 201", http.StatusCreated, http.StatusCreated, false},
+			{"200 of an endpoint expecting a 201", http.StatusCreated, http.StatusOK, true},
 		} {
-			m, logger, clock := newLog(t, container.Bag{})
-			serveLog(m, logEndpoint(tc.expected), logRequest(http.MethodGet, "/items/1", nil), func(w http.ResponseWriter, _ *http.Request) {
-				clock.Advance(1500 * time.Millisecond)
-				w.WriteHeader(tc.status)
-				_, _ = w.Write([]byte("abc"))
+			t.Run(tc.name, func(t *testing.T) {
+				m, logger, clock := newLog(t, container.Bag{})
+				serveLog(m, logEndpoint(tc.expected), logRequest(http.MethodGet, "/items/1", nil), func(w http.ResponseWriter, _ *http.Request) {
+					clock.Advance(1500 * time.Millisecond)
+					w.WriteHeader(tc.status)
+					_, _ = w.Write([]byte("abc"))
+				})
+				response := responded(tc.status, 3, nil)
+				if tc.body {
+					response[log.ContextFieldBody] = "abc"
+				}
+				got := logger.all()
+				testutil.Equal(t, "count", len(got), 2)
+				testutil.Equal(t, "response ctx", got[1].ctx, sent(requested(nil), response))
 			})
-			response := responded(tc.status, 3, nil)
-			if tc.body {
-				response[log.ContextFieldBody] = "abc"
-			}
-			got := logger.all()
-			testutil.Equal(t, "count", len(got), 2)
-			testutil.Equal(t, "response ctx", got[1].ctx, sent(requested(nil), response))
 		}
 	})
 
@@ -324,35 +343,37 @@ func Test_Log(t *testing.T) {
 
 	t.Run("should not read the body of a request expecting a 100-continue", func(t *testing.T) {
 		for _, expect := range []string{"100-continue", "100-Continue"} {
-			m, logger, clock := newLog(t, container.Bag{log.ConfigFieldParseJSON: true})
-			body := &trackedBody{r: strings.NewReader(`{"a":1}`)}
-			req := logRequest(http.MethodPost, "/items/1", body)
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Expect", expect)
-			var reads int
-			var handled io.ReadCloser
-			var read string
-			serveLog(m, logEndpoint(0), req, func(_ http.ResponseWriter, req *http.Request) {
-				clock.Advance(1500 * time.Millisecond)
-				reads = body.reads
-				handled = req.Body
-				b, err := io.ReadAll(req.Body)
-				testutil.NoError(t, err)
-				read = string(b)
-			})
-			testutil.Equal(t, "reads before the handler", reads, 0)
-			testutil.Equal(t, "handler body", handled, io.ReadCloser(body))
-			testutil.Equal(t, "read", read, `{"a":1}`)
+			t.Run(expect, func(t *testing.T) {
+				m, logger, clock := newLog(t, container.Bag{log.ConfigFieldParseJSON: true})
+				body := &trackedBody{r: strings.NewReader(`{"a":1}`)}
+				req := logRequest(http.MethodPost, "/items/1", body)
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Expect", expect)
+				var reads int
+				var handled io.ReadCloser
+				var read string
+				serveLog(m, logEndpoint(0), req, func(_ http.ResponseWriter, req *http.Request) {
+					clock.Advance(1500 * time.Millisecond)
+					reads = body.reads
+					handled = req.Body
+					b, err := io.ReadAll(req.Body)
+					testutil.NoError(t, err)
+					read = string(b)
+				})
+				testutil.Equal(t, "reads before the handler", reads, 0)
+				testutil.Equal(t, "handler body", handled, io.ReadCloser(body))
+				testutil.Equal(t, "read", read, `{"a":1}`)
 
-			request := requested(container.Bag{
-				log.ContextFieldMethod:  http.MethodPost,
-				log.ContextFieldHeaders: container.Bag{"Content-Type": "application/json", "Expect": expect},
+				request := requested(container.Bag{
+					log.ContextFieldMethod:  http.MethodPost,
+					log.ContextFieldHeaders: container.Bag{"Content-Type": "application/json", "Expect": expect},
+				})
+				delete(request, log.ContextFieldBody)
+				got := logger.all()
+				testutil.Equal(t, "count", len(got), 2)
+				testutil.Equal(t, "request ctx", got[0].ctx, flam.IBag(container.Bag{log.ContextFieldRequest: request}))
+				testutil.Equal(t, "response ctx", got[1].ctx, sent(request, responded(http.StatusOK, 0, nil)))
 			})
-			delete(request, log.ContextFieldBody)
-			got := logger.all()
-			testutil.Equal(t, "count", len(got), 2)
-			testutil.Equal(t, "request ctx", got[0].ctx, flam.IBag(container.Bag{log.ContextFieldRequest: request}))
-			testutil.Equal(t, "response ctx", got[1].ctx, sent(request, responded(http.StatusOK, 0, nil)))
 		}
 	})
 
@@ -570,6 +591,52 @@ func Test_Log(t *testing.T) {
 		}
 	})
 
+	t.Run("should redact the keys of the JSON bodies decoded listed by the redacted parameters", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			reqBody string
+			resBody string
+			reqLog  string
+			resLog  string
+			reqJSON any
+			resJSON any
+		}{
+			{"nothing to redact", `{"name":"ann"}`, `[1]`, `{"name":"ann"}`, `[1]`,
+				map[string]any{"name": "ann"}, []any{float64(1)}},
+			{"top level keys, whatever their case", `{"name":"ann","Password":"p"}`, `{"TOKEN":"t","id":1}`,
+				`{"Password":"[redacted]","name":"ann"}`, `{"TOKEN":"[redacted]","id":1}`,
+				map[string]any{"name": "ann", "Password": "[redacted]"}, map[string]any{"TOKEN": "[redacted]", "id": float64(1)}},
+			{"nested objects and arrays", `{"user":{"secret":{"x":1}},"keys":[{"api_key":"k"},"v"]}`, `[[{"access_token":"a"}]]`,
+				`{"keys":[{"api_key":"[redacted]"},"v"],"user":{"secret":"[redacted]"}}`, `[[{"access_token":"[redacted]"}]]`,
+				map[string]any{"user": map[string]any{"secret": "[redacted]"}, "keys": []any{map[string]any{"api_key": "[redacted]"}, "v"}},
+				[]any{[]any{map[string]any{"access_token": "[redacted]"}}}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				m, logger, clock := newLog(t, container.Bag{log.ConfigFieldParseJSON: true})
+				req := logRequest(http.MethodPost, "/items/1", strings.NewReader(tc.reqBody))
+				req.Header.Set("Content-Type", "application/json")
+				var read []byte
+				serveLog(m, logEndpoint(0), req, func(w http.ResponseWriter, req *http.Request) {
+					clock.Advance(1500 * time.Millisecond)
+					read, _ = io.ReadAll(req.Body)
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusUnprocessableEntity)
+					_, _ = w.Write([]byte(tc.resBody))
+				})
+				testutil.Equal(t, "body read by the handler", string(read), tc.reqBody)
+
+				got := logger.all()
+				testutil.Equal(t, "count", len(got), 2)
+				request := got[1].ctx.Get(log.ContextFieldRequest).(container.Bag)
+				response := got[1].ctx.Get(log.ContextFieldResponse).(container.Bag)
+				testutil.Equal(t, "request body", request[log.ContextFieldBody], any(tc.reqLog))
+				testutil.Equal(t, "request json", request[log.ContextFieldBodyJSON], tc.reqJSON)
+				testutil.Equal(t, "response body", response[log.ContextFieldBody], any(tc.resLog))
+				testutil.Equal(t, "response json", response[log.ContextFieldBodyJSON], tc.resJSON)
+			})
+		}
+	})
+
 	t.Run("should keep the writer usable by the inner handlers", func(t *testing.T) {
 		m, logger, _ := newLog(t, container.Bag{})
 		var shared bool
@@ -657,19 +724,20 @@ func Test_Log(t *testing.T) {
 		testutil.Equal(t, "field", log.ContextFieldRequestId, "request_id")
 	})
 
-	t.Run("should take the fields, then their defaults", func(t *testing.T) {
+	handlers := []http.HandlerFunc{
+		func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ab")) },
+		func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("X-Secret", "s")
+			w.Header().Set("Authorization", "a")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(`{"a":1}`))
+		},
+	}
+
+	t.Run("should take the channel, request level, parsing and redaction fields, then the other defaults", func(t *testing.T) {
 		logger := &entries{}
 		clock := testutil.NewClock(epoch)
-		handlers := []http.HandlerFunc{
-			func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ab")) },
-			func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("X-Secret", "s")
-				w.Header().Set("Authorization", "a")
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusBadGateway)
-				_, _ = w.Write([]byte(`{"a":1}`))
-			},
-		}
 		m, err := createLog(t, container.Bag{
 			log.ConfigFieldChannel:       "api",
 			log.ConfigFieldLevelRequest:  "debug",
@@ -686,7 +754,29 @@ func Test_Log(t *testing.T) {
 			serveLog(m, logEndpoint(0), logRequest(http.MethodGet, "/items/1?a=1&B=2&token=t", nil), h)
 		}
 
-		m, err = createLog(t, container.Bag{
+		got := logger.all()
+		testutil.Equal(t, "count", len(got), 4)
+		var levels []flam.LogLevel
+		var channels []string
+		for _, e := range got {
+			levels = append(levels, e.level)
+			channels = append(channels, e.channel)
+		}
+		testutil.Equal(t, "levels", levels, []flam.LogLevel{flam.LogDebug, flam.LogError, flam.LogDebug, flam.LogWarning})
+		testutil.Equal(t, "channels", channels, []string{"api", "api", "api", "api"})
+		testutil.Equal(t, "params", got[0].ctx.Get(log.ContextFieldRequest+"."+log.ContextFieldParams),
+			any(container.Bag{"a": "[redacted]", "B": "2", "token": "t"}))
+		testutil.Equal(t, "response", got[3].ctx.Get(log.ContextFieldResponse), any(responded(http.StatusBadGateway, 7, container.Bag{
+			log.ContextFieldHeaders:       container.Bag{"X-Secret": "[redacted]", "Authorization": "a", "Content-Type": "application/json"},
+			log.ContextFieldBody:          `{"a`,
+			log.ContextFieldBodyTruncated: true,
+		})))
+	})
+
+	t.Run("should take the response and error level fields, then the other defaults", func(t *testing.T) {
+		logger := &entries{}
+		clock := testutil.NewClock(epoch)
+		m, err := createLog(t, container.Bag{
 			log.ConfigFieldLevelResponse: "notice",
 			log.ConfigFieldLevelError:    "fatal",
 		}, map[string]any{
@@ -703,35 +793,25 @@ func Test_Log(t *testing.T) {
 		}
 
 		got := logger.all()
-		testutil.Equal(t, "count", len(got), 8)
+		testutil.Equal(t, "count", len(got), 4)
 		var levels []flam.LogLevel
 		var channels []string
 		for _, e := range got {
 			levels = append(levels, e.level)
 			channels = append(channels, e.channel)
 		}
-		testutil.Equal(t, "levels", levels, []flam.LogLevel{
-			flam.LogDebug, flam.LogError, flam.LogDebug, flam.LogWarning,
-			flam.LogWarning, flam.LogNotice, flam.LogWarning, flam.LogFatal,
-		})
-		testutil.Equal(t, "channels", channels, []string{"api", "api", "api", "api", "web", "web", "web", "web"})
-		testutil.Equal(t, "first params", got[0].ctx.Get(log.ContextFieldRequest+"."+log.ContextFieldParams),
-			any(container.Bag{"a": "[redacted]", "B": "2", "token": "t"}))
-		testutil.Equal(t, "second params", got[4].ctx.Get(log.ContextFieldRequest+"."+log.ContextFieldParams),
+		testutil.Equal(t, "levels", levels, []flam.LogLevel{flam.LogWarning, flam.LogNotice, flam.LogWarning, flam.LogFatal})
+		testutil.Equal(t, "channels", channels, []string{"web", "web", "web", "web"})
+		testutil.Equal(t, "params", got[0].ctx.Get(log.ContextFieldRequest+"."+log.ContextFieldParams),
 			any(container.Bag{"a": "1", "B": "[redacted]", "token": "t"}))
-		testutil.Equal(t, "first response", got[3].ctx.Get(log.ContextFieldResponse), any(responded(http.StatusBadGateway, 7, container.Bag{
-			log.ContextFieldHeaders:       container.Bag{"X-Secret": "[redacted]", "Authorization": "a", "Content-Type": "application/json"},
-			log.ContextFieldBody:          `{"a`,
-			log.ContextFieldBodyTruncated: true,
-		})))
-		testutil.Equal(t, "second response", got[7].ctx.Get(log.ContextFieldResponse), any(responded(http.StatusBadGateway, 7, container.Bag{
+		testutil.Equal(t, "response", got[3].ctx.Get(log.ContextFieldResponse), any(responded(http.StatusBadGateway, 7, container.Bag{
 			log.ContextFieldHeaders:  container.Bag{"X-Secret": "s", "Authorization": "a", "Content-Type": "[redacted]"},
 			log.ContextFieldBody:     `{"a":1}`,
 			log.ContextFieldBodyJSON: map[string]any{"a": float64(1)},
 		})))
 	})
 
-	t.Run("should use the built-in defaults when the defaults are missing", func(t *testing.T) {
+	t.Run("should use the built-in defaults when the defaults are missing, leaving the bodies out", func(t *testing.T) {
 		logger := &entries{}
 		m, err := create(t, bare{log.NewBundle()}, log.Driver, container.Bag{}, nil,
 			deps{logger: logger, clock: testutil.NewClock(epoch)})
@@ -740,6 +820,8 @@ func Test_Log(t *testing.T) {
 		req := logRequest(http.MethodPost, "/items/1?apiKey=k&q=1", strings.NewReader(`{"a":1}`))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Proxy-Authorization", "p")
+		req.Header.Set("X-Api-Key", "k")
+		req.Header.Set("X-Auth-Token", "t")
 		serveLog(m, logEndpoint(0), req, func(http.ResponseWriter, *http.Request) {})
 		serveLog(m, logEndpoint(0), logRequest(http.MethodGet, "/items/1", nil), func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusBadGateway)
@@ -751,56 +833,67 @@ func Test_Log(t *testing.T) {
 		testutil.Equal(t, "levels", []flam.LogLevel{got[0].level, got[1].level, got[2].level, got[3].level},
 			[]flam.LogLevel{flam.LogInfo, flam.LogInfo, flam.LogInfo, flam.LogError})
 		testutil.Equal(t, "channel", got[0].channel, "flam.rest")
-		testutil.Equal(t, "request", got[0].ctx.Get(log.ContextFieldRequest), any(requested(container.Bag{
-			log.ContextFieldMethod:  http.MethodPost,
-			log.ContextFieldHeaders: container.Bag{"Content-Type": "application/json", "Proxy-Authorization": "[redacted]"},
-			log.ContextFieldParams:  container.Bag{"apiKey": "[redacted]", "q": "1"},
-			log.ContextFieldBody:    `{"a":1}`,
-		})))
-		testutil.Equal(t, "response", got[3].ctx.Get(log.ContextFieldResponse), any(responded(http.StatusBadGateway, 65537, container.Bag{
-			log.ContextFieldBody:          long[:65536],
-			log.ContextFieldBodyTruncated: true,
-		})))
+		request := requested(container.Bag{
+			log.ContextFieldMethod: http.MethodPost,
+			log.ContextFieldHeaders: container.Bag{
+				"Content-Type":        "application/json",
+				"Proxy-Authorization": "[redacted]",
+				"X-Api-Key":           "[redacted]",
+				"X-Auth-Token":        "[redacted]",
+			},
+			log.ContextFieldParams: container.Bag{"apiKey": "[redacted]", "q": "1"},
+		})
+		delete(request, log.ContextFieldBody)
+		testutil.Equal(t, "request", got[0].ctx.Get(log.ContextFieldRequest), any(request))
+		testutil.Equal(t, "response", got[3].ctx.Get(log.ContextFieldResponse), any(responded(http.StatusBadGateway, 65537, nil)))
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
 		for _, tc := range []struct {
+			name  string
 			field string
 			value any
 		}{
-			{log.ConfigFieldChannel, ""},
-			{log.ConfigFieldChannel, 1},
-			{log.ConfigFieldLevelRequest, "loud"},
-			{log.ConfigFieldLevelResponse, []any{}},
-			{log.ConfigFieldLevelError, "x"},
-			{log.ConfigFieldParseJSON, "true"},
-			{log.ConfigFieldMaxBody, -1},
-			{log.ConfigFieldMaxBody, 1.5},
-			{log.ConfigFieldMaxBody, int64(4)},
-			{log.ConfigFieldMaxBody, "4"},
-			{log.ConfigFieldRedactHeaders, "Authorization"},
-			{log.ConfigFieldRedactHeaders, []any{"Authorization", 1}},
-			{log.ConfigFieldRedactParams, "token"},
-			{log.ConfigFieldRedactParams, []any{"token", 1}},
+			{"empty channel", log.ConfigFieldChannel, ""},
+			{"number channel", log.ConfigFieldChannel, 1},
+			{"unknown request level", log.ConfigFieldLevelRequest, "loud"},
+			{"list response level", log.ConfigFieldLevelResponse, []any{}},
+			{"unknown error level", log.ConfigFieldLevelError, "x"},
+			{"string parse json", log.ConfigFieldParseJSON, "true"},
+			{"negative maximum body", log.ConfigFieldMaxBody, -1},
+			{"fractional maximum body", log.ConfigFieldMaxBody, 1.5},
+			{"int64 maximum body", log.ConfigFieldMaxBody, int64(4)},
+			{"string maximum body", log.ConfigFieldMaxBody, "4"},
+			{"string redacted headers", log.ConfigFieldRedactHeaders, "Authorization"},
+			{"number in the redacted headers", log.ConfigFieldRedactHeaders, []any{"Authorization", 1}},
+			{"string redacted parameters", log.ConfigFieldRedactParams, "token"},
+			{"number in the redacted parameters", log.ConfigFieldRedactParams, []any{"token", 1}},
 		} {
-			_, err := createLog(t, container.Bag{tc.field: tc.value}, nil, &entries{}, testutil.NewClock(epoch))
-			testutil.Error(t, errors.Unwrap(err), log.ErrInvalidField,
-				"unable to create log rest middleware: invalid log rest middleware field",
-				map[string]any{log.ErrorFieldID: "main", log.ErrorFieldField: tc.field})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := createLog(t, container.Bag{tc.field: tc.value}, nil, &entries{}, testutil.NewClock(epoch))
+				testutil.Error(t, errors.Unwrap(err), log.ErrInvalidField,
+					"unable to create log rest middleware: invalid log rest middleware field",
+					map[string]any{log.ErrorFieldID: "main", log.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
 	t.Run("should fail with an invalid default", func(t *testing.T) {
-		for path, field := range map[string]string{
-			log.DefaultParseJSONConfigPath:     log.ConfigFieldParseJSON,
-			log.DefaultMaxBodyConfigPath:       log.ConfigFieldMaxBody,
-			log.DefaultRedactHeadersConfigPath: log.ConfigFieldRedactHeaders,
-			log.DefaultRedactParamsConfigPath:  log.ConfigFieldRedactParams,
+		for _, tc := range []struct {
+			path  string
+			field string
+		}{
+			{log.DefaultParseJSONConfigPath, log.ConfigFieldParseJSON},
+			{log.DefaultMaxBodyConfigPath, log.ConfigFieldMaxBody},
+			{log.DefaultRedactHeadersConfigPath, log.ConfigFieldRedactHeaders},
+			{log.DefaultRedactParamsConfigPath, log.ConfigFieldRedactParams},
 		} {
-			_, err := createLog(t, container.Bag{}, map[string]any{path: "x"}, &entries{}, testutil.NewClock(epoch))
-			testutil.Error(t, errors.Unwrap(err), log.ErrInvalidField,
-				"unable to create log rest middleware: invalid log rest middleware field",
-				map[string]any{log.ErrorFieldID: "main", log.ErrorFieldField: field})
+			t.Run(tc.path, func(t *testing.T) {
+				_, err := createLog(t, container.Bag{}, map[string]any{tc.path: "x"}, &entries{}, testutil.NewClock(epoch))
+				testutil.Error(t, errors.Unwrap(err), log.ErrInvalidField,
+					"unable to create log rest middleware: invalid log rest middleware field",
+					map[string]any{log.ErrorFieldID: "main", log.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
@@ -860,7 +953,7 @@ func Test_Log_Context(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				logger := &logContextEntries{}
 				clock := testutil.NewClock(epoch)
-				m, err := createLog(t, container.Bag{}, nil, logger, clock)
+				m, err := createLog(t, container.Bag{log.ConfigFieldMaxBody: 65536}, nil, logger, clock)
 				testutil.NoError(t, err)
 				req := logRequest(http.MethodGet, "/items/1", nil)
 				ctx := rest.WithRequestId(context.WithValue(req.Context(), logContextKey{}, "v"), "req-1")

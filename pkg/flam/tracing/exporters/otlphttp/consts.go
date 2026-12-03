@@ -2,10 +2,41 @@ package otlphttp
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/tracing"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.tracing.exporters.otlphttp"
+
+// Configuration paths of the values taken by the fields missing from an
+// exporter configuration.
+const (
+	// DefaultEndpointConfigPath is the path of the default of
+	// [ConfigFieldEndpoint], empty unless changed.
+	DefaultEndpointConfigPath = tracing.ExporterDefaultsConfigPath + ".otlphttp.endpoint"
+
+	// DefaultPathConfigPath is the path of the default of
+	// [ConfigFieldPath], empty unless changed.
+	DefaultPathConfigPath = tracing.ExporterDefaultsConfigPath + ".otlphttp.path"
+
+	// DefaultInsecureConfigPath is the path of the default of
+	// [ConfigFieldInsecure], false unless changed.
+	DefaultInsecureConfigPath = tracing.ExporterDefaultsConfigPath + ".otlphttp.insecure"
+
+	// DefaultHeadersConfigPath is the path of the default of
+	// [ConfigFieldHeaders], unset unless set by the application: the
+	// spans are then sent with no header of their own.
+	DefaultHeadersConfigPath = tracing.ExporterDefaultsConfigPath + ".otlphttp.headers"
+
+	// DefaultTimeoutConfigPath is the path of the default of
+	// [ConfigFieldTimeout], "10s" unless changed.
+	DefaultTimeoutConfigPath = tracing.ExporterDefaultsConfigPath + ".otlphttp.timeout"
+
+	// DefaultCompressionConfigPath is the path of the default of
+	// [ConfigFieldCompression], [CompressionNone] unless changed.
+	DefaultCompressionConfigPath = tracing.ExporterDefaultsConfigPath + ".otlphttp.compression"
+)
 
 const (
 	// Id is the id of the exporter configured by the bundle returned from
@@ -57,35 +88,6 @@ const (
 
 	// CompressionGzip sends the spans compressed with gzip.
 	CompressionGzip = "gzip"
-)
-
-// Configuration paths of the values taken by the fields missing from an
-// exporter configuration.
-const (
-	// DefaultEndpointConfigPath is the path of the default of
-	// [ConfigFieldEndpoint], empty unless changed.
-	DefaultEndpointConfigPath = "flam.tracing.defaults.exporters.otlphttp.endpoint"
-
-	// DefaultPathConfigPath is the path of the default of
-	// [ConfigFieldPath], empty unless changed.
-	DefaultPathConfigPath = "flam.tracing.defaults.exporters.otlphttp.path"
-
-	// DefaultInsecureConfigPath is the path of the default of
-	// [ConfigFieldInsecure], false unless changed.
-	DefaultInsecureConfigPath = "flam.tracing.defaults.exporters.otlphttp.insecure"
-
-	// DefaultHeadersConfigPath is the path of the default of
-	// [ConfigFieldHeaders], unset unless set by the application: the
-	// spans are then sent with no header of their own.
-	DefaultHeadersConfigPath = "flam.tracing.defaults.exporters.otlphttp.headers"
-
-	// DefaultTimeoutConfigPath is the path of the default of
-	// [ConfigFieldTimeout], "10s" unless changed.
-	DefaultTimeoutConfigPath = "flam.tracing.defaults.exporters.otlphttp.timeout"
-
-	// DefaultCompressionConfigPath is the path of the default of
-	// [ConfigFieldCompression], [CompressionNone] unless changed.
-	DefaultCompressionConfigPath = "flam.tracing.defaults.exporters.otlphttp.compression"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.

@@ -24,8 +24,9 @@ var (
 
 	// ErrInvalidSchedule is the error wrapped, along with the error of the
 	// parsing, by the error returned from
-	// [flam.ICronTriggerFactory.NewCron] when the schedule is not a valid
-	// cron expression, or names a time zone that cannot be loaded.
+	// [flam.ICronTriggerFactory.NewCron] and
+	// [flam.ICronTriggerFactory.ValidateCron] when the schedule is not a
+	// valid cron expression, or names a time zone that cannot be loaded.
 	ErrInvalidSchedule = errors.New("invalid trigger schedule")
 
 	// ErrClosed is the error wrapped by the error returned from the

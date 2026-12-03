@@ -1,7 +1,17 @@
 package standard
 
+import "github.com/cjdias/flam-in-go/pkg/flam/validator"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.validator.parsers.standard"
+
+// Configuration paths of the values taken by the fields missing from a
+// parser configuration.
+const (
+	// DefaultTranslatorConfigPath is the path of the default of
+	// [ConfigFieldTranslator], unset unless configured.
+	DefaultTranslatorConfigPath = validator.ParserDefaultsConfigPath + ".standard.translator"
+)
 
 const (
 	// Id is the id of the default parser configured by the bundle returned
@@ -26,14 +36,6 @@ const (
 	// [github.com/cjdias/flam-in-go/pkg/flam.ITranslatorFactory], an empty
 	// id leaving them untranslated.
 	ConfigFieldTranslator = "translator"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// parser configuration.
-const (
-	// DefaultTranslatorConfigPath is the path of the default of
-	// [ConfigFieldTranslator], unset unless configured.
-	DefaultTranslatorConfigPath = "flam.validator.defaults.parsers.standard.translator"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator and

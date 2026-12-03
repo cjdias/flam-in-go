@@ -2,10 +2,56 @@ package awssm
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/secrets"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.secrets.stores.awssm"
+
+// Configuration paths of the values taken by the fields missing from a
+// store configuration.
+const (
+	// DefaultRegionConfigPath is the path of the default of
+	// [ConfigFieldRegion], empty unless changed.
+	DefaultRegionConfigPath = secrets.StoreDefaultsConfigPath + ".awssm.region"
+
+	// DefaultEndpointConfigPath is the path of the default of
+	// [ConfigFieldEndpoint], empty unless changed.
+	DefaultEndpointConfigPath = secrets.StoreDefaultsConfigPath + ".awssm.endpoint"
+
+	// DefaultProfileConfigPath is the path of the default of
+	// [ConfigFieldProfile], empty unless changed.
+	DefaultProfileConfigPath = secrets.StoreDefaultsConfigPath + ".awssm.profile"
+
+	// DefaultAccessKeyIDConfigPath is the path of the default of
+	// [ConfigFieldAccessKeyID], empty unless changed.
+	DefaultAccessKeyIDConfigPath = secrets.StoreDefaultsConfigPath + ".awssm.access_key_id"
+
+	// DefaultSecretAccessKeyConfigPath is the path of the default of
+	// [ConfigFieldSecretAccessKey], empty unless changed.
+	DefaultSecretAccessKeyConfigPath = secrets.StoreDefaultsConfigPath + ".awssm.secret_access_key"
+
+	// DefaultSessionTokenConfigPath is the path of the default of
+	// [ConfigFieldSessionToken], empty unless changed.
+	DefaultSessionTokenConfigPath = secrets.StoreDefaultsConfigPath + ".awssm.session_token"
+
+	// DefaultVersionStageConfigPath is the path of the default of
+	// [ConfigFieldVersionStage], "AWSCURRENT" unless changed.
+	DefaultVersionStageConfigPath = secrets.StoreDefaultsConfigPath + ".awssm.version_stage"
+
+	// DefaultTimeoutConfigPath is the path of the default of
+	// [ConfigFieldTimeout], 10 seconds unless changed.
+	DefaultTimeoutConfigPath = secrets.StoreDefaultsConfigPath + ".awssm.timeout"
+
+	// DefaultMaxAttemptsConfigPath is the path of the default of
+	// [ConfigFieldMaxAttempts], 3 unless changed.
+	DefaultMaxAttemptsConfigPath = secrets.StoreDefaultsConfigPath + ".awssm.max_attempts"
+
+	// DefaultCacheTTLConfigPath is the path of the default of
+	// [ConfigFieldCacheTTL], 30 seconds unless changed.
+	DefaultCacheTTLConfigPath = secrets.StoreDefaultsConfigPath + ".awssm.cache_ttl"
+)
 
 // Driver is the driver name of the awssm stores, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -46,8 +92,8 @@ const (
 	ConfigFieldVersionStage = "version_stage"
 
 	// ConfigFieldTimeout is the field holding the time.Duration, or the
-	// string such as "10s", bounding each read, retries included, zero for
-	// no bound.
+	// string such as "10s", bounding each read, retries included,
+	// positive.
 	ConfigFieldTimeout = "timeout"
 
 	// ConfigFieldMaxAttempts is the field holding the positive int maximum
@@ -58,50 +104,6 @@ const (
 	// string such as "30s", the value of a secret is kept for, zero
 	// disabling the cache.
 	ConfigFieldCacheTTL = "cache_ttl"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// store configuration.
-const (
-	// DefaultRegionConfigPath is the path of the default of
-	// [ConfigFieldRegion], empty unless changed.
-	DefaultRegionConfigPath = "flam.secrets.defaults.stores.awssm.region"
-
-	// DefaultEndpointConfigPath is the path of the default of
-	// [ConfigFieldEndpoint], empty unless changed.
-	DefaultEndpointConfigPath = "flam.secrets.defaults.stores.awssm.endpoint"
-
-	// DefaultProfileConfigPath is the path of the default of
-	// [ConfigFieldProfile], empty unless changed.
-	DefaultProfileConfigPath = "flam.secrets.defaults.stores.awssm.profile"
-
-	// DefaultAccessKeyIDConfigPath is the path of the default of
-	// [ConfigFieldAccessKeyID], empty unless changed.
-	DefaultAccessKeyIDConfigPath = "flam.secrets.defaults.stores.awssm.access_key_id"
-
-	// DefaultSecretAccessKeyConfigPath is the path of the default of
-	// [ConfigFieldSecretAccessKey], empty unless changed.
-	DefaultSecretAccessKeyConfigPath = "flam.secrets.defaults.stores.awssm.secret_access_key"
-
-	// DefaultSessionTokenConfigPath is the path of the default of
-	// [ConfigFieldSessionToken], empty unless changed.
-	DefaultSessionTokenConfigPath = "flam.secrets.defaults.stores.awssm.session_token"
-
-	// DefaultVersionStageConfigPath is the path of the default of
-	// [ConfigFieldVersionStage], "AWSCURRENT" unless changed.
-	DefaultVersionStageConfigPath = "flam.secrets.defaults.stores.awssm.version_stage"
-
-	// DefaultTimeoutConfigPath is the path of the default of
-	// [ConfigFieldTimeout], 10 seconds unless changed.
-	DefaultTimeoutConfigPath = "flam.secrets.defaults.stores.awssm.timeout"
-
-	// DefaultMaxAttemptsConfigPath is the path of the default of
-	// [ConfigFieldMaxAttempts], 3 unless changed.
-	DefaultMaxAttemptsConfigPath = "flam.secrets.defaults.stores.awssm.max_attempts"
-
-	// DefaultCacheTTLConfigPath is the path of the default of
-	// [ConfigFieldCacheTTL], 30 seconds unless changed.
-	DefaultCacheTTLConfigPath = "flam.secrets.defaults.stores.awssm.cache_ttl"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator and

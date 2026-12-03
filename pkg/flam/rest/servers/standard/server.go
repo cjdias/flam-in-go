@@ -14,13 +14,15 @@ import (
 )
 
 // server is the standard [flam.IRestServer], serving its router with an
-// [http.Server] on its address.
+// [http.Server] on its address, cancelling with signal the shutdown
+// context its requests hold once it starts shutting down.
 type server struct {
 	id              string
 	address         string
 	logger          flam.IRestLoggerAdaptor
 	http            *http.Server
 	shutdownTimeout time.Duration
+	signal          context.CancelFunc
 
 	stopped  chan struct{}
 	mu       sync.Mutex
@@ -56,7 +58,12 @@ func (s *server) IsRunning() bool {
 // Run listens on the address of the server and serves its router until
 // the context is done or the server is closed, then shuts it down, letting
 // the requests under way end within the shutdown timeout. A nil context
-// never ends.
+// never ends. The context of each request holds the shutdown context of
+// the server, read by
+// [github.com/cjdias/flam-in-go/pkg/flam/rest.ShutdownOf], done once the
+// shutdown starts, so that the long lived responses, such as the ones of
+// a [github.com/cjdias/flam-in-go/pkg/flam/rest.EventStream], end at
+// once.
 //
 // It fails with ErrRunning when the server runs already, ErrServe when it
 // cannot listen on its address or fails to serve, and ErrShutdown when
@@ -77,7 +84,7 @@ func (s *server) Run(
 		return nil
 	case s.running:
 		s.mu.Unlock()
-		return newErr(ErrRunning, serverRunMessage, s.id, nil)
+		return newErrRunning(serverRunMessage, s.id)
 	}
 	s.running = true
 	s.mu.Unlock()
@@ -96,8 +103,7 @@ func (s *server) Run(
 			<-s.stopped
 			err = nil
 		} else {
-			err = s.fail(newErr(ErrServe, serverRunMessage, s.id, err).
-				With(ErrorFieldAddress, s.address))
+			err = s.fail(newErrServe(serverRunMessage, s.id, s.address, err))
 		}
 	case <-ctx.Done():
 		shutdownErr := s.shutdown()
@@ -147,9 +153,11 @@ func (s *server) listenAndServe() error {
 	return s.http.Serve(listener)
 }
 
-// shutdown closes the server, once, shutting its http.Server down within
-// the shutdown timeout, then closing it when the requests under way did
-// not end in time.
+// shutdown closes the server, once, cancelling the shutdown context of
+// its requests, read by
+// [github.com/cjdias/flam-in-go/pkg/flam/rest.ShutdownOf], then shutting
+// its http.Server down within the shutdown timeout, then closing it when
+// the requests under way did not end in time.
 func (s *server) shutdown() error {
 	s.mu.Lock()
 	if s.closed {
@@ -164,11 +172,15 @@ func (s *server) shutdown() error {
 	if running && s.logger != nil {
 		s.logger.Shutdown(s.id)
 	}
+	// the long lived responses, such as the event streams, end with the
+	// shutdown context of their requests, rather than holding the
+	// shutdown until its timeout
+	s.signal()
 	ctx, cancel := context.WithTimeout(context.Background(), s.shutdownTimeout)
 	defer cancel()
 	if err := s.http.Shutdown(ctx); err != nil {
 		_ = s.http.Close()
-		return s.fail(newErr(ErrShutdown, serverRunMessage, s.id, err))
+		return s.fail(newErrShutdown(serverRunMessage, s.id, err))
 	}
 	return nil
 }

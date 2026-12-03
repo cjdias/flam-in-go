@@ -219,11 +219,7 @@ func doAdvancing(t *testing.T, e *env, do func() (*http.Response, error)) (*http
 // waitTimer waits until the client waits for a retry.
 func waitTimer(t *testing.T, clock *testutil.Clock) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); clock.Timers() == 0; time.Sleep(50 * time.Microsecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the client did not wait")
-		}
-	}
+	testutil.Eventually(t, "the client waiting", 5*time.Second, func() bool { return clock.Timers() > 0 })
 }
 
 // innermost returns the innermost *flam.Error of the error.
@@ -239,58 +235,68 @@ func innermost(t *testing.T, err error) *flam.Error {
 }
 
 func Test_Declarations(t *testing.T) {
-	for name, tc := range map[string][2]string{
-		"Id":                             {standard.Id, "standard"},
-		"Driver":                         {standard.Driver, "flam.client.clients.driver.standard"},
-		"ConfigFieldBaseURL":             {standard.ConfigFieldBaseURL, "base_url"},
-		"ConfigFieldTimeout":             {standard.ConfigFieldTimeout, "timeout"},
-		"ConfigFieldHeaders":             {standard.ConfigFieldHeaders, "headers"},
-		"ConfigFieldBreaker":             {standard.ConfigFieldBreaker, "breaker"},
-		"ConfigFieldRetries":             {standard.ConfigFieldRetries, "retries"},
-		"ConfigFieldRetryDelay":          {standard.ConfigFieldRetryDelay, "retry_delay"},
-		"ConfigFieldRetryMaxDelay":       {standard.ConfigFieldRetryMaxDelay, "retry_max_delay"},
-		"ConfigFieldTracing":             {standard.ConfigFieldTracing, "tracing"},
-		"ConfigFieldMetrics":             {standard.ConfigFieldMetrics, "metrics"},
-		"ConfigFieldNamespace":           {standard.ConfigFieldNamespace, "namespace"},
-		"DefaultTimeoutConfigPath":       {standard.DefaultTimeoutConfigPath, "flam.client.defaults.clients.standard.timeout"},
-		"DefaultHeadersConfigPath":       {standard.DefaultHeadersConfigPath, "flam.client.defaults.clients.standard.headers"},
-		"DefaultRetriesConfigPath":       {standard.DefaultRetriesConfigPath, "flam.client.defaults.clients.standard.retries"},
-		"DefaultRetryDelayConfigPath":    {standard.DefaultRetryDelayConfigPath, "flam.client.defaults.clients.standard.retry_delay"},
-		"DefaultRetryMaxDelayConfigPath": {standard.DefaultRetryMaxDelayConfigPath, "flam.client.defaults.clients.standard.retry_max_delay"},
-		"DefaultTracingConfigPath":       {standard.DefaultTracingConfigPath, "flam.client.defaults.clients.standard.tracing"},
-		"DefaultMetricsConfigPath":       {standard.DefaultMetricsConfigPath, "flam.client.defaults.clients.standard.metrics"},
-		"DefaultNamespaceConfigPath":     {standard.DefaultNamespaceConfigPath, "flam.client.defaults.clients.standard.namespace"},
-		"ScopeName":                      {standard.ScopeName, "github.com/cjdias/flam-in-go/pkg/flam/client/clients/standard"},
-		"MetricRequests":                 {standard.MetricRequests, "requests_total"},
-		"MetricDuration":                 {standard.MetricDuration, "request_duration_seconds"},
-		"Subsystem":                      {standard.Subsystem, "client"},
-		"LabelClient":                    {standard.LabelClient, "client"},
-		"LabelMethod":                    {standard.LabelMethod, "method"},
-		"LabelCode":                      {standard.LabelCode, "code"},
-		"MethodOther":                    {standard.MethodOther, "OTHER"},
-		"ErrorTypeOpen":                  {standard.ErrorTypeOpen, "circuit_open"},
-		"ErrorTypeTimeout":               {standard.ErrorTypeTimeout, "timeout"},
-		"ErrorTypeCanceled":              {standard.ErrorTypeCanceled, "canceled"},
-		"ErrorFieldID":                   {standard.ErrorFieldID, "id"},
-		"ErrorFieldField":                {standard.ErrorFieldField, "field"},
-		"ErrorFieldBreaker":              {standard.ErrorFieldBreaker, "breaker"},
-		"ErrorFieldMethod":               {standard.ErrorFieldMethod, "method"},
-		"ErrorFieldURL":                  {standard.ErrorFieldURL, "url"},
-	} {
-		testutil.Equal(t, name, tc[0], tc[1])
-	}
-	for name, err := range map[string]error{
-		"ErrInvalidField":   standard.ErrInvalidField,
-		"ErrBreaker":        standard.ErrBreaker,
-		"ErrInvalidRequest": standard.ErrInvalidRequest,
-		"ErrOpen":           standard.ErrOpen,
-		"ErrRequest":        standard.ErrRequest,
-		"ErrRegister":       standard.ErrRegister,
-	} {
-		if err == nil {
-			t.Errorf("%s = nil", name)
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, tc := range []struct{ name, got, want string }{
+			{"Id", standard.Id, "standard"},
+			{"Driver", standard.Driver, "flam.client.clients.driver.standard"},
+			{"ConfigFieldBaseURL", standard.ConfigFieldBaseURL, "base_url"},
+			{"ConfigFieldTimeout", standard.ConfigFieldTimeout, "timeout"},
+			{"ConfigFieldHeaders", standard.ConfigFieldHeaders, "headers"},
+			{"ConfigFieldBreaker", standard.ConfigFieldBreaker, "breaker"},
+			{"ConfigFieldRetries", standard.ConfigFieldRetries, "retries"},
+			{"ConfigFieldRetryDelay", standard.ConfigFieldRetryDelay, "retry_delay"},
+			{"ConfigFieldRetryMaxDelay", standard.ConfigFieldRetryMaxDelay, "retry_max_delay"},
+			{"ConfigFieldTracing", standard.ConfigFieldTracing, "tracing"},
+			{"ConfigFieldMetrics", standard.ConfigFieldMetrics, "metrics"},
+			{"ConfigFieldNamespace", standard.ConfigFieldNamespace, "namespace"},
+			{"ConfigFieldBuckets", standard.ConfigFieldBuckets, "buckets"},
+			{"DefaultTimeoutConfigPath", standard.DefaultTimeoutConfigPath, "flam.client.defaults.clients.standard.timeout"},
+			{"DefaultHeadersConfigPath", standard.DefaultHeadersConfigPath, "flam.client.defaults.clients.standard.headers"},
+			{"DefaultRetriesConfigPath", standard.DefaultRetriesConfigPath, "flam.client.defaults.clients.standard.retries"},
+			{"DefaultRetryDelayConfigPath", standard.DefaultRetryDelayConfigPath, "flam.client.defaults.clients.standard.retry_delay"},
+			{"DefaultRetryMaxDelayConfigPath", standard.DefaultRetryMaxDelayConfigPath, "flam.client.defaults.clients.standard.retry_max_delay"},
+			{"DefaultTracingConfigPath", standard.DefaultTracingConfigPath, "flam.client.defaults.clients.standard.tracing"},
+			{"DefaultMetricsConfigPath", standard.DefaultMetricsConfigPath, "flam.client.defaults.clients.standard.metrics"},
+			{"DefaultNamespaceConfigPath", standard.DefaultNamespaceConfigPath, "flam.client.defaults.clients.standard.namespace"},
+			{"DefaultBucketsConfigPath", standard.DefaultBucketsConfigPath, "flam.client.defaults.clients.standard.buckets"},
+			{"ScopeName", standard.ScopeName, "github.com/cjdias/flam-in-go/pkg/flam/client/clients/standard"},
+			{"MetricRequests", standard.MetricRequests, "requests_total"},
+			{"MetricDuration", standard.MetricDuration, "request_duration_seconds"},
+			{"Subsystem", standard.Subsystem, "client"},
+			{"LabelClient", standard.LabelClient, "client"},
+			{"LabelMethod", standard.LabelMethod, "method"},
+			{"LabelCode", standard.LabelCode, "code"},
+			{"MethodOther", standard.MethodOther, "OTHER"},
+			{"ErrorTypeOpen", standard.ErrorTypeOpen, "circuit_open"},
+			{"ErrorTypeTimeout", standard.ErrorTypeTimeout, "timeout"},
+			{"ErrorTypeCanceled", standard.ErrorTypeCanceled, "canceled"},
+			{"ErrorFieldID", standard.ErrorFieldID, "id"},
+			{"ErrorFieldField", standard.ErrorFieldField, "field"},
+			{"ErrorFieldBreaker", standard.ErrorFieldBreaker, "breaker"},
+			{"ErrorFieldMethod", standard.ErrorFieldMethod, "method"},
+			{"ErrorFieldURL", standard.ErrorFieldURL, "url"},
+		} {
+			testutil.Equal(t, tc.name, tc.got, tc.want)
 		}
-	}
+	})
+
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			err  error
+		}{
+			{"ErrInvalidField", standard.ErrInvalidField},
+			{"ErrBreaker", standard.ErrBreaker},
+			{"ErrInvalidRequest", standard.ErrInvalidRequest},
+			{"ErrOpen", standard.ErrOpen},
+			{"ErrRequest", standard.ErrRequest},
+			{"ErrRegister", standard.ErrRegister},
+		} {
+			if tc.err == nil {
+				t.Errorf("%s = nil", tc.name)
+			}
+		}
+	})
 }
 
 func Test_Bundles(t *testing.T) {
@@ -311,17 +317,21 @@ func Test_Bundles(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			client.ClientConfigPath + "." + standard.Id: container.Bag{factory.ConfigFieldDriver: standard.Driver},
-			standard.DefaultTimeoutConfigPath:           "30s",
-			standard.DefaultRetriesConfigPath:           0,
-			standard.DefaultRetryDelayConfigPath:        "100ms",
-			standard.DefaultRetryMaxDelayConfigPath:     "2s",
-			standard.DefaultTracingConfigPath:           true,
-			standard.DefaultMetricsConfigPath:           true,
-			standard.DefaultNamespaceConfigPath:         "flam",
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{client.ClientConfigPath + "." + standard.Id, container.Bag{factory.ConfigFieldDriver: standard.Driver}},
+			{standard.DefaultTimeoutConfigPath, "30s"},
+			{standard.DefaultRetriesConfigPath, 0},
+			{standard.DefaultRetryDelayConfigPath, "100ms"},
+			{standard.DefaultRetryMaxDelayConfigPath, "2s"},
+			{standard.DefaultTracingConfigPath, true},
+			{standard.DefaultMetricsConfigPath, true},
+			{standard.DefaultNamespaceConfigPath, "flam"},
+			{standard.DefaultBucketsConfigPath, []float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10}},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
 		}
 		testutil.Equal(t, "headers", bag.Has(standard.DefaultHeadersConfigPath), false)
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
@@ -433,36 +443,43 @@ func Test_Creator(t *testing.T) {
 		testutil.Equal(t, "context", e.Context(), map[string]any{standard.ErrorFieldID: "main", standard.ErrorFieldBreaker: "unknown"})
 	})
 
-	for name, tc := range map[string]struct {
-		fields container.Bag
-		values map[string]any
-		field  string
-	}{
-		"a base URL of another type":        {container.Bag{standard.ConfigFieldBaseURL: 1}, nil, standard.ConfigFieldBaseURL},
-		"a relative base URL":               {container.Bag{standard.ConfigFieldBaseURL: "/api"}, nil, standard.ConfigFieldBaseURL},
-		"a base URL without host":           {container.Bag{standard.ConfigFieldBaseURL: "file:///api"}, nil, standard.ConfigFieldBaseURL},
-		"an unparsable base URL":            {container.Bag{standard.ConfigFieldBaseURL: "http://[::1"}, nil, standard.ConfigFieldBaseURL},
-		"an invalid timeout":                {container.Bag{standard.ConfigFieldTimeout: "soon"}, nil, standard.ConfigFieldTimeout},
-		"an invalid default timeout":        {container.Bag{}, map[string]any{standard.DefaultTimeoutConfigPath: -time.Second}, standard.ConfigFieldTimeout},
-		"headers of another type":           {container.Bag{standard.ConfigFieldHeaders: "accept"}, nil, standard.ConfigFieldHeaders},
-		"a header of another type":          {container.Bag{standard.ConfigFieldHeaders: container.Bag{"x-n": 1}}, nil, standard.ConfigFieldHeaders},
-		"invalid default headers":           {container.Bag{}, map[string]any{standard.DefaultHeadersConfigPath: []string{"a"}}, standard.ConfigFieldHeaders},
-		"a breaker of another type":         {container.Bag{standard.ConfigFieldBreaker: 1}, nil, standard.ConfigFieldBreaker},
-		"retries of another type":           {container.Bag{standard.ConfigFieldRetries: "1"}, nil, standard.ConfigFieldRetries},
-		"negative retries":                  {container.Bag{standard.ConfigFieldRetries: -1}, nil, standard.ConfigFieldRetries},
-		"an invalid retry delay":            {container.Bag{standard.ConfigFieldRetryDelay: "-1s"}, nil, standard.ConfigFieldRetryDelay},
-		"an invalid retry max delay":        {container.Bag{standard.ConfigFieldRetryMaxDelay: 1}, nil, standard.ConfigFieldRetryMaxDelay},
-		"a retry max delay below the delay": {container.Bag{standard.ConfigFieldRetryDelay: "3s"}, nil, standard.ConfigFieldRetryMaxDelay},
-		"a tracing of another type":         {container.Bag{standard.ConfigFieldTracing: "yes"}, nil, standard.ConfigFieldTracing},
-		"a metrics of another type":         {container.Bag{standard.ConfigFieldMetrics: 1}, nil, standard.ConfigFieldMetrics},
-		"a namespace of another type":       {container.Bag{standard.ConfigFieldNamespace: 1}, nil, standard.ConfigFieldNamespace},
-	} {
-		t.Run("should fail to create a client with "+name, func(t *testing.T) {
-			_, err := create(t, tc.fields, tc.values)
-			testutil.Error(t, innermost(t, err), standard.ErrInvalidField, "unable to create standard client: invalid standard client field",
-				map[string]any{standard.ErrorFieldID: "main", standard.ErrorFieldField: tc.field})
-		})
-	}
+	t.Run("should fail to create a client with an invalid field", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+			values map[string]any
+			field  string
+		}{
+			{"a base URL of another type", container.Bag{standard.ConfigFieldBaseURL: 1}, nil, standard.ConfigFieldBaseURL},
+			{"a relative base URL", container.Bag{standard.ConfigFieldBaseURL: "/api"}, nil, standard.ConfigFieldBaseURL},
+			{"a base URL without host", container.Bag{standard.ConfigFieldBaseURL: "file:///api"}, nil, standard.ConfigFieldBaseURL},
+			{"an unparsable base URL", container.Bag{standard.ConfigFieldBaseURL: "http://[::1"}, nil, standard.ConfigFieldBaseURL},
+			{"an invalid timeout", container.Bag{standard.ConfigFieldTimeout: "soon"}, nil, standard.ConfigFieldTimeout},
+			{"an invalid default timeout", container.Bag{}, map[string]any{standard.DefaultTimeoutConfigPath: -time.Second}, standard.ConfigFieldTimeout},
+			{"headers of another type", container.Bag{standard.ConfigFieldHeaders: "accept"}, nil, standard.ConfigFieldHeaders},
+			{"a header of another type", container.Bag{standard.ConfigFieldHeaders: container.Bag{"x-n": 1}}, nil, standard.ConfigFieldHeaders},
+			{"invalid default headers", container.Bag{}, map[string]any{standard.DefaultHeadersConfigPath: []string{"a"}}, standard.ConfigFieldHeaders},
+			{"a breaker of another type", container.Bag{standard.ConfigFieldBreaker: 1}, nil, standard.ConfigFieldBreaker},
+			{"retries of another type", container.Bag{standard.ConfigFieldRetries: "1"}, nil, standard.ConfigFieldRetries},
+			{"negative retries", container.Bag{standard.ConfigFieldRetries: -1}, nil, standard.ConfigFieldRetries},
+			{"an invalid retry delay", container.Bag{standard.ConfigFieldRetryDelay: "-1s"}, nil, standard.ConfigFieldRetryDelay},
+			{"an invalid retry max delay", container.Bag{standard.ConfigFieldRetryMaxDelay: 1}, nil, standard.ConfigFieldRetryMaxDelay},
+			{"a retry max delay below the delay", container.Bag{standard.ConfigFieldRetryDelay: "3s"}, nil, standard.ConfigFieldRetryMaxDelay},
+			{"a tracing of another type", container.Bag{standard.ConfigFieldTracing: "yes"}, nil, standard.ConfigFieldTracing},
+			{"a metrics of another type", container.Bag{standard.ConfigFieldMetrics: 1}, nil, standard.ConfigFieldMetrics},
+			{"a namespace of another type", container.Bag{standard.ConfigFieldNamespace: 1}, nil, standard.ConfigFieldNamespace},
+			{"buckets of another type", container.Bag{standard.ConfigFieldBuckets: "1,2"}, nil, standard.ConfigFieldBuckets},
+			{"empty buckets", container.Bag{standard.ConfigFieldBuckets: []any{}}, nil, standard.ConfigFieldBuckets},
+			{"decreasing buckets", container.Bag{standard.ConfigFieldBuckets: []any{2, 1}}, nil, standard.ConfigFieldBuckets},
+			{"invalid default buckets", container.Bag{}, map[string]any{standard.DefaultBucketsConfigPath: []any{"a"}}, standard.ConfigFieldBuckets},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, tc.fields, tc.values)
+				testutil.Error(t, innermost(t, err), standard.ErrInvalidField, "unable to create standard client: invalid standard client field",
+					map[string]any{standard.ErrorFieldID: "main", standard.ErrorFieldField: tc.field})
+			})
+		}
+	})
 }
 
 func Test_Client(t *testing.T) {
@@ -615,21 +632,20 @@ func Test_Client(t *testing.T) {
 	})
 
 	t.Run("should not count the requests cancelled by their caller", func(t *testing.T) {
-		release := make(chan struct{})
+		release, arrived := make(chan struct{}), make(chan struct{}, 3)
 		s := newServer(t, nil)
 		s.handle = func(w http.ResponseWriter, req *http.Request, _ int) bool {
+			arrived <- struct{}{}
 			<-req.Context().Done()
 			<-release
 			return true
 		}
 		defer close(release)
 		e := newEnv(t, container.Bag{standard.ConfigFieldBreaker: "cb", standard.ConfigFieldBaseURL: s.URL, standard.ConfigFieldRetries: 3})
-		for i := range 3 {
+		for range 3 {
 			ctx, cancel := context.WithCancel(context.Background())
 			go func() {
-				for len(s.recorded()) == i {
-					time.Sleep(50 * time.Microsecond)
-				}
+				<-arrived
 				cancel()
 			}()
 			_, err := e.client.Request(ctx, http.MethodGet, "/slow", nil)
@@ -752,20 +768,25 @@ func Test_Client(t *testing.T) {
 	t.Run("should not retry a request that cannot be sent again", func(t *testing.T) {
 		s := newServer(t, nil, http.StatusInternalServerError)
 		e := newEnv(t, container.Bag{standard.ConfigFieldBaseURL: s.URL, standard.ConfigFieldRetries: 2, standard.ConfigFieldRetryDelay: "0s"})
-		for name, do := range map[string]func() (*http.Response, error){
-			"a POST": func() (*http.Response, error) {
+		for _, tc := range []struct {
+			name string
+			do   func() (*http.Response, error)
+		}{
+			{"a POST", func() (*http.Response, error) {
 				return e.client.Request(context.Background(), http.MethodPost, "/x", strings.NewReader("a"))
-			},
-			"a body without GetBody": func() (*http.Response, error) {
+			}},
+			{"a body without GetBody", func() (*http.Response, error) {
 				return e.client.Request(context.Background(), http.MethodPut, "/x", io.NopCloser(strings.NewReader("b")))
-			},
+			}},
 		} {
-			before := len(s.recorded())
-			resp, err := do()
-			testutil.NoError(t, err)
-			testutil.Equal(t, name+" status", resp.StatusCode, http.StatusInternalServerError)
-			_ = read(t, resp)
-			testutil.Equal(t, name+" hits", len(s.recorded())-before, 1)
+			t.Run(tc.name, func(t *testing.T) {
+				before := len(s.recorded())
+				resp, err := tc.do()
+				testutil.NoError(t, err)
+				testutil.Equal(t, "status", resp.StatusCode, http.StatusInternalServerError)
+				_ = read(t, resp)
+				testutil.Equal(t, "hits", len(s.recorded())-before, 1)
+			})
 		}
 	})
 
@@ -817,6 +838,59 @@ func Test_Client(t *testing.T) {
 		testutil.Context(t, fe, map[string]any{standard.ErrorFieldID: "main", standard.ErrorFieldMethod: "GET", standard.ErrorFieldURL: s.URL + "/x"})
 		testutil.Equal(t, "hits", len(s.recorded()), 1)
 		testutil.Equal(t, "timers", e.clock.Timers(), 0)
+	})
+
+	t.Run("should hold neither an unparsable URL nor the error quoting it", func(t *testing.T) {
+		e := newEnv(t, container.Bag{})
+		resp, err := e.client.Request(context.Background(), http.MethodGet, "http://user:s3cret@host/%zz?token=s3cret", nil)
+		testutil.Equal(t, "response", resp, (*http.Response)(nil))
+		testutil.Error(t, err, standard.ErrInvalidRequest,
+			"unable to do standard client request: invalid standard client request: invalid url",
+			map[string]any{standard.ErrorFieldID: "main", standard.ErrorFieldMethod: "GET"})
+	})
+
+	t.Run("should redact the sensitive query parameters of the URL of the errors", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			url  string
+			want string
+		}{
+			{"no query", "/x", "http://user:xxxxx@127.0.0.1:1/x"},
+			{"insensitive parameters", "/x?a=1&b", "http://user:xxxxx@127.0.0.1:1/x?a=1&b"},
+			{
+				"presigned AWS URL",
+				"/x?AWSAccessKeyId=AKID&Expires=1&Signature=abc%2Fdef",
+				"http://user:xxxxx@127.0.0.1:1/x?AWSAccessKeyId=REDACTED&Expires=1&Signature=REDACTED",
+			},
+			{
+				"presigned AWS URL, version 4",
+				"/x?X-Amz-Credential=AKID%2F1&X-Amz-Signature=abc&X-Amz-Security-Token=t",
+				"http://user:xxxxx@127.0.0.1:1/x?X-Amz-Credential=REDACTED&X-Amz-Signature=REDACTED&X-Amz-Security-Token=REDACTED",
+			},
+			{
+				"presigned Google URL",
+				"/x?X-Goog-Credential=c&X-Goog-Signature=abc",
+				"http://user:xxxxx@127.0.0.1:1/x?X-Goog-Credential=REDACTED&X-Goog-Signature=REDACTED",
+			},
+			{"Azure SAS", "/x?sv=1&sig=abc", "http://user:xxxxx@127.0.0.1:1/x?sv=1&sig=REDACTED"},
+			{
+				"keys and tokens, whatever their case",
+				"/x?API_KEY=k&apikey=k&access_token=t&Token=t&page=2",
+				"http://user:xxxxx@127.0.0.1:1/x?API_KEY=REDACTED&apikey=REDACTED&access_token=REDACTED&Token=REDACTED&page=2",
+			},
+			{"escaped name", "/x?api%5Fkey=k", "http://user:xxxxx@127.0.0.1:1/x?api%5Fkey=REDACTED"},
+			{"unescapable name", "/x?%zz=1&sig", "http://user:xxxxx@127.0.0.1:1/x?%zz=1&sig=REDACTED"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				e := newEnv(t, container.Bag{standard.ConfigFieldBaseURL: "http://user:secret@127.0.0.1:1/"})
+				_, err := e.client.Request(context.Background(), http.MethodGet, tc.url, nil)
+				var fe *flam.Error
+				if !errors.As(err, &fe) {
+					t.Fatalf("Request() = %v, want a *flam.Error", err)
+				}
+				testutil.Equal(t, "url", fe.Context()[standard.ErrorFieldURL], tc.want)
+			})
+		}
 	})
 
 	t.Run("should redact the password of the URL of the errors", func(t *testing.T) {

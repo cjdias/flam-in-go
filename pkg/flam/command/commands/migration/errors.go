@@ -11,9 +11,9 @@ import (
 // [ActionUp], [ActionDown] or [ActionStatus].
 var ErrInvalidAction = errors.New("invalid migrate action")
 
-// newErrAction returns the error wrapping ErrInvalidAction with the
+// newErrInvalidAction returns the error wrapping ErrInvalidAction with the
 // message and the ErrorFieldAction context field.
-func newErrAction(
+func newErrInvalidAction(
 	message string,
 	action string,
 ) *flam.Error {

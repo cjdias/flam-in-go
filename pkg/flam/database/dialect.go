@@ -23,11 +23,11 @@ func NewDialect(
 	open func() gorm.Dialector,
 ) (flam.IDatabaseDialect, error) {
 	if open == nil {
-		return nil, newErrNil(ErrNilDialector, dialectNewMessage, id)
+		return nil, newErrNilDialector(dialectNewMessage, id)
 	}
 	dialector := open()
 	if value.IsNil(dialector) {
-		return nil, newErrNil(ErrNilDialector, dialectNewMessage, id)
+		return nil, newErrNilDialector(dialectNewMessage, id)
 	}
 	return &dialect{Dialector: dialector, id: id, open: open}, nil
 }

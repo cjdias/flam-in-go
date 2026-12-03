@@ -1,13 +1,44 @@
 package rotatingfile
 
 import (
+	"os"
+
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/disk/disks/local"
+	"github.com/cjdias/flam-in-go/pkg/flam/log"
 	"github.com/cjdias/flam-in-go/pkg/flam/log/serializers/json"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.log.streams.rotating_file"
+
+// Configuration paths of the values taken by the fields missing from a
+// stream configuration.
+const (
+	// DefaultLevelConfigPath is the path of the default of
+	// [ConfigFieldLevel], "info" unless changed.
+	DefaultLevelConfigPath = log.StreamDefaultsConfigPath + ".rotating_file.level"
+
+	// DefaultSerializerConfigPath is the path of the default of
+	// [ConfigFieldSerializer], the serializer of
+	// [github.com/cjdias/flam-in-go/pkg/flam/log/serializers/json.Id]
+	// unless changed.
+	DefaultSerializerConfigPath = log.StreamDefaultsConfigPath + ".rotating_file.serializer"
+
+	// DefaultDiskConfigPath is the path of the default of
+	// [ConfigFieldDisk], the disk of
+	// [github.com/cjdias/flam-in-go/pkg/flam/disk/disks/local.Id] unless
+	// changed.
+	DefaultDiskConfigPath = log.StreamDefaultsConfigPath + ".rotating_file.disk"
+
+	// DefaultModeConfigPath is the path of the default of
+	// [ConfigFieldMode], "0600" unless changed.
+	DefaultModeConfigPath = log.StreamDefaultsConfigPath + ".rotating_file.mode"
+
+	// DefaultMaxFilesConfigPath is the path of the default of
+	// [ConfigFieldMaxFiles], 0 unless changed.
+	DefaultMaxFilesConfigPath = log.StreamDefaultsConfigPath + ".rotating_file.max_files"
+)
 
 // Driver is the driver name of the rotating file streams, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -37,6 +68,19 @@ const (
 	// on their disk, holding once [DatePlaceholder], replaced by the date
 	// of the entries written to the file.
 	ConfigFieldPath = "path"
+
+	// ConfigFieldMode is the field holding the permission bits the files
+	// are created with, when missing, an [os.FileMode], an int, such as
+	// 0o640, or a string of octal digits, such as "0640", of permission
+	// bits only. The umask of the process applies.
+	ConfigFieldMode = "mode"
+
+	// ConfigFieldMaxFiles is the field holding the int maximum number of
+	// files kept, the file of the day included: when positive, each time
+	// the stream opens a file, it removes the files of the path of the
+	// oldest dates beyond that number, but the file it opened. Zero keeps
+	// every file.
+	ConfigFieldMaxFiles = "max_files"
 )
 
 const (
@@ -47,26 +91,6 @@ const (
 	// DateFormat is the layout, as for time.Time Format, of the date
 	// replacing [DatePlaceholder] in the path of the files.
 	DateFormat = "2006-01-02"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// stream configuration.
-const (
-	// DefaultLevelConfigPath is the path of the default of
-	// [ConfigFieldLevel], "info" unless changed.
-	DefaultLevelConfigPath = "flam.log.defaults.streams.rotating_file.level"
-
-	// DefaultSerializerConfigPath is the path of the default of
-	// [ConfigFieldSerializer], the serializer of
-	// [github.com/cjdias/flam-in-go/pkg/flam/log/serializers/json.Id]
-	// unless changed.
-	DefaultSerializerConfigPath = "flam.log.defaults.streams.rotating_file.serializer"
-
-	// DefaultDiskConfigPath is the path of the default of
-	// [ConfigFieldDisk], the disk of
-	// [github.com/cjdias/flam-in-go/pkg/flam/disk/disks/local.Id] unless
-	// changed.
-	DefaultDiskConfigPath = "flam.log.defaults.streams.rotating_file.disk"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.
@@ -92,4 +116,6 @@ const (
 	defaultLevel      = flam.LogInfo
 	defaultSerializer = json.Id
 	defaultDisk       = local.Id
+	defaultMode       = os.FileMode(0o600)
+	defaultMaxFiles   = 0
 )

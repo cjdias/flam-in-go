@@ -20,13 +20,12 @@ var (
 	ErrPanicked = errors.New("rest handler panicked")
 )
 
-// newErrCreate returns the error wrapping the sentinel with the message and
-// the ErrorFieldID context field.
-func newErrCreate(
-	sentinel error,
+// newErrMissingTracing returns the error wrapping ErrMissingTracing with
+// the message and the ErrorFieldID context field.
+func newErrMissingTracing(
 	message string,
 	id string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrMissingTracing, message).
 		With(ErrorFieldID, id)
 }

@@ -46,6 +46,10 @@ type configImpl struct {
 	observers map[string]*configObserver
 
 	reloadMu sync.Mutex // serializes ReloadSources
+
+	notifyMu  sync.Mutex   // guards pending and notifying, taken holding mu or nothing
+	pending   []configCall // the calls not made yet, in the order of the changes
+	notifying bool         // whether a goroutine is making the pending calls
 }
 
 // configSource is a source added to the configuration, with its priority
@@ -272,11 +276,11 @@ func (c *configImpl) Bag(
 
 func (c *configImpl) Set(
 	path string,
-	value any,
+	val any,
 ) error {
 	return c.update(func() error {
 		set := c.set.Clone().(container.Bag)
-		if err := set.Set(path, configCopy(value)); err != nil {
+		if err := set.Set(path, value.Copy(val)); err != nil {
 			return err
 		}
 		// the layer is kept expanded, as the other layers once merged, so
@@ -300,7 +304,7 @@ func (c *configImpl) Populate(
 		return newErrInvalidTarget(configPopulateMessage)
 	}
 	if err := configDecode(map[string]any(c.values()), target); err != nil {
-		return newErrDecode(configPopulateMessage, err)
+		return newErrWrapped(configPopulateMessage, err)
 	}
 	return nil
 }
@@ -318,7 +322,7 @@ func (c *configImpl) PopulatePath(
 		return newErrMissingPath(configPopulatePathMessage, path)
 	}
 	if err := configDecode(values.Get(path), target); err != nil {
-		return newErrDecode(configPopulatePathMessage, err).
+		return newErrWrapped(configPopulatePathMessage, err).
 			With(ErrorFieldPath, path)
 	}
 	return nil
@@ -345,7 +349,7 @@ func (c *configImpl) AddSource(
 	id, priority := source.Id(), source.Priority()
 	values := source.Bag()
 	if err := configCheck(values); err != nil {
-		return newErrSourceValues(configAddSourceMessage, id, err)
+		return newErrSource(configAddSourceMessage, id, err)
 	}
 
 	return c.update(func() error {
@@ -393,7 +397,7 @@ func (c *configImpl) AddObserver(
 		return newErrNilObserver(configAddObserverMessage, id, path)
 	}
 	if !container.ValidPath(path) {
-		return newErrObserverPath(configAddObserverMessage, id, path)
+		return newErrInvalidPath(configAddObserverMessage, id, path)
 	}
 
 	c.mu.Lock()
@@ -428,7 +432,7 @@ func (c *configImpl) AddDefaults(
 	copied := container.Bag{}
 	if !value.IsNil(defaults) {
 		for key, item := range defaults.All() {
-			copied[key] = configCopy(item)
+			copied[key] = value.Copy(item)
 		}
 	}
 	return c.update(func() error {
@@ -444,10 +448,10 @@ func (c *configImpl) AddDefaults(
 }
 
 func (c *configImpl) ReloadSources() error {
-	calls, err := c.reload()
+	err := c.reload()
 	// the observers are called once the reloads are over, so that they may
 	// reload the sources themselves
-	configNotify(calls)
+	c.notify()
 	return err
 }
 
@@ -464,11 +468,11 @@ const (
 
 // reload reloads the reloadable sources, one reload at a time, then
 // replaces the values of those that changed, unless removed meanwhile,
-// returning the calls of the observers whose value changed, and the errors
-// of the reloads, joined. The sources are reloaded without holding the
-// configuration, as a reload may take long, such as a request to a remote
-// endpoint.
-func (c *configImpl) reload() ([]configCall, error) {
+// queueing the calls of the observers whose value changed, and returns the
+// errors of the reloads, joined. The sources are reloaded without holding
+// the configuration, as a reload may take long, such as a request to a
+// remote endpoint.
+func (c *configImpl) reload() error {
 	c.reloadMu.Lock()
 	defer c.reloadMu.Unlock()
 
@@ -486,7 +490,7 @@ func (c *configImpl) reload() ([]configCall, error) {
 		}
 		changed, err := source.Reload()
 		if err != nil {
-			errs = append(errs, newErrReload(configReloadSourcesMessage, entry.id, err))
+			errs = append(errs, newErrSource(configReloadSourcesMessage, entry.id, err))
 			continue
 		}
 		if !changed {
@@ -494,16 +498,16 @@ func (c *configImpl) reload() ([]configCall, error) {
 		}
 		values := source.Bag()
 		if err := configCheck(values); err != nil {
-			errs = append(errs, newErrSourceValues(configReloadSourcesMessage, entry.id, err))
+			errs = append(errs, newErrSource(configReloadSourcesMessage, entry.id, err))
 			continue
 		}
 		reloaded[entry.id] = configReloaded{entry: entry, values: values}
 	}
 	if len(reloaded) == 0 {
-		return nil, errors.Join(errs...)
+		return errors.Join(errs...)
 	}
 
-	calls, _ := c.apply(func() error {
+	_ = c.apply(func() error {
 		sources := maps.Clone(c.sources)
 		for id, current := range sources {
 			// a source removed meanwhile is skipped, but not when added
@@ -517,7 +521,7 @@ func (c *configImpl) reload() ([]configCall, error) {
 		c.remerge(c.defaults, sources)
 		return nil
 	})
-	return calls, errors.Join(errs...)
+	return errors.Join(errs...)
 }
 
 // configScopedKey is the key of the value of the bags returned by scoped.
@@ -542,37 +546,83 @@ func (c *configImpl) scoped(
 	if !values.Has(path) {
 		return container.Bag{}
 	}
-	return container.Bag{configScopedKey: configCopy(values.Get(path))}
+	return container.Bag{configScopedKey: value.Copy(values.Get(path))}
 }
 
 // update applies the change, as apply does, then, once the configuration is
-// released, calls the observers whose value changed, in observer id order.
+// released, makes the pending calls of the observers, as notify does.
 func (c *configImpl) update(
 	change func() error,
 ) error {
-	calls, err := c.apply(change)
-	if err != nil {
+	if err := c.apply(change); err != nil {
 		return err
 	}
-	configNotify(calls)
+	c.notify()
 	return nil
 }
 
-// apply applies the change while holding the configuration, and returns
-// the calls of the observers whose value changed, in observer id order, to
-// be made by configNotify once nothing is held. A failed change must leave
-// the configuration unchanged.
+// apply applies the change while holding the configuration, and queues the
+// calls of the observers whose value changed, in observer id order, to be
+// made by notify once the configuration is released. The calls are queued
+// while holding the configuration, so that they are queued, and so made,
+// in the order of the changes. A failed change must leave the
+// configuration unchanged.
 func (c *configImpl) apply(
 	change func() error,
-) ([]configCall, error) {
+) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	old := c.merged
 	if err := change(); err != nil {
-		return nil, err
+		return err
 	}
-	return c.calls(old, c.merged), nil
+	if calls := c.calls(old, c.merged); len(calls) > 0 {
+		c.notifyMu.Lock()
+		c.pending = append(c.pending, calls...)
+		c.notifyMu.Unlock()
+	}
+	return nil
+}
+
+// notify makes the pending calls of the observers, in the order they were
+// queued, with copies of the values, so that the callbacks cannot change
+// the configuration, unless another goroutine, or a call this goroutine is
+// making, makes them already: a single goroutine makes the calls at a
+// time, so that the observers see the changes in the order they were
+// made, and a callback changing the configuration has the calls of its
+// change made once it returns, by the goroutine making it, rather than
+// waiting for itself. The configuration is not held while a callback
+// runs, so that it may read or change the configuration. A callback
+// panicking leaves the calls not made yet to the next notify.
+func (c *configImpl) notify() {
+	c.notifyMu.Lock()
+	if c.notifying {
+		c.notifyMu.Unlock()
+		return
+	}
+	c.notifying = true
+	done := false
+	defer func() {
+		if !done { // a callback panicked
+			c.notifyMu.Lock()
+			c.notifying = false
+			c.notifyMu.Unlock()
+		}
+	}()
+
+	for len(c.pending) > 0 {
+		call := c.pending[0]
+		c.pending[0] = configCall{} // released, as the slice is kept
+		c.pending = c.pending[1:]
+		c.notifyMu.Unlock()
+		call.callback(value.Copy(call.old), value.Copy(call.newValue))
+		c.notifyMu.Lock()
+	}
+	c.pending = nil
+	c.notifying = false
+	done = true
+	c.notifyMu.Unlock()
 }
 
 // remerge makes the defaults and the sources those of the configuration,
@@ -603,16 +653,6 @@ func (c *configImpl) calls(
 		}
 	}
 	return calls
-}
-
-// configNotify makes the calls of the observers, with copies of the
-// values, so that the callbacks cannot change the configuration.
-func configNotify(
-	calls []configCall,
-) {
-	for _, call := range calls {
-		call.callback(configCopy(call.old), configCopy(call.newValue))
-	}
 }
 
 // configSameSource reports whether the sources are the same, those that
@@ -671,50 +711,6 @@ func configCheck(
 ) error {
 	_, err := container.Bag{}.Merge("", values)
 	return err
-}
-
-// configCopy returns a deep copy of the value: the maps and slices, of any
-// type, are copied at any depth, through the interfaces they hold, keeping
-// their dynamic type and nil-ness, while the other values, pointers and
-// structs included, are copied as Go assigns them.
-func configCopy(
-	value any,
-) any {
-	v := reflect.ValueOf(value)
-	switch v.Kind() {
-	case reflect.Map:
-		if v.IsNil() {
-			return value
-		}
-		result := reflect.MakeMapWithSize(v.Type(), v.Len())
-		for entry := v.MapRange(); entry.Next(); {
-			result.SetMapIndex(entry.Key(), configCopyItem(entry.Value()))
-		}
-		return result.Interface()
-	case reflect.Slice:
-		if v.IsNil() {
-			return value
-		}
-		result := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
-		for i := range v.Len() {
-			result.Index(i).Set(configCopyItem(v.Index(i)))
-		}
-		return result.Interface()
-	}
-	return value
-}
-
-// configCopyItem returns a deep copy of an item of a map or slice, of the
-// item type, as configCopy copies a value.
-func configCopyItem(
-	item reflect.Value,
-) reflect.Value {
-	if item.Kind() == reflect.Interface && item.IsNil() {
-		return item
-	}
-	result := reflect.New(item.Type()).Elem()
-	result.Set(reflect.ValueOf(configCopy(item.Interface())))
-	return result
 }
 
 // configFirst returns the first default, or the zero value when none is

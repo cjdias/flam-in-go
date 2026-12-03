@@ -73,18 +73,18 @@ func (c *creator) Create(
 
 	serializer, err := c.serializers.Get(serializerID)
 	if err != nil {
-		return nil, newErrJoined(ErrSerializer, creatorCreateMessage, id, ErrorFieldSerializer, serializerID, err)
+		return nil, newErrSerializer(creatorCreateMessage, id, serializerID, err)
 	}
 	keyGenerator, err := c.keyGenerators.Get(keyGeneratorID)
 	if err != nil {
-		return nil, newErrJoined(ErrKeyGenerator, creatorCreateMessage, id, ErrorFieldKeyGenerator, keyGeneratorID, err)
+		return nil, newErrKeyGenerator(creatorCreateMessage, id, keyGeneratorID, err)
 	}
 	if c.connections == nil {
-		return nil, newErrJoined(ErrConnection, creatorCreateMessage, id, ErrorFieldConnection, connectionID, errNoConnections)
+		return nil, newErrConnection(creatorCreateMessage, id, connectionID, errNoConnections)
 	}
 	connection, err := c.connections.Get(connectionID)
 	if err != nil {
-		return nil, newErrJoined(ErrConnection, creatorCreateMessage, id, ErrorFieldConnection, connectionID, err)
+		return nil, newErrConnection(creatorCreateMessage, id, connectionID, err)
 	}
 	return NewAdaptor(id, keyGenerator, serializer, connection)
 }

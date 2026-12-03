@@ -15,6 +15,7 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam/client"
 	"github.com/cjdias/flam-in-go/pkg/flam/container"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/promreg"
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/settings"
 )
 
@@ -75,7 +76,8 @@ func (c *creator) Accept(
 // its configuration, the client traces its requests when the container
 // provides a tracer provider and a propagator, and measures them when it
 // provides a registerer, after registering its metrics, or taking those
-// registered already by a client of the same namespace.
+// registered already by a client of the same namespace, when of the same
+// buckets.
 func (c *creator) Create(
 	bag flam.IBag,
 ) (flam.IClient, error) {
@@ -89,15 +91,14 @@ func (c *creator) Create(
 	var breaker flam.IClientCircuitBreaker
 	if cfg.breaker != "" {
 		if breaker, err = c.breakers.Get(cfg.breaker); err != nil {
-			return nil, newErr(ErrBreaker, creatorCreateMessage, id, err).
-				With(ErrorFieldBreaker, cfg.breaker)
+			return nil, newErrBreaker(creatorCreateMessage, id, cfg.breaker, err)
 		}
 	}
 
 	var metrics *clientMetrics
 	if cfg.metrics && c.registerer != nil {
-		if metrics, err = newClientMetrics(c.registerer, cfg.namespace); err != nil {
-			return nil, newErr(ErrRegister, creatorCreateMessage, id, err)
+		if metrics, err = newClientMetrics(c.registerer, cfg.namespace, cfg.buckets); err != nil {
+			return nil, newErrRegister(creatorCreateMessage, id, err)
 		}
 	}
 	var tracer trace.Tracer
@@ -152,6 +153,7 @@ type clientConfig struct {
 	tracing       bool
 	metrics       bool
 	namespace     string
+	buckets       []float64
 }
 
 // read returns the configuration of the client of the id, from its fields
@@ -161,8 +163,7 @@ func (c *creator) read(
 	bag flam.IBag,
 ) (*clientConfig, error) {
 	invalid := func(field string) error {
-		return newErr(ErrInvalidField, creatorCreateMessage, id, nil).
-			With(ErrorFieldField, field)
+		return newErrInvalidField(creatorCreateMessage, id, field)
 	}
 
 	cfg := &clientConfig{}
@@ -196,6 +197,9 @@ func (c *creator) read(
 	}
 	if cfg.namespace, ok = c.field(bag, ConfigFieldNamespace, DefaultNamespaceConfigPath, defaultNamespace).(string); !ok {
 		return nil, invalid(ConfigFieldNamespace)
+	}
+	if cfg.buckets, ok = promreg.Buckets(c.field(bag, ConfigFieldBuckets, DefaultBucketsConfigPath, defaultBuckets())); !ok {
+		return nil, invalid(ConfigFieldBuckets)
 	}
 	return cfg, nil
 }

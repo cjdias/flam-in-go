@@ -47,7 +47,7 @@ func (c *creator) Create(
 	port := r.Port(ConfigFieldPort, DefaultPortConfigPath, defaultPort)
 	options := r.Options(DefaultUsernameConfigPath, DefaultPasswordConfigPath, DefaultDatabaseConfigPath)
 	if field := r.Invalid(); field != "" {
-		return nil, base.NewErrInvalidField(ErrInvalidField, creatorCreateMessage, id, field)
+		return nil, newErrInvalidField(creatorCreateMessage, id, field)
 	}
 
 	options.Network = network

@@ -25,9 +25,9 @@ func NewRunner(
 ) (*Runner, error) {
 	switch {
 	case isNil(app):
-		return nil, newErr(ErrNilApp, runnerNewMessage, nil)
+		return nil, newErrNilApp(runnerNewMessage)
 	case isNil(t):
-		return nil, newErr(ErrNilTest, runnerNewMessage, nil)
+		return nil, newErrNilTest(runnerNewMessage)
 	}
 	return &Runner{
 		id:               newId(),
@@ -352,11 +352,9 @@ func (r *Runner) stage(
 	if r.err == nil {
 		switch {
 		case id == "":
-			r.err = newErr(ErrInvalidStage, builderMessage, fmt.Errorf("%s: empty id", builder)).
-				With(ErrorFieldStage, builder)
+			r.err = newErrInvalidStage(builderMessage, builder, fmt.Errorf("%s: empty id", builder))
 		case function == nil || reflect.TypeOf(function).Kind() != reflect.Func || reflect.ValueOf(function).IsNil():
-			r.err = newErr(ErrInvalidStage, builderMessage, fmt.Errorf("%s: %T is not a function", builder, function)).
-				With(ErrorFieldStage, id)
+			r.err = newErrInvalidStage(builderMessage, id, fmt.Errorf("%s: %T is not a function", builder, function))
 		}
 	}
 	return stage{id: id, function: function}

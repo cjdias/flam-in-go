@@ -429,7 +429,7 @@ func (b Bag) Bag(
 	def ...flam.IBag,
 ) flam.IBag {
 	if v, ok := b.lookup(path); ok {
-		if bag, isBag := bagAs(v); isBag {
+		if bag, isBag := AsBag(v); isBag {
 			if bag == nil {
 				return nil
 			}
@@ -471,12 +471,13 @@ func (b Bag) All() iter.Seq2[string, any] {
 
 // Clone returns a deep copy of the bag.
 //
-// Nested Bag, map[string]any, []any and []string values are copied at any
-// depth and keep their dynamic type, so the copy can be modified without
-// affecting the original, and the other way around. Values of any other
-// type are copied as Go assigns them: pointers, other slice and map types,
-// channels, functions and values containing them remain shared between
-// the original and the copy.
+// Nested maps and slices, of any type, such as Bag, map[string]any, []any,
+// []string or map[string]int, are copied at any depth, through the
+// interfaces they hold, and keep their dynamic type, so the copy can be
+// modified without affecting the original, and the other way around.
+// Values of any other type are copied as Go assigns them: pointers,
+// arrays, structs, channels and functions, and the containers they hold,
+// remain shared between the original and the copy.
 //
 // The result is a [flam.IBag] holding a Bag. Clone returns a nil
 // flam.IBag on a nil bag, so that the result compares equal to nil, and an
@@ -486,7 +487,7 @@ func (b Bag) Clone() flam.IBag {
 	if b == nil {
 		return nil
 	}
-	return bagCopy(b).(Bag)
+	return value.Copy(b).(Bag)
 }
 
 // Set stores the value at the given path, replacing any value already
@@ -562,7 +563,7 @@ func (b Bag) Delete(
 	if !ok {
 		return nil
 	}
-	if bag, isBag := bagAs(parent); isBag {
+	if bag, isBag := AsBag(parent); isBag {
 		delete(bag, parts[len(parts)-1])
 	}
 	return nil
@@ -696,6 +697,31 @@ const (
 	bagMergeMessage  = "unable to merge bag"
 )
 
+// AsBag returns v as a Bag when it is a Bag or a map[string]any, sharing
+// the same underlying map, and reports whether it was one of those. A nil
+// Bag or map[string]any is one of those, returned as a nil Bag.
+func AsBag(
+	v any,
+) (Bag, bool) {
+	switch t := v.(type) {
+	case Bag:
+		return t, true
+	case map[string]any:
+		return t, true
+	}
+	return nil, false
+}
+
+// ValidPath reports whether the path is valid in a [Bag]: the empty path,
+// addressing the bag itself, or a path with no empty segment, unlike
+// "a..b", ".a" or "a.".
+func ValidPath(
+	path string,
+) bool {
+	_, ok := splitBagPath(path)
+	return ok
+}
+
 // bagFromIBag returns the content of a merged flam.IBag as a Bag: a nil
 // flam.IBag, or one holding a nil pointer, is a nil Bag, a Bag is itself, and any other implementation is
 // read through Get(""), which must return a Bag or a map[string]any.
@@ -708,7 +734,7 @@ func bagFromIBag(
 	if t, ok := src.(Bag); ok {
 		return t, true
 	}
-	return bagAs(src.Get(""))
+	return AsBag(src.Get(""))
 }
 
 // lookup returns the value stored at the given path and whether it exists.
@@ -726,7 +752,7 @@ func (b Bag) lookup(
 			return nil, false
 		}
 
-		bag, isBag := bagAs(current)
+		bag, isBag := AsBag(current)
 		if !isBag {
 			return nil, false
 		}
@@ -744,7 +770,7 @@ func (b Bag) lookupParts(
 ) (any, bool) {
 	var current any = b
 	for _, part := range parts {
-		bag, ok := bagAs(current)
+		bag, ok := AsBag(current)
 		if !ok {
 			return nil, false
 		}
@@ -767,7 +793,7 @@ func (b Bag) conflict(
 		if !ok || bagIsEmptySlot(next) {
 			return -1
 		}
-		if current, ok = bagAs(next); !ok {
+		if current, ok = AsBag(next); !ok {
 			return i
 		}
 	}
@@ -787,7 +813,7 @@ func (b Bag) ensure(
 			next = Bag{}
 			current[part] = next
 		}
-		current, _ = bagAs(next)
+		current, _ = AsBag(next)
 	}
 	return current
 }
@@ -820,36 +846,12 @@ func bagFirstDef[T any](
 	return zero
 }
 
-// bagAs returns v as a Bag when it is a Bag or a map[string]any, sharing
-// the same underlying map, and reports whether it was one of those.
-func bagAs(
-	v any,
-) (Bag, bool) {
-	switch t := v.(type) {
-	case Bag:
-		return t, true
-	case map[string]any:
-		return t, true
-	}
-	return nil, false
-}
-
 // bagIsEmptySlot reports whether v is nil or a nil bag.
 func bagIsEmptySlot(
 	v any,
 ) bool {
-	bag, isBag := bagAs(v)
+	bag, isBag := AsBag(v)
 	return v == nil || (isBag && bag == nil)
-}
-
-// ValidPath reports whether the path is valid in a [Bag]: the empty path,
-// addressing the bag itself, or a path with no empty segment, unlike
-// "a..b", ".a" or "a.".
-func ValidPath(
-	path string,
-) bool {
-	_, ok := splitBagPath(path)
-	return ok
 }
 
 // splitBagPath splits a path into its segments. The empty path addresses
@@ -923,7 +925,7 @@ func bagExpandValue(
 		}
 		return bagExpand(bagFromAnyMap(t))
 	}
-	return bagCopy(val), "", true
+	return value.Copy(val), "", true
 }
 
 // bagFromAnyMap returns m as a Bag keyed by the fmt.Sprint form of its keys.
@@ -967,45 +969,12 @@ func bagMerge(
 	src Bag,
 ) {
 	for k, v := range src {
-		srcBag, srcIsBag := bagAs(v)
-		dstBag, dstIsBag := bagAs(dst[k])
+		srcBag, srcIsBag := AsBag(v)
+		dstBag, dstIsBag := AsBag(dst[k])
 		if srcIsBag && dstIsBag && dstBag != nil {
 			bagMerge(dstBag, srcBag)
 			continue
 		}
 		dst[k] = v
 	}
-}
-
-// bagCopy returns a deep copy of v when it is a Bag, a map[string]any, a
-// []any or a []string, keeping its dynamic type and nil-ness, and v itself
-// otherwise. v must not contain itself.
-func bagCopy(
-	v any,
-) any {
-	switch t := v.(type) {
-	case Bag:
-		if t == nil {
-			return t
-		}
-		result := make(Bag, len(t))
-		for k, e := range t {
-			result[k] = bagCopy(e)
-		}
-		return result
-	case map[string]any:
-		return map[string]any(bagCopy(Bag(t)).(Bag))
-	case []any:
-		if t == nil {
-			return t
-		}
-		result := make([]any, len(t))
-		for i, e := range t {
-			result[i] = bagCopy(e)
-		}
-		return result
-	case []string:
-		return slices.Clone(t)
-	}
-	return v
 }

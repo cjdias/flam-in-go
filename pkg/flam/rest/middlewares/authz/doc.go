@@ -14,13 +14,24 @@
 // space separated string, or the "scp" claim, a list or a string, and one
 // of the roles of [RuleFieldRoles], held by the claim of
 // [ConfigFieldRolesClaim], such as "roles" or "realm_access.roles", or
-// given to the principal by [ConfigFieldPrincipals], such as for the
-// principals of API keys. A rule requiring neither serves every
+// given to the principal by [ConfigFieldPrincipals]. The roles of
+// [ConfigFieldPrincipals] are only given to the principals of the API
+// keys, set by the apikey middlewares, whose source, read by
+// [github.com/cjdias/flam-in-go/pkg/flam/rest.PrincipalSourceOf], is
+// [github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares/apikey.PrincipalSource],
+// so that the subject of a token never gets the roles of the API key of
+// the same name. A rule requiring neither serves every
 // authenticated request, and a rule of [RuleFieldPublic] serves every
 // request, authenticated or not. The first rule matching an endpoint
 // applies to it, chosen once, when the endpoint is wrapped, and the
 // policy of [ConfigFieldPolicy] to the endpoints none matches:
 // [PolicyDeny], the default, failing closed, or [PolicyAuthenticated].
+//
+// The requests matching no endpoint, which the router answers with a 404
+// or 405 envelope through the middlewares given an endpoint without
+// pattern, are passed through as they are, whatever the policy, so that
+// the client is told the endpoint does not exist rather than that it
+// lacks permissions.
 //
 // A request is authenticated when its context holds claims or a
 // principal. A request of a non-public endpoint without authentication is

@@ -2,10 +2,52 @@ package vault
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/secrets"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.secrets.stores.vault"
+
+// Configuration paths of the values taken by the fields missing from a
+// store configuration.
+const (
+	// DefaultAddressConfigPath is the path of the default of
+	// [ConfigFieldAddress], empty, so required, unless changed.
+	DefaultAddressConfigPath = secrets.StoreDefaultsConfigPath + ".vault.address"
+
+	// DefaultMountConfigPath is the path of the default of
+	// [ConfigFieldMount], "secret" unless changed.
+	DefaultMountConfigPath = secrets.StoreDefaultsConfigPath + ".vault.mount"
+
+	// DefaultNamespaceConfigPath is the path of the default of
+	// [ConfigFieldNamespace], empty unless changed.
+	DefaultNamespaceConfigPath = secrets.StoreDefaultsConfigPath + ".vault.namespace"
+
+	// DefaultTokenConfigPath is the path of the default of
+	// [ConfigFieldToken], empty unless changed.
+	DefaultTokenConfigPath = secrets.StoreDefaultsConfigPath + ".vault.token"
+
+	// DefaultTokenFileConfigPath is the path of the default of
+	// [ConfigFieldTokenFile], empty unless changed.
+	DefaultTokenFileConfigPath = secrets.StoreDefaultsConfigPath + ".vault.token_file"
+
+	// DefaultTimeoutConfigPath is the path of the default of
+	// [ConfigFieldTimeout], 10 seconds unless changed.
+	DefaultTimeoutConfigPath = secrets.StoreDefaultsConfigPath + ".vault.timeout"
+
+	// DefaultCAFileConfigPath is the path of the default of
+	// [ConfigFieldCAFile], empty unless changed.
+	DefaultCAFileConfigPath = secrets.StoreDefaultsConfigPath + ".vault.ca_file"
+
+	// DefaultSkipVerifyConfigPath is the path of the default of
+	// [ConfigFieldSkipVerify], false unless changed.
+	DefaultSkipVerifyConfigPath = secrets.StoreDefaultsConfigPath + ".vault.skip_verify"
+
+	// DefaultCacheTTLConfigPath is the path of the default of
+	// [ConfigFieldCacheTTL], 30 seconds unless changed.
+	DefaultCacheTTLConfigPath = secrets.StoreDefaultsConfigPath + ".vault.cache_ttl"
+)
 
 // Driver is the driver name of the vault stores, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -49,7 +91,7 @@ const (
 	ConfigFieldTokenFile = "token_file"
 
 	// ConfigFieldTimeout is the field holding the time.Duration, or the
-	// string such as "10s", bounding each request, zero for no bound.
+	// string such as "10s", bounding each request, positive.
 	ConfigFieldTimeout = "timeout"
 
 	// ConfigFieldCAFile is the field holding the path of the PEM file of
@@ -65,46 +107,6 @@ const (
 	// string such as "30s", the fields of a secret are kept for, zero
 	// disabling the cache.
 	ConfigFieldCacheTTL = "cache_ttl"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// store configuration.
-const (
-	// DefaultAddressConfigPath is the path of the default of
-	// [ConfigFieldAddress], empty, so required, unless changed.
-	DefaultAddressConfigPath = "flam.secrets.defaults.stores.vault.address"
-
-	// DefaultMountConfigPath is the path of the default of
-	// [ConfigFieldMount], "secret" unless changed.
-	DefaultMountConfigPath = "flam.secrets.defaults.stores.vault.mount"
-
-	// DefaultNamespaceConfigPath is the path of the default of
-	// [ConfigFieldNamespace], empty unless changed.
-	DefaultNamespaceConfigPath = "flam.secrets.defaults.stores.vault.namespace"
-
-	// DefaultTokenConfigPath is the path of the default of
-	// [ConfigFieldToken], empty unless changed.
-	DefaultTokenConfigPath = "flam.secrets.defaults.stores.vault.token"
-
-	// DefaultTokenFileConfigPath is the path of the default of
-	// [ConfigFieldTokenFile], empty unless changed.
-	DefaultTokenFileConfigPath = "flam.secrets.defaults.stores.vault.token_file"
-
-	// DefaultTimeoutConfigPath is the path of the default of
-	// [ConfigFieldTimeout], 10 seconds unless changed.
-	DefaultTimeoutConfigPath = "flam.secrets.defaults.stores.vault.timeout"
-
-	// DefaultCAFileConfigPath is the path of the default of
-	// [ConfigFieldCAFile], empty unless changed.
-	DefaultCAFileConfigPath = "flam.secrets.defaults.stores.vault.ca_file"
-
-	// DefaultSkipVerifyConfigPath is the path of the default of
-	// [ConfigFieldSkipVerify], false unless changed.
-	DefaultSkipVerifyConfigPath = "flam.secrets.defaults.stores.vault.skip_verify"
-
-	// DefaultCacheTTLConfigPath is the path of the default of
-	// [ConfigFieldCacheTTL], 30 seconds unless changed.
-	DefaultCacheTTLConfigPath = "flam.secrets.defaults.stores.vault.cache_ttl"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator and

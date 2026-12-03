@@ -8,48 +8,44 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam/broker"
 )
 
-// errorFieldField is the context field of the errors of the invalid
-// fields, as the drivers document it.
-const errorFieldField = "field"
-
-// NewErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message and the id context field of the broker.
-func NewErr(
-	sentinel error,
+// NewErrRegister returns the error wrapping broker.ErrRegister, joined
+// with the cause, with the message and the broker.ErrorFieldID context
+// field.
+func NewErrRegister(
 	message string,
 	id string,
 	cause error,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", broker.ErrRegister, cause), message).
 		With(broker.ErrorFieldID, id)
 }
 
-// NewErrTopic returns the error of NewErr with the topic context field.
-func NewErrTopic(
-	sentinel error,
+// NewErrPublish returns the error wrapping broker.ErrPublish, joined with
+// the cause, with the message and the broker.ErrorFieldID and
+// broker.ErrorFieldTopic context fields.
+func NewErrPublish(
 	message string,
 	id string,
 	topic string,
 	cause error,
 ) *flam.Error {
-	return NewErr(sentinel, message, id, cause).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", broker.ErrPublish, cause), message).
+		With(broker.ErrorFieldID, id).
 		With(broker.ErrorFieldTopic, topic)
 }
 
-// NewErrInvalidField returns the error wrapping the sentinel of the
-// invalid fields of a driver with the message and the id and field
-// context fields.
-func NewErrInvalidField(
-	sentinel error,
+// NewErrSubscribe returns the error wrapping broker.ErrSubscribe, joined
+// with the cause, with the message and the broker.ErrorFieldID and
+// broker.ErrorFieldTopic context fields.
+func NewErrSubscribe(
 	message string,
 	id string,
-	field string,
+	topic string,
+	cause error,
 ) *flam.Error {
-	return NewErr(sentinel, message, id, nil).
-		With(errorFieldField, field)
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", broker.ErrSubscribe, cause), message).
+		With(broker.ErrorFieldID, id).
+		With(broker.ErrorFieldTopic, topic)
 }
 
 // ReceiveErr returns nil when the context is done, ending the subscription
@@ -66,5 +62,83 @@ func ReceiveErr(
 	if ctx.Err() != nil {
 		return nil
 	}
-	return NewErrTopic(broker.ErrReceive, message, id, topic, cause)
+	return newErrReceive(message, id, topic, cause)
+}
+
+// newErrReceive returns the error wrapping broker.ErrReceive, joined with
+// the cause, with the message and the broker.ErrorFieldID and
+// broker.ErrorFieldTopic context fields.
+func newErrReceive(
+	message string,
+	id string,
+	topic string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", broker.ErrReceive, cause), message).
+		With(broker.ErrorFieldID, id).
+		With(broker.ErrorFieldTopic, topic)
+}
+
+// newErrClosed returns the error wrapping broker.ErrClosed with the
+// message and the broker.ErrorFieldID and broker.ErrorFieldTopic context
+// fields.
+func newErrClosed(
+	message string,
+	id string,
+	topic string,
+) *flam.Error {
+	return flam.NewWrappedError(broker.ErrClosed, message).
+		With(broker.ErrorFieldID, id).
+		With(broker.ErrorFieldTopic, topic)
+}
+
+// newErrInvalidTopic returns the error wrapping broker.ErrInvalidTopic
+// with the message and the broker.ErrorFieldID and broker.ErrorFieldTopic
+// context fields.
+func newErrInvalidTopic(
+	message string,
+	id string,
+	topic string,
+) *flam.Error {
+	return flam.NewWrappedError(broker.ErrInvalidTopic, message).
+		With(broker.ErrorFieldID, id).
+		With(broker.ErrorFieldTopic, topic)
+}
+
+// newErrNilHandler returns the error wrapping broker.ErrNilHandler with
+// the message and the broker.ErrorFieldID and broker.ErrorFieldTopic
+// context fields.
+func newErrNilHandler(
+	message string,
+	id string,
+	topic string,
+) *flam.Error {
+	return flam.NewWrappedError(broker.ErrNilHandler, message).
+		With(broker.ErrorFieldID, id).
+		With(broker.ErrorFieldTopic, topic)
+}
+
+// newErrHandlerPanic returns the error wrapping broker.ErrHandlerPanic,
+// joined with the cause when not nil, with the message and the
+// broker.ErrorFieldID, broker.ErrorFieldTopic, broker.ErrorFieldMessage,
+// broker.ErrorFieldPanic and broker.ErrorFieldStack context fields.
+func newErrHandlerPanic(
+	message string,
+	id string,
+	topic string,
+	messageID string,
+	value any,
+	stack string,
+	cause error,
+) *flam.Error {
+	err := broker.ErrHandlerPanic
+	if cause != nil {
+		err = fmt.Errorf("%w: %w", broker.ErrHandlerPanic, cause)
+	}
+	return flam.NewWrappedError(err, message).
+		With(broker.ErrorFieldID, id).
+		With(broker.ErrorFieldTopic, topic).
+		With(broker.ErrorFieldMessage, messageID).
+		With(broker.ErrorFieldPanic, value).
+		With(broker.ErrorFieldStack, stack)
 }

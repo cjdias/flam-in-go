@@ -1,7 +1,41 @@
 package standard
 
+import "github.com/cjdias/flam-in-go/pkg/flam/mongo"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.mongo.connections.standard"
+
+// Configuration paths of the values taken by the fields missing from a
+// connection configuration.
+const (
+	// DefaultURIConfigPath is the path of the default of [ConfigFieldURI],
+	// "mongodb://127.0.0.1:27017" unless changed.
+	DefaultURIConfigPath = mongo.ConnectionDefaultsConfigPath + ".standard.uri"
+
+	// DefaultDatabaseConfigPath is the path of the default of
+	// [ConfigFieldDatabase], "flam" unless changed.
+	DefaultDatabaseConfigPath = mongo.ConnectionDefaultsConfigPath + ".standard.database"
+
+	// DefaultAppNameConfigPath is the path of the default of
+	// [ConfigFieldAppName], empty unless changed.
+	DefaultAppNameConfigPath = mongo.ConnectionDefaultsConfigPath + ".standard.app_name"
+
+	// DefaultUsernameConfigPath is the path of the default of
+	// [ConfigFieldUsername], empty unless changed.
+	DefaultUsernameConfigPath = mongo.ConnectionDefaultsConfigPath + ".standard.username"
+
+	// DefaultPasswordConfigPath is the path of the default of
+	// [ConfigFieldPassword], empty unless changed.
+	DefaultPasswordConfigPath = mongo.ConnectionDefaultsConfigPath + ".standard.password" //nolint:gosec // a configuration path, not a credential
+
+	// DefaultPingConfigPath is the path of the default of
+	// [ConfigFieldPing], false unless changed.
+	DefaultPingConfigPath = mongo.ConnectionDefaultsConfigPath + ".standard.ping"
+
+	// DefaultCloseTimeoutConfigPath is the path of the default of
+	// [ConfigFieldCloseTimeout], 10s unless changed.
+	DefaultCloseTimeoutConfigPath = mongo.ConnectionDefaultsConfigPath + ".standard.close_timeout"
+)
 
 // Driver is the driver name of the standard connections, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -110,34 +144,11 @@ const (
 	// connection pings the deployment, failing when it cannot be reached
 	// within the server selection timeout, a bool.
 	ConfigFieldPing = "ping"
-)
 
-// Configuration paths of the values taken by the fields missing from a
-// connection configuration.
-const (
-	// DefaultURIConfigPath is the path of the default of [ConfigFieldURI],
-	// "mongodb://127.0.0.1:27017" unless changed.
-	DefaultURIConfigPath = "flam.mongo.defaults.connections.standard.uri"
-
-	// DefaultDatabaseConfigPath is the path of the default of
-	// [ConfigFieldDatabase], "flam" unless changed.
-	DefaultDatabaseConfigPath = "flam.mongo.defaults.connections.standard.database"
-
-	// DefaultAppNameConfigPath is the path of the default of
-	// [ConfigFieldAppName], empty unless changed.
-	DefaultAppNameConfigPath = "flam.mongo.defaults.connections.standard.app_name"
-
-	// DefaultUsernameConfigPath is the path of the default of
-	// [ConfigFieldUsername], empty unless changed.
-	DefaultUsernameConfigPath = "flam.mongo.defaults.connections.standard.username"
-
-	// DefaultPasswordConfigPath is the path of the default of
-	// [ConfigFieldPassword], empty unless changed.
-	DefaultPasswordConfigPath = "flam.mongo.defaults.connections.standard.password" //nolint:gosec // a configuration path, not a credential
-
-	// DefaultPingConfigPath is the path of the default of
-	// [ConfigFieldPing], false unless changed.
-	DefaultPingConfigPath = "flam.mongo.defaults.connections.standard.ping"
+	// ConfigFieldCloseTimeout is the field holding the positive duration
+	// the closing of the connection waits for its connections in use to be
+	// returned to the pool, after which they are closed at once.
+	ConfigFieldCloseTimeout = "close_timeout"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.
@@ -157,4 +168,6 @@ const (
 	defaultUsername = ""
 	defaultPassword = ""
 	defaultPing     = false
+
+	defaultCloseTimeout = mongo.DefaultCloseTimeout
 )

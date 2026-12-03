@@ -166,54 +166,63 @@ func newApp(t *testing.T, creator *fakeCreator) *testutil.App {
 }
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "BrokerConfigPath", broker.BrokerConfigPath, "flam.broker.brokers")
-	testutil.Equal(t, "BrokerCreatorGroup", broker.BrokerCreatorGroup, "flam.broker.brokers.creator")
-	testutil.Equal(t, "ErrorFieldID", broker.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldTopic", broker.ErrorFieldTopic, "topic")
-	testutil.Equal(t, "ErrorFieldMessage", broker.ErrorFieldMessage, "message")
-	testutil.Equal(t, "ErrorFieldPanic", broker.ErrorFieldPanic, "panic")
-	testutil.Equal(t, "ErrorFieldStack", broker.ErrorFieldStack, "stack")
-	for name, pair := range map[string][2]string{
-		"ConfigFieldTracing":          {broker.ConfigFieldTracing, "tracing"},
-		"ConfigFieldMetrics":          {broker.ConfigFieldMetrics, "metrics"},
-		"ConfigFieldNamespace":        {broker.ConfigFieldNamespace, "namespace"},
-		"ConfigFieldTopicLabel":       {broker.ConfigFieldTopicLabel, "topic_label"},
-		"DefaultTracingConfigPath":    {broker.DefaultTracingConfigPath, "flam.broker.defaults.brokers.tracing"},
-		"DefaultMetricsConfigPath":    {broker.DefaultMetricsConfigPath, "flam.broker.defaults.brokers.metrics"},
-		"DefaultNamespaceConfigPath":  {broker.DefaultNamespaceConfigPath, "flam.broker.defaults.brokers.namespace"},
-		"DefaultTopicLabelConfigPath": {broker.DefaultTopicLabelConfigPath, "flam.broker.defaults.brokers.topic_label"},
-		"ScopeName":                   {broker.ScopeName, "github.com/cjdias/flam-in-go/pkg/flam/broker"},
-		"OperationPublish":            {broker.OperationPublish, "publish"},
-		"OperationProcess":            {broker.OperationProcess, "process"},
-		"MetricPublished":             {broker.MetricPublished, "messages_published_total"},
-		"MetricProcessed":             {broker.MetricProcessed, "messages_processed_total"},
-		"MetricProcessDuration":       {broker.MetricProcessDuration, "message_process_duration_seconds"},
-		"Subsystem":                   {broker.Subsystem, "broker"},
-		"LabelBroker":                 {broker.LabelBroker, "broker"},
-		"LabelTopic":                  {broker.LabelTopic, "topic"},
-		"LabelResult":                 {broker.LabelResult, "result"},
-		"ResultSuccess":               {broker.ResultSuccess, "success"},
-		"ResultError":                 {broker.ResultError, "error"},
-		"ResultPanic":                 {broker.ResultPanic, "panic"},
-	} {
-		testutil.Equal(t, name, pair[0], pair[1])
-	}
-	for sentinel, text := range map[error]string{
-		broker.ErrClosed:       "broker closed",
-		broker.ErrInvalidTopic: "invalid broker topic",
-		broker.ErrNilHandler:   "nil broker handler",
-		broker.ErrNilBroker:    "nil broker",
-		broker.ErrPublish:      "unable to publish broker message",
-		broker.ErrSubscribe:    "unable to subscribe to broker topic",
-		broker.ErrReceive:      "unable to receive broker message",
-		broker.ErrHandlerPanic: "broker handler panicked",
-		broker.ErrEncode:       "unable to encode broker message",
-		broker.ErrDecode:       "unable to decode broker message",
-		broker.ErrRunning:      "broker process running",
-		broker.ErrRegister:     "unable to register broker metrics",
-	} {
-		testutil.Equal(t, "sentinel", sentinel.Error(), text)
-	}
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "BrokerConfigPath", broker.BrokerConfigPath, "flam.broker.brokers")
+		testutil.Equal(t, "BrokerDefaultsConfigPath", broker.BrokerDefaultsConfigPath, "flam.broker.defaults.brokers")
+		testutil.Equal(t, "BrokerCreatorGroup", broker.BrokerCreatorGroup, "flam.broker.brokers.creator")
+		testutil.Equal(t, "ErrorFieldID", broker.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldTopic", broker.ErrorFieldTopic, "topic")
+		testutil.Equal(t, "ErrorFieldMessage", broker.ErrorFieldMessage, "message")
+		testutil.Equal(t, "ErrorFieldPanic", broker.ErrorFieldPanic, "panic")
+		testutil.Equal(t, "ErrorFieldStack", broker.ErrorFieldStack, "stack")
+		for _, c := range []struct{ name, got, want string }{
+			{"ConfigFieldTracing", broker.ConfigFieldTracing, "tracing"},
+			{"ConfigFieldMetrics", broker.ConfigFieldMetrics, "metrics"},
+			{"ConfigFieldNamespace", broker.ConfigFieldNamespace, "namespace"},
+			{"ConfigFieldTopicLabel", broker.ConfigFieldTopicLabel, "topic_label"},
+			{"DefaultTracingConfigPath", broker.DefaultTracingConfigPath, "flam.broker.defaults.brokers.tracing"},
+			{"DefaultMetricsConfigPath", broker.DefaultMetricsConfigPath, "flam.broker.defaults.brokers.metrics"},
+			{"DefaultNamespaceConfigPath", broker.DefaultNamespaceConfigPath, "flam.broker.defaults.brokers.namespace"},
+			{"DefaultTopicLabelConfigPath", broker.DefaultTopicLabelConfigPath, "flam.broker.defaults.brokers.topic_label"},
+			{"ScopeName", broker.ScopeName, "github.com/cjdias/flam-in-go/pkg/flam/broker"},
+			{"OperationPublish", broker.OperationPublish, "publish"},
+			{"OperationProcess", broker.OperationProcess, "process"},
+			{"MetricPublished", broker.MetricPublished, "messages_published_total"},
+			{"MetricProcessed", broker.MetricProcessed, "messages_processed_total"},
+			{"MetricProcessDuration", broker.MetricProcessDuration, "message_process_duration_seconds"},
+			{"Subsystem", broker.Subsystem, "broker"},
+			{"LabelBroker", broker.LabelBroker, "broker"},
+			{"LabelTopic", broker.LabelTopic, "topic"},
+			{"LabelResult", broker.LabelResult, "result"},
+			{"ResultSuccess", broker.ResultSuccess, "success"},
+			{"ResultError", broker.ResultError, "error"},
+			{"ResultPanic", broker.ResultPanic, "panic"},
+		} {
+			testutil.Equal(t, c.name, c.got, c.want)
+		}
+	})
+
+	t.Run("should declare the sentinels with their messages", func(t *testing.T) {
+		for _, c := range []struct {
+			sentinel error
+			text     string
+		}{
+			{broker.ErrClosed, "broker closed"},
+			{broker.ErrInvalidTopic, "invalid broker topic"},
+			{broker.ErrNilHandler, "nil broker handler"},
+			{broker.ErrNilBroker, "nil broker"},
+			{broker.ErrPublish, "unable to publish broker message"},
+			{broker.ErrSubscribe, "unable to subscribe to broker topic"},
+			{broker.ErrReceive, "unable to receive broker message"},
+			{broker.ErrHandlerPanic, "broker handler panicked"},
+			{broker.ErrEncode, "unable to encode broker message"},
+			{broker.ErrDecode, "unable to decode broker message"},
+			{broker.ErrRunning, "broker process running"},
+			{broker.ErrRegister, "unable to register broker metrics"},
+		} {
+			testutil.Equal(t, "sentinel", c.sentinel.Error(), c.text)
+		}
+	})
 }
 
 func Test_Bundle(t *testing.T) {
@@ -263,16 +272,20 @@ func Test_Bundle(t *testing.T) {
 }
 
 func Test_NewMessage(t *testing.T) {
-	headers := map[string]string{"a": "1"}
-	m := broker.NewMessage("id", "topic", []byte("payload"), headers)
-	headers["a"] = "changed"
-	testutil.Equal(t, "Id()", m.Id(), "id")
-	testutil.Equal(t, "Topic()", m.Topic(), "topic")
-	testutil.Equal(t, "Payload()", m.Payload(), []byte("payload"))
-	testutil.Equal(t, "Headers()", m.Headers(), map[string]string{"a": "1"})
+	t.Run("should hold the fields and a copy of the headers", func(t *testing.T) {
+		headers := map[string]string{"a": "1"}
+		m := broker.NewMessage("id", "topic", []byte("payload"), headers)
+		headers["a"] = "changed"
+		testutil.Equal(t, "Id()", m.Id(), "id")
+		testutil.Equal(t, "Topic()", m.Topic(), "topic")
+		testutil.Equal(t, "Payload()", m.Payload(), []byte("payload"))
+		testutil.Equal(t, "Headers()", m.Headers(), map[string]string{"a": "1"})
+	})
 
-	empty := broker.NewMessage("", "topic", nil, nil)
-	testutil.Equal(t, "Headers()", empty.Headers(), map[string]string{})
+	t.Run("should default nil headers to an empty map", func(t *testing.T) {
+		empty := broker.NewMessage("", "topic", nil, nil)
+		testutil.Equal(t, "Headers()", empty.Headers(), map[string]string{})
+	})
 }
 
 // order is the value of the JSON tests.

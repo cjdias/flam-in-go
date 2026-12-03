@@ -35,17 +35,65 @@ var (
 	ErrStat = errors.New("unable to stat disk path")
 )
 
-// newErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message and the ErrorFieldID context field.
-func newErr(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
 	message string,
 	id string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrNoFactory returns the error wrapping ErrNoFactory with the message
+// and the ErrorFieldID context field.
+func newErrNoFactory(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNoFactory, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrUnknownDisk returns the error wrapping ErrUnknownDisk with the
+// message and the ErrorFieldID and ErrorFieldDisk context fields.
+func newErrUnknownDisk(
+	message string,
+	id string,
+	disk string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrUnknownDisk, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldDisk, disk)
+}
+
+// newErrDisk returns the error wrapping ErrDisk, joined with the cause,
+// with the message and the ErrorFieldID and ErrorFieldDisk context fields.
+func newErrDisk(
+	message string,
+	id string,
+	disk string,
 	cause error,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message).
-		With(ErrorFieldID, id)
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrDisk, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldDisk, disk)
+}
+
+// newErrStat returns the error wrapping ErrStat, joined with the cause,
+// with the message and the ErrorFieldID, ErrorFieldDisk and ErrorFieldPath
+// context fields.
+func newErrStat(
+	message string,
+	id string,
+	disk string,
+	path string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrStat, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldDisk, disk).
+		With(ErrorFieldPath, path)
 }

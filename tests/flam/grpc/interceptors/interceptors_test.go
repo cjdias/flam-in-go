@@ -144,16 +144,19 @@ func streaming(i flam.IGrpcInterceptor, ctx context.Context, c *testutil.Clock, 
 }
 
 func Test_Bundle(t *testing.T) {
-	b := interceptors.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.grpc.interceptors")
+	t.Run("should identify the bundle", func(t *testing.T) {
+		testutil.Equal(t, "Id()", interceptors.NewBundle().Id(), "flam.grpc.interceptors")
+	})
 
-	app := testutil.NewApp()
-	testutil.NoError(t, app.RegisterBundle(b))
-	testutil.Equal(t, "calls", app.Calls(), []string{
-		"bundle:flam.grpc.interceptors",
-		"bundle:flam.grpc.interceptors.recovery", "provider/1",
-		"bundle:flam.grpc.interceptors.log", "provider/1",
-		"bundle:flam.grpc.interceptors.tracing", "provider/1",
-		"bundle:flam.grpc.interceptors.metrics", "provider/1",
+	t.Run("should register the bundle of every interceptor", func(t *testing.T) {
+		app := testutil.NewApp()
+		testutil.NoError(t, app.RegisterBundle(interceptors.NewBundle()))
+		testutil.Equal(t, "calls", app.Calls(), []string{
+			"bundle:flam.grpc.interceptors",
+			"bundle:flam.grpc.interceptors.recovery", "provider/1",
+			"bundle:flam.grpc.interceptors.log", "provider/1",
+			"bundle:flam.grpc.interceptors.tracing", "provider/1",
+			"bundle:flam.grpc.interceptors.metrics", "provider/1",
+		})
 	})
 }

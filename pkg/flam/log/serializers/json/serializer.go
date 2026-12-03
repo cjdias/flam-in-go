@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/container"
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/value"
 )
 
@@ -82,10 +83,18 @@ func serializerEncode(
 }
 
 // serializerObject returns a map holding the entries of the bag, converted
-// by serializerValue.
+// by serializerValue. A container.Bag is ranged over directly, as its All
+// method sorts its keys, which encoding/json sorts itself.
 func serializerObject(
 	bag flam.IBag,
 ) map[string]any {
+	if b, ok := bag.(container.Bag); ok {
+		object := make(map[string]any, len(b))
+		for key, val := range b {
+			object[key] = serializerValue(val)
+		}
+		return object
+	}
 	object := map[string]any{}
 	for key, val := range bag.All() {
 		object[key] = serializerValue(val)

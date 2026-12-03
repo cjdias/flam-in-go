@@ -69,7 +69,7 @@ func (c *creator) Create(
 	} {
 		value, ok := c.field(bag, h.field, h.path, h.builtIn).(string)
 		if !ok || strings.ContainsAny(value, "\r\n\x00") {
-			return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, h.field)
+			return nil, newErrInvalidField(creatorCreateMessage, id, h.field)
 		}
 		if value != "" {
 			m.headers = append(m.headers, header{name: h.name, value: value})
@@ -78,7 +78,7 @@ func (c *creator) Create(
 
 	maxAge, ok := settings.Duration(c.field(bag, ConfigFieldHSTSMaxAge, DefaultHSTSMaxAgeConfigPath, defaultHSTSMaxAge))
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldHSTSMaxAge)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldHSTSMaxAge)
 	}
 	flags := map[string]bool{}
 	for field, def := range map[string]struct {
@@ -91,7 +91,7 @@ func (c *creator) Create(
 	} {
 		flag, ok := c.field(bag, field, def.path, def.builtIn).(bool)
 		if !ok {
-			return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, field)
+			return nil, newErrInvalidField(creatorCreateMessage, id, field)
 		}
 		flags[field] = flag
 	}

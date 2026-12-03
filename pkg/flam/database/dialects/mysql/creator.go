@@ -42,7 +42,7 @@ func (c *creator) Create(
 ) (flam.IDatabaseDialect, error) {
 	id := bag.String(factory.ConfigFieldId)
 	invalid := func(name string) error {
-		return base.NewErrInvalidField(ErrInvalidField, creatorCreateMessage, id, name)
+		return newErrInvalidField(creatorCreateMessage, id, name)
 	}
 
 	protocol, ok := base.NonEmpty(base.Field(c.config, bag, ConfigFieldProtocol, DefaultProtocolConfigPath, defaultProtocol))

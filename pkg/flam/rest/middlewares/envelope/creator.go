@@ -54,16 +54,16 @@ func (c *creator) Create(
 
 	channel, ok := c.field(bag, ConfigFieldChannel, DefaultChannelConfigPath, defaultChannel).(string)
 	if !ok || channel == "" {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldChannel)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldChannel)
 	}
 	const invalid = flam.LogLevel(-1)
 	level := flam.LogNone.From(c.field(bag, ConfigFieldLevel, DefaultLevelConfigPath, defaultLevel), invalid)
 	if level == invalid {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldLevel)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldLevel)
 	}
 	exposeErrors, ok := c.field(bag, ConfigFieldExposeErrors, DefaultExposeErrorsConfigPath, defaultExposeErrors).(bool)
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldExposeErrors)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldExposeErrors)
 	}
 
 	return &middleware{

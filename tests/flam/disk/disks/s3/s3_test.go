@@ -285,22 +285,27 @@ func assertOp(t *testing.T, err error, op string) {
 // ---------------------------------------------------------------------------
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "Driver", s3.Driver, "flam.disk.disks.driver.s3")
-	testutil.Equal(t, "ConfigFieldBucket", s3.ConfigFieldBucket, "bucket")
-	testutil.Equal(t, "ConfigFieldPrefix", s3.ConfigFieldPrefix, "prefix")
-	testutil.Equal(t, "ConfigFieldRegion", s3.ConfigFieldRegion, "region")
-	testutil.Equal(t, "ConfigFieldEndpoint", s3.ConfigFieldEndpoint, "endpoint")
-	testutil.Equal(t, "ConfigFieldPathStyle", s3.ConfigFieldPathStyle, "path_style")
-	testutil.Equal(t, "ConfigFieldAccessKey", s3.ConfigFieldAccessKey, "access_key")
-	testutil.Equal(t, "ConfigFieldSecretKey", s3.ConfigFieldSecretKey, "secret_key")
-	testutil.Equal(t, "ConfigFieldSessionToken", s3.ConfigFieldSessionToken, "session_token")
-	testutil.Equal(t, "DefaultRegionConfigPath", s3.DefaultRegionConfigPath, "flam.disk.defaults.disks.s3.region")
-	testutil.Equal(t, "DefaultEndpointConfigPath", s3.DefaultEndpointConfigPath, "flam.disk.defaults.disks.s3.endpoint")
-	testutil.Equal(t, "DefaultPathStyleConfigPath", s3.DefaultPathStyleConfigPath, "flam.disk.defaults.disks.s3.path_style")
-	testutil.Equal(t, "ErrorFieldID", s3.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldField", s3.ErrorFieldField, "field")
-	testutil.Equal(t, "ErrInvalidField", s3.ErrInvalidField.Error(), "invalid s3 disk field")
-	testutil.Equal(t, "ErrConfig", s3.ErrConfig.Error(), "unable to load s3 disk configuration")
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "Driver", s3.Driver, "flam.disk.disks.driver.s3")
+		testutil.Equal(t, "ConfigFieldBucket", s3.ConfigFieldBucket, "bucket")
+		testutil.Equal(t, "ConfigFieldPrefix", s3.ConfigFieldPrefix, "prefix")
+		testutil.Equal(t, "ConfigFieldRegion", s3.ConfigFieldRegion, "region")
+		testutil.Equal(t, "ConfigFieldEndpoint", s3.ConfigFieldEndpoint, "endpoint")
+		testutil.Equal(t, "ConfigFieldPathStyle", s3.ConfigFieldPathStyle, "path_style")
+		testutil.Equal(t, "ConfigFieldAccessKey", s3.ConfigFieldAccessKey, "access_key")
+		testutil.Equal(t, "ConfigFieldSecretKey", s3.ConfigFieldSecretKey, "secret_key")
+		testutil.Equal(t, "ConfigFieldSessionToken", s3.ConfigFieldSessionToken, "session_token")
+		testutil.Equal(t, "DefaultRegionConfigPath", s3.DefaultRegionConfigPath, "flam.disk.defaults.disks.s3.region")
+		testutil.Equal(t, "DefaultEndpointConfigPath", s3.DefaultEndpointConfigPath, "flam.disk.defaults.disks.s3.endpoint")
+		testutil.Equal(t, "DefaultPathStyleConfigPath", s3.DefaultPathStyleConfigPath, "flam.disk.defaults.disks.s3.path_style")
+		testutil.Equal(t, "ErrorFieldID", s3.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldField", s3.ErrorFieldField, "field")
+	})
+
+	t.Run("should declare the sentinels with their messages", func(t *testing.T) {
+		testutil.Equal(t, "ErrInvalidField", s3.ErrInvalidField.Error(), "invalid s3 disk field")
+		testutil.Equal(t, "ErrConfig", s3.ErrConfig.Error(), "unable to load s3 disk configuration")
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -376,32 +381,33 @@ func Test_Creator(t *testing.T) {
 
 	t.Run("should fail on an invalid field", func(t *testing.T) {
 		isolate(t)
-		for name, s := range map[string]struct {
+		for _, s := range []struct {
+			name     string
 			fields   container.Bag
 			defaults container.Bag
 			field    string
 		}{
-			"missing bucket":         {container.Bag{}, nil, s3.ConfigFieldBucket},
-			"empty bucket":           {container.Bag{s3.ConfigFieldBucket: ""}, nil, s3.ConfigFieldBucket},
-			"bucket not a string":    {container.Bag{s3.ConfigFieldBucket: 1}, nil, s3.ConfigFieldBucket},
-			"prefix not a string":    {container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldPrefix: 1}, nil, s3.ConfigFieldPrefix},
-			"region not a string":    {container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldRegion: 1}, nil, s3.ConfigFieldRegion},
-			"region default":         {container.Bag{s3.ConfigFieldBucket: bucket}, container.Bag{s3.DefaultRegionConfigPath: 1}, s3.ConfigFieldRegion},
-			"endpoint not a string":  {container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldEndpoint: 1}, nil, s3.ConfigFieldEndpoint},
-			"endpoint default":       {container.Bag{s3.ConfigFieldBucket: bucket}, container.Bag{s3.DefaultEndpointConfigPath: true}, s3.ConfigFieldEndpoint},
-			"path style not a bool":  {container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldPathStyle: "true"}, nil, s3.ConfigFieldPathStyle},
-			"path style default":     {container.Bag{s3.ConfigFieldBucket: bucket}, container.Bag{s3.DefaultPathStyleConfigPath: 1}, s3.ConfigFieldPathStyle},
-			"access key not string":  {container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldAccessKey: 1}, nil, s3.ConfigFieldAccessKey},
-			"secret key not string":  {container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldSecretKey: 1}, nil, s3.ConfigFieldSecretKey},
-			"secret key without key": {container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldSecretKey: "secret"}, nil, s3.ConfigFieldSecretKey},
-			"key without secret key": {container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldAccessKey: "key"}, nil, s3.ConfigFieldSecretKey},
-			"token not a string": {
+			{"missing bucket", container.Bag{}, nil, s3.ConfigFieldBucket},
+			{"empty bucket", container.Bag{s3.ConfigFieldBucket: ""}, nil, s3.ConfigFieldBucket},
+			{"bucket not a string", container.Bag{s3.ConfigFieldBucket: 1}, nil, s3.ConfigFieldBucket},
+			{"prefix not a string", container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldPrefix: 1}, nil, s3.ConfigFieldPrefix},
+			{"region not a string", container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldRegion: 1}, nil, s3.ConfigFieldRegion},
+			{"region default", container.Bag{s3.ConfigFieldBucket: bucket}, container.Bag{s3.DefaultRegionConfigPath: 1}, s3.ConfigFieldRegion},
+			{"endpoint not a string", container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldEndpoint: 1}, nil, s3.ConfigFieldEndpoint},
+			{"endpoint default", container.Bag{s3.ConfigFieldBucket: bucket}, container.Bag{s3.DefaultEndpointConfigPath: true}, s3.ConfigFieldEndpoint},
+			{"path style not a bool", container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldPathStyle: "true"}, nil, s3.ConfigFieldPathStyle},
+			{"path style default", container.Bag{s3.ConfigFieldBucket: bucket}, container.Bag{s3.DefaultPathStyleConfigPath: 1}, s3.ConfigFieldPathStyle},
+			{"access key not string", container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldAccessKey: 1}, nil, s3.ConfigFieldAccessKey},
+			{"secret key not string", container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldSecretKey: 1}, nil, s3.ConfigFieldSecretKey},
+			{"secret key without key", container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldSecretKey: "secret"}, nil, s3.ConfigFieldSecretKey},
+			{"key without secret key", container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldAccessKey: "key"}, nil, s3.ConfigFieldSecretKey},
+			{"token not a string",
 				container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldAccessKey: "key", s3.ConfigFieldSecretKey: "secret", s3.ConfigFieldSessionToken: 1},
 				nil, s3.ConfigFieldSessionToken,
 			},
-			"token without key": {container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldSessionToken: "token"}, nil, s3.ConfigFieldSessionToken},
+			{"token without key", container.Bag{s3.ConfigFieldBucket: bucket, s3.ConfigFieldSessionToken: "token"}, nil, s3.ConfigFieldSessionToken},
 		} {
-			t.Run(name, func(t *testing.T) {
+			t.Run(s.name, func(t *testing.T) {
 				s.fields[factory.ConfigFieldDriver] = s3.Driver
 				values := container.Bag{disk.DiskConfigPath + ".bad": s.fields}
 				for path, value := range s.defaults {
@@ -666,14 +672,25 @@ func Test_Disk_Directories(t *testing.T) {
 		s.put(t, "a/b/file.txt", "hello")
 		d := s.disk(t, nil)
 
-		for path, name := range map[string]string{"/": "/", "": "/", "a": "a", "a/b/": "b"} {
-			info, err := d.Stat(path)
-			testutil.NoError(t, err)
-			testutil.Equal(t, "Name() of "+path, info.Name(), name)
-			testutil.Equal(t, "IsDir() of "+path, info.IsDir(), true)
-			testutil.Equal(t, "Mode() of "+path, info.Mode(), fs.ModeDir|0o755)
-			testutil.Equal(t, "Size() of "+path, info.Size(), int64(0))
-			testutil.Equal(t, "ModTime() of "+path, info.ModTime(), time.Time{})
+		for _, tc := range []struct {
+			name     string
+			path     string
+			wantName string
+		}{
+			{"root", "/", "/"},
+			{"empty path", "", "/"},
+			{"directory of a key", "a", "a"},
+			{"nested directory with a trailing slash", "a/b/", "b"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				info, err := d.Stat(tc.path)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "Name()", info.Name(), tc.wantName)
+				testutil.Equal(t, "IsDir()", info.IsDir(), true)
+				testutil.Equal(t, "Mode()", info.Mode(), fs.ModeDir|0o755)
+				testutil.Equal(t, "Size()", info.Size(), int64(0))
+				testutil.Equal(t, "ModTime()", info.ModTime(), time.Time{})
+			})
 		}
 	})
 
@@ -707,20 +724,28 @@ func Test_Disk_Directories(t *testing.T) {
 		denied(t, d.MkdirAll("a", 0o755), "mkdir")
 	})
 
-	t.Run("should read the entries of a directory", func(t *testing.T) {
+	// newDir serves a directory with two files and a subdirectory.
+	newDir := func(t *testing.T) afero.Fs {
 		s := newServer(t)
 		s.put(t, "dir/", "")
 		s.put(t, "dir/b.txt", "bb")
 		s.put(t, "dir/a.txt", "a")
 		s.put(t, "dir/sub/c.txt", "c")
-		d := s.disk(t, nil)
+		return s.disk(t, nil)
+	}
 
-		f, err := d.Open("dir")
+	t.Run("should open a directory as a directory", func(t *testing.T) {
+		f, err := newDir(t).Open("dir")
 		testutil.NoError(t, err)
 		testutil.Equal(t, "Name()", f.Name(), "dir")
 		info, err := f.Stat()
 		testutil.NoError(t, err)
 		testutil.Equal(t, "IsDir()", info.IsDir(), true)
+	})
+
+	t.Run("should read the entries of a directory page by page", func(t *testing.T) {
+		f, err := newDir(t).Open("dir")
+		testutil.NoError(t, err)
 
 		entries, err := f.Readdir(2)
 		testutil.NoError(t, err)
@@ -738,13 +763,21 @@ func Test_Disk_Directories(t *testing.T) {
 		entries, err = f.Readdir(0)
 		testutil.NoError(t, err)
 		testutil.Equal(t, "entries at the end", len(entries), 0)
+	})
+
+	t.Run("should sync and close a directory once", func(t *testing.T) {
+		f, err := newDir(t).Open("dir")
+		testutil.NoError(t, err)
+
 		testutil.NoError(t, f.Sync())
 		testutil.NoError(t, f.Close())
 		failed(t, f.Close(), "close", fs.ErrClosed)
 		_, err = f.Readdir(0)
 		failed(t, err, "readdir", fs.ErrClosed)
+	})
 
-		root, err := afero.ReadDir(d, "/")
+	t.Run("should read the entries of the root", func(t *testing.T) {
+		root, err := afero.ReadDir(newDir(t), "/")
 		testutil.NoError(t, err)
 		testutil.Equal(t, "root entries", len(root), 1)
 		testutil.Equal(t, "root entry", root[0].Name(), "dir")

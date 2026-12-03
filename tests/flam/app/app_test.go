@@ -13,19 +13,23 @@ import (
 // ---------------------------------------------------------------------------
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "ErrorFieldBundle", app.ErrorFieldBundle, "bundle")
+	t.Run("should declare the error context field", func(t *testing.T) {
+		testutil.Equal(t, "ErrorFieldBundle", app.ErrorFieldBundle, "bundle")
+	})
 
-	sentinels := []error{
-		app.ErrNilBundle, app.ErrDuplicateBundle, app.ErrBooted,
-		app.ErrInvalidFunction, app.ErrClosed,
-	}
-	for i, err := range sentinels {
-		for j, other := range sentinels {
-			if i != j && errors.Is(err, other) {
-				t.Errorf("%q matches %q", err, other)
+	t.Run("should declare distinct sentinels", func(t *testing.T) {
+		sentinels := []error{
+			app.ErrNilBundle, app.ErrDuplicateBundle, app.ErrBooted,
+			app.ErrInvalidFunction, app.ErrClosed,
+		}
+		for i, err := range sentinels {
+			for j, other := range sentinels {
+				if i != j && errors.Is(err, other) {
+					t.Errorf("%q matches %q", err, other)
+				}
 			}
 		}
-	}
+	})
 }
 
 func Test_Sentinels(t *testing.T) {

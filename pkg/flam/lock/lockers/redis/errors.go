@@ -2,6 +2,10 @@ package redis
 
 import (
 	"errors"
+	"fmt"
+
+	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/lock"
 )
 
 var (
@@ -26,3 +30,39 @@ var (
 // errNoFactory is the cause of the ErrConnection errors when the container
 // provides no connection factory.
 var errNoFactory = errors.New("no redis connection factory, register the redis bundle")
+
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the lock.ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
+	message string,
+	id string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(lock.ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrClock returns the error wrapping ErrClock with the message and the
+// lock.ErrorFieldID context field.
+func newErrClock(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrClock, message).
+		With(lock.ErrorFieldID, id)
+}
+
+// newErrConnection returns the error wrapping ErrConnection, joined with the
+// cause, with the message and the lock.ErrorFieldID and ErrorFieldConnection
+// context fields.
+func newErrConnection(
+	message string,
+	id string,
+	connection string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrConnection, cause), message).
+		With(lock.ErrorFieldID, id).
+		With(ErrorFieldConnection, connection)
+}

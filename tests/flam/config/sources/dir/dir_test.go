@@ -288,16 +288,24 @@ func Test_Bundle(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func Test_Creator_Accept(t *testing.T) {
-	c := creator(t, newApp(t, nil, dir.NewBundle()))
-	for driver, want := range map[string]bool{
-		dir.Driver:                        true,
-		"":                                false,
-		"dir":                             false,
-		"flam.config.sources.driver.file": false,
-	} {
-		testutil.Equal(t, driver, c.Accept(container.Bag{factory.ConfigFieldDriver: driver}), want)
-	}
-	testutil.Equal(t, "no driver", c.Accept(container.Bag{}), false)
+	t.Run("should accept only its own driver", func(t *testing.T) {
+		c := creator(t, newApp(t, nil, dir.NewBundle()))
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+			want   bool
+		}{
+			{"its driver", container.Bag{factory.ConfigFieldDriver: dir.Driver}, true},
+			{"empty driver", container.Bag{factory.ConfigFieldDriver: ""}, false},
+			{"bare driver name", container.Bag{factory.ConfigFieldDriver: "dir"}, false},
+			{"another driver", container.Bag{factory.ConfigFieldDriver: "flam.config.sources.driver.file"}, false},
+			{"no driver", container.Bag{}, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Accept()", c.Accept(tc.fields), tc.want)
+			})
+		}
+	})
 }
 
 func Test_Creator_Create(t *testing.T) {

@@ -7,12 +7,17 @@ const bundleId = "flam.redis"
 const (
 	// ConnectionConfigPath is the configuration path holding one connection
 	// configuration per connection id, as read by the connection factory.
-	ConnectionConfigPath = "flam.redis.connections"
+	ConnectionConfigPath = bundleId + ".connections"
+
+	// ConnectionDefaultsConfigPath is the configuration path holding the
+	// defaults of the fields of the connection drivers, one entry per driver,
+	// set by their bundles.
+	ConnectionDefaultsConfigPath = bundleId + ".defaults.connections"
 
 	// ConnectionCreatorGroup is the container group the connection driver
 	// bundles provide their [flam.IRedisConnectionCreator] in, collected by
 	// the connection factory.
-	ConnectionCreatorGroup = "flam.redis.connections.creator"
+	ConnectionCreatorGroup = bundleId + ".connections.creator"
 )
 
 // Fields of a connection configuration shared by the drivers of

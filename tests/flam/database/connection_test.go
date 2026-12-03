@@ -359,21 +359,26 @@ func call(method reflect.Value, args []reflect.Value) (out []any) {
 
 func Test_Connection_Passthrough(t *testing.T) {
 	names := passthroughs()
-	testutil.Equal(t, "count", len(names), 68)
 
-	for _, name := range names {
-		t.Run(name, func(t *testing.T) {
-			conn, _ := newConnection(t)
-			db := openDB(t)
-			got := reflect.ValueOf(conn).MethodByName(name)
-			want := reflect.ValueOf(db).MethodByName(name)
-			testutil.Equal(t, "gorm method", want.IsValid(), true)
+	t.Run("should pass through every method of the connection but its own", func(t *testing.T) {
+		testutil.Equal(t, "count", len(names), 68)
+	})
 
-			gotOut := call(got, argsOf(got.Type()))
-			wantOut := call(want, argsOf(want.Type()))
-			testutil.Equal(t, "results", gotOut, wantOut)
-		})
-	}
+	t.Run("should answer what the gorm method of the same name answers", func(t *testing.T) {
+		for _, name := range names {
+			t.Run(name, func(t *testing.T) {
+				conn, _ := newConnection(t)
+				db := openDB(t)
+				got := reflect.ValueOf(conn).MethodByName(name)
+				want := reflect.ValueOf(db).MethodByName(name)
+				testutil.Equal(t, "gorm method", want.IsValid(), true)
+
+				gotOut := call(got, argsOf(got.Type()))
+				wantOut := call(want, argsOf(want.Type()))
+				testutil.Equal(t, "results", gotOut, wantOut)
+			})
+		}
+	})
 
 	t.Run("should run statements on the database", func(t *testing.T) {
 		conn, _ := newConnection(t)

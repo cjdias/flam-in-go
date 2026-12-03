@@ -8,7 +8,6 @@ import (
 	"go.uber.org/dig"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
-	"github.com/cjdias/flam-in-go/pkg/flam/broker"
 	"github.com/cjdias/flam-in-go/pkg/flam/broker/brokers/internal/base"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
 )
@@ -64,25 +63,28 @@ func (c *creator) Create(
 	reconnectWait := r.Duration(ConfigFieldReconnectWait, DefaultReconnectWaitConfigPath, defaultReconnectWait)
 	maxReconnects := r.Int(ConfigFieldMaxReconnects, DefaultMaxReconnectsConfigPath, defaultMaxReconnects, -1)
 	b := &natsBroker{
-		id:         id,
-		queue:      r.String(ConfigFieldQueue, "", "", false),
-		jetStream:  r.Bool(ConfigFieldJetStream, DefaultJetStreamConfigPath, defaultJetStream),
-		stream:     r.String(ConfigFieldStream, "", "", false),
-		durable:    r.String(ConfigFieldDurable, "", id, false),
-		ackWait:    r.Duration(ConfigFieldAckWait, DefaultAckWaitConfigPath, defaultAckWait),
-		maxDeliver: r.Int(ConfigFieldMaxDeliver, DefaultMaxDeliverConfigPath, defaultMaxDeliver, -1),
-		registry:   base.NewRegistry(id),
+		id:           id,
+		queue:        r.String(ConfigFieldQueue, "", "", false),
+		jetStream:    r.Bool(ConfigFieldJetStream, DefaultJetStreamConfigPath, defaultJetStream),
+		stream:       r.String(ConfigFieldStream, "", "", false),
+		durable:      r.String(ConfigFieldDurable, "", id, false),
+		ackWait:      r.Duration(ConfigFieldAckWait, DefaultAckWaitConfigPath, defaultAckWait),
+		maxDeliver:   r.Int(ConfigFieldMaxDeliver, DefaultMaxDeliverConfigPath, defaultMaxDeliver, -1),
+		retryBackoff: r.Duration(ConfigFieldRetryBackoff, DefaultRetryBackoffConfigPath, defaultRetryBackoff),
+		registry:     base.NewRegistry(id),
+		closed:       make(chan struct{}),
 	}
 	subjects := r.Strings(ConfigFieldSubjects, "", nil, false)
 	r.Check(ConfigFieldAckWait, b.ackWait > 0)
+	r.Check(ConfigFieldRetryBackoff, b.retryBackoff > 0) // a zero backoff delivers a failing message again in a busy loop
 	r.Check(ConfigFieldStream, b.stream != "" || !b.jetStream)
 	telemetry := r.Telemetry()
 	if field := r.Invalid(); field != "" {
-		return nil, base.NewErrInvalidField(ErrInvalidField, creatorCreateMessage, id, field)
+		return nil, newErrInvalidField(creatorCreateMessage, id, field)
 	}
 	var err error
 	if b.telemetry, err = base.NewTelemetry(c.telemetry, telemetry, id, messagingSystem); err != nil {
-		return nil, base.NewErr(broker.ErrRegister, creatorCreateMessage, id, err)
+		return nil, base.NewErrRegister(creatorCreateMessage, id, err)
 	}
 
 	options := []natsgo.Option{
@@ -90,6 +92,7 @@ func (c *creator) Create(
 		natsgo.Timeout(connectTimeout),
 		natsgo.ReconnectWait(reconnectWait),
 		natsgo.MaxReconnects(maxReconnects),
+		natsgo.ClosedHandler(func(*natsgo.Conn) { close(b.closed) }), // called once, when the connection closes for good
 	}
 	if token != "" {
 		options = append(options, natsgo.Token(token))
@@ -102,8 +105,7 @@ func (c *creator) Create(
 	}
 	conn, err := natsgo.Connect(url, options...)
 	if err != nil {
-		return nil, base.NewErr(ErrConnect, creatorCreateMessage, id, err).
-			With(ErrorFieldURL, url)
+		return nil, newErrConnect(creatorCreateMessage, id, url, err)
 	}
 	b.conn = conn
 	b.js, _ = jetstream.New(conn) // never fails without options
@@ -113,8 +115,7 @@ func (c *creator) Create(
 		defer cancel()
 		if _, err := b.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{Name: b.stream, Subjects: subjects}); err != nil {
 			conn.Close()
-			return nil, base.NewErr(ErrStream, creatorCreateMessage, id, err).
-				With(ErrorFieldStream, b.stream)
+			return nil, newErrStream(creatorCreateMessage, id, b.stream, err)
 		}
 	}
 	return b, nil

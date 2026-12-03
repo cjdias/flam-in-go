@@ -327,24 +327,29 @@ func Test_Bundle(t *testing.T) {
 
 	t.Run("should return the creation failures as they are", func(t *testing.T) {
 		provider, _ := recorded()
-		for name, s := range map[string]stub{
-			"error": {err: errBoom},
-			"nil":   {},
+		for _, tc := range []struct {
+			name string
+			stub stub
+		}{
+			{"error", stub{err: errBoom}},
+			{"nil connection", stub{}},
 		} {
-			app := testutil.NewApp()
-			testutil.NoError(t, app.Provide(func() trace.TracerProvider { return provider }))
-			testutil.NoError(t, app.Provide(func() flam.IRedisConnectionCreator { return s },
-				dig.Group(flamredis.ConnectionCreatorGroup)))
-			testutil.NoError(t, app.RegisterBundle(redis.NewBundle()))
-			testutil.NoError(t, app.Invoke(func(args struct {
-				dig.In
-				Creators []flam.IRedisConnectionCreator `group:"flam.redis.connections.creator"`
-			}) {
-				testutil.Equal(t, name+" accept", args.Creators[0].Accept(container.Bag{}), true)
-				conn, err := args.Creators[0].Create(container.Bag{})
-				testutil.Equal(t, name+" conn", conn, s.conn)
-				testutil.Equal(t, name+" err", err, s.err)
-			}))
+			t.Run(tc.name, func(t *testing.T) {
+				app := testutil.NewApp()
+				testutil.NoError(t, app.Provide(func() trace.TracerProvider { return provider }))
+				testutil.NoError(t, app.Provide(func() flam.IRedisConnectionCreator { return tc.stub },
+					dig.Group(flamredis.ConnectionCreatorGroup)))
+				testutil.NoError(t, app.RegisterBundle(redis.NewBundle()))
+				testutil.NoError(t, app.Invoke(func(args struct {
+					dig.In
+					Creators []flam.IRedisConnectionCreator `group:"flam.redis.connections.creator"`
+				}) {
+					testutil.Equal(t, "accept", args.Creators[0].Accept(container.Bag{}), true)
+					conn, err := args.Creators[0].Create(container.Bag{})
+					testutil.Equal(t, "conn", conn, tc.stub.conn)
+					testutil.Equal(t, "err", err, tc.stub.err)
+				}))
+			})
 		}
 	})
 }

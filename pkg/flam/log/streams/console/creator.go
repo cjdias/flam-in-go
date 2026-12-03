@@ -9,6 +9,7 @@ import (
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/settings"
 	"github.com/cjdias/flam-in-go/pkg/flam/log/streams/internal/base"
 )
 
@@ -53,16 +54,16 @@ func (c *creator) Create(
 ) (flam.ILogStream, error) {
 	id := bag.String(factory.ConfigFieldId)
 
-	settings, invalid := base.Read(c.config, bag, base.Defaults{
+	read, invalid := base.Read(c.config, bag, base.Defaults{
 		LevelPath:      DefaultLevelConfigPath,
 		Level:          defaultLevel,
 		SerializerPath: DefaultSerializerConfigPath,
 		Serializer:     defaultSerializer,
 	})
 	if invalid != "" {
-		return nil, base.NewErrInvalidField(sentinels, creatorCreateMessage, id, invalid)
+		return nil, newErrInvalidField(creatorCreateMessage, id, invalid)
 	}
-	output, _ := base.Field(c.config, bag, ConfigFieldOutput, DefaultOutputConfigPath, defaultOutput).(string)
+	output, _ := settings.Field(c.config, bag, ConfigFieldOutput, DefaultOutputConfigPath, defaultOutput).(string)
 	var writer io.Writer
 	switch strings.ToLower(output) {
 	case OutputStdout:
@@ -70,14 +71,14 @@ func (c *creator) Create(
 	case OutputStderr:
 		writer = os.Stderr
 	default:
-		return nil, base.NewErrInvalidField(sentinels, creatorCreateMessage, id, ConfigFieldOutput)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldOutput)
 	}
 
-	serializer, err := base.Serializer(c.serializers, sentinels, creatorCreateMessage, id, settings.Serializer)
+	serializer, err := c.serializers.Get(read.Serializer)
 	if err != nil {
-		return nil, err
+		return nil, newErrSerializer(creatorCreateMessage, id, read.Serializer, err)
 	}
-	return base.New(id, settings.Level, settings.Channels, serializer, base.Plain(writer), nil), nil
+	return base.New(id, read.Level, read.Channels, serializer, base.Plain(writer), nil), nil
 }
 
 // creatorCreateMessage is the message of the errors returned by Create.

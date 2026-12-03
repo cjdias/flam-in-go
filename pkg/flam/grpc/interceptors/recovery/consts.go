@@ -2,10 +2,23 @@ package recovery
 
 import (
 	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/grpc"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.grpc.interceptors.recovery"
+
+// Configuration paths of the values taken by the fields missing from an
+// interceptor configuration.
+const (
+	// DefaultChannelConfigPath is the path of the default of
+	// [ConfigFieldChannel], "flam.grpc" unless changed.
+	DefaultChannelConfigPath = grpc.InterceptorDefaultsConfigPath + ".recovery.channel"
+
+	// DefaultLevelConfigPath is the path of the default of
+	// [ConfigFieldLevel], "error" unless changed.
+	DefaultLevelConfigPath = grpc.InterceptorDefaultsConfigPath + ".recovery.level"
+)
 
 const (
 	// Id is the id of the interceptor configured by the bundle returned
@@ -33,18 +46,6 @@ const (
 	// whole number, a [flam.LogLevel] included, or a level name such as
 	// "error", as [flam.LogLevel] From reads it.
 	ConfigFieldLevel = "level"
-)
-
-// Configuration paths of the values taken by the fields missing from an
-// interceptor configuration.
-const (
-	// DefaultChannelConfigPath is the path of the default of
-	// [ConfigFieldChannel], "flam.grpc" unless changed.
-	DefaultChannelConfigPath = "flam.grpc.defaults.interceptors.recovery.channel"
-
-	// DefaultLevelConfigPath is the path of the default of
-	// [ConfigFieldLevel], "error" unless changed.
-	DefaultLevelConfigPath = "flam.grpc.defaults.interceptors.recovery.level"
 )
 
 // Context fields of the log entries.

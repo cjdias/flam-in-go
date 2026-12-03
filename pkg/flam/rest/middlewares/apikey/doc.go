@@ -8,7 +8,9 @@
 // key can be rotated: the principal of the key of a request is then given
 // to the other middlewares and to the handler in its context, read by
 // [github.com/cjdias/flam-in-go/pkg/flam/rest.PrincipalOf], such as for a
-// rate limiter to limit each client. The names are the map keys, rather
+// rate limiter to limit each client, its source,
+// [github.com/cjdias/flam-in-go/pkg/flam/rest.PrincipalSourceOf], being
+// [PrincipalSource]. The names are the map keys, rather
 // than the API keys themselves, as the configuration paths are split on
 // their dots.
 //

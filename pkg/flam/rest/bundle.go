@@ -87,8 +87,7 @@ func (b *bundleImpl) provideProcesses(
 	for _, id := range ids {
 		server, err := servers.Get(id)
 		if err != nil {
-			return nil, newErrJoined(ErrServer, bundleProcessesMessage, err).
-				With(ErrorFieldID, id)
+			return nil, newErrServer(bundleProcessesMessage, id, err)
 		}
 		processes = append(processes, server)
 	}

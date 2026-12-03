@@ -2,11 +2,9 @@ package base
 
 import (
 	"context"
-	"fmt"
 	"runtime/debug"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
-	"github.com/cjdias/flam-in-go/pkg/flam/broker"
 )
 
 // handleMessage is the message of the errors of the panicking handlers.
@@ -26,14 +24,8 @@ func call(
 ) (panicked bool, err error) {
 	defer func() {
 		if value := recover(); value != nil {
-			cause := broker.ErrHandlerPanic
-			if panicErr, isErr := value.(error); isErr {
-				cause = fmt.Errorf("%w: %w", broker.ErrHandlerPanic, panicErr)
-			}
-			err = NewErrTopic(cause, handleMessage, id, msg.Topic(), nil).
-				With(broker.ErrorFieldMessage, msg.Id()).
-				With(broker.ErrorFieldPanic, value).
-				With(broker.ErrorFieldStack, string(debug.Stack()))
+			panicErr, _ := value.(error)
+			err = newErrHandlerPanic(handleMessage, id, msg.Topic(), msg.Id(), value, string(debug.Stack()), panicErr)
 			panicked = true
 		}
 	}()

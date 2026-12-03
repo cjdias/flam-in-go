@@ -85,36 +85,51 @@ type processesArgs struct {
 }
 
 func Test_Declarations(t *testing.T) {
-	for name, tc := range map[string][2]string{
-		"ServerConfigPath":              {flamgrpc.ServerConfigPath, "flam.grpc.servers"},
-		"ServerCreatorGroup":            {flamgrpc.ServerCreatorGroup, "flam.grpc.servers.creator"},
-		"LoggerConfigPath":              {flamgrpc.LoggerConfigPath, "flam.grpc.loggers"},
-		"LoggerCreatorGroup":            {flamgrpc.LoggerCreatorGroup, "flam.grpc.loggers.creator"},
-		"InterceptorConfigPath":         {flamgrpc.InterceptorConfigPath, "flam.grpc.interceptors"},
-		"InterceptorCreatorGroup":       {flamgrpc.InterceptorCreatorGroup, "flam.grpc.interceptors.creator"},
-		"ServiceGroup":                  {flamgrpc.ServiceGroup, "flam.grpc.services"},
-		"DefaultLoggerConfigPath":       {flamgrpc.DefaultLoggerConfigPath, "flam.grpc.defaults.servers.logger"},
-		"DefaultInterceptorsConfigPath": {flamgrpc.DefaultInterceptorsConfigPath, "flam.grpc.defaults.servers.interceptors"},
-		"ErrorFieldID":                  {flamgrpc.ErrorFieldID, "id"},
-	} {
-		testutil.Equal(t, name, tc[0], tc[1])
-	}
-	testutil.Equal(t, "ErrServer", flamgrpc.ErrServer.Error(), "unable to get grpc server")
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, tc := range []struct{ name, got, want string }{
+			{"ServerConfigPath", flamgrpc.ServerConfigPath, "flam.grpc.servers"},
+			{"ServerDefaultsConfigPath", flamgrpc.ServerDefaultsConfigPath, "flam.grpc.defaults.servers"},
+			{"ServerCreatorGroup", flamgrpc.ServerCreatorGroup, "flam.grpc.servers.creator"},
+			{"LoggerConfigPath", flamgrpc.LoggerConfigPath, "flam.grpc.loggers"},
+			{"LoggerDefaultsConfigPath", flamgrpc.LoggerDefaultsConfigPath, "flam.grpc.defaults.loggers"},
+			{"LoggerCreatorGroup", flamgrpc.LoggerCreatorGroup, "flam.grpc.loggers.creator"},
+			{"InterceptorConfigPath", flamgrpc.InterceptorConfigPath, "flam.grpc.interceptors"},
+			{"InterceptorDefaultsConfigPath", flamgrpc.InterceptorDefaultsConfigPath, "flam.grpc.defaults.interceptors"},
+			{"InterceptorCreatorGroup", flamgrpc.InterceptorCreatorGroup, "flam.grpc.interceptors.creator"},
+			{"ServiceGroup", flamgrpc.ServiceGroup, "flam.grpc.services"},
+			{"DefaultLoggerConfigPath", flamgrpc.DefaultLoggerConfigPath, "flam.grpc.defaults.servers.logger"},
+			{"DefaultInterceptorsConfigPath", flamgrpc.DefaultInterceptorsConfigPath, "flam.grpc.defaults.servers.interceptors"},
+			{"ErrorFieldID", flamgrpc.ErrorFieldID, "id"},
+		} {
+			testutil.Equal(t, tc.name, tc.got, tc.want)
+		}
+	})
+
+	t.Run("should declare the sentinels with their messages", func(t *testing.T) {
+		testutil.Equal(t, "ErrServer", flamgrpc.ErrServer.Error(), "unable to get grpc server")
+	})
 }
 
 func Test_SplitMethod(t *testing.T) {
-	for fullMethod, want := range map[string][2]string{
-		"/pkg.Users/Get":   {"pkg.Users", "Get"},
-		"pkg.Users/Get":    {"pkg.Users", "Get"},
-		"/a.b/c.D/Get":     {"a.b/c.D", "Get"},
-		"/Get":             {"", "Get"},
-		"":                 {"", ""},
-		"/pkg.Users/":      {"pkg.Users", ""},
-		"/grpc.health.v1/": {"grpc.health.v1", ""},
-	} {
-		service, method := flamgrpc.SplitMethod(fullMethod)
-		testutil.Equal(t, fullMethod, [2]string{service, method}, want)
-	}
+	t.Run("should split a full method into its service and method", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, fullMethod, service, method string
+		}{
+			{"leading slash", "/pkg.Users/Get", "pkg.Users", "Get"},
+			{"no leading slash", "pkg.Users/Get", "pkg.Users", "Get"},
+			{"slash in the service", "/a.b/c.D/Get", "a.b/c.D", "Get"},
+			{"no service", "/Get", "", "Get"},
+			{"empty", "", "", ""},
+			{"no method", "/pkg.Users/", "pkg.Users", ""},
+			{"health service without method", "/grpc.health.v1/", "grpc.health.v1", ""},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				service, method := flamgrpc.SplitMethod(tc.fullMethod)
+				testutil.Equal(t, "service", service, tc.service)
+				testutil.Equal(t, "method", method, tc.method)
+			})
+		}
+	})
 }
 
 func Test_IsServerError(t *testing.T) {
@@ -122,9 +137,13 @@ func Test_IsServerError(t *testing.T) {
 		codes.Unknown: true, codes.DeadlineExceeded: true, codes.Unimplemented: true,
 		codes.Internal: true, codes.Unavailable: true, codes.DataLoss: true,
 	}
-	for code := codes.OK; code <= codes.Unauthenticated+1; code++ {
-		testutil.Equal(t, code.String(), flamgrpc.IsServerError(code), servers[code])
-	}
+	t.Run("should flag only the server side codes", func(t *testing.T) {
+		for code := codes.OK; code <= codes.Unauthenticated+1; code++ {
+			t.Run(code.String(), func(t *testing.T) {
+				testutil.Equal(t, "IsServerError()", flamgrpc.IsServerError(code), servers[code])
+			})
+		}
+	})
 }
 
 func Test_Bundle(t *testing.T) {

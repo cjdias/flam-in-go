@@ -31,20 +31,20 @@ var (
 	ErrInvalidToken = errors.New("invalid bearer token")
 )
 
-// newErrCreate returns the error wrapping the sentinel, joined with the
-// cause when not nil, with the message and the ErrorFieldID and
+// newErrInvalidField returns the error wrapping ErrInvalidField, joined
+// with the cause when not nil, with the message and the ErrorFieldID and
 // ErrorFieldField context fields.
-func newErrCreate(
-	sentinel error,
+func newErrInvalidField(
 	message string,
 	id string,
 	field string,
 	cause error,
 ) *flam.Error {
+	err := ErrInvalidField
 	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
+		err = fmt.Errorf("%w: %w", ErrInvalidField, cause)
 	}
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(err, message).
 		With(ErrorFieldID, id).
 		With(ErrorFieldField, field)
 }

@@ -75,7 +75,7 @@ func (p *parser) Register(
 	validate *govalidator.Validate,
 ) error {
 	if validate == nil {
-		return newErrNil(ErrNilValidate, parserRegisterMessage, p.id)
+		return newErrNilValidate(parserRegisterMessage, p.id)
 	}
 	if p.translations == nil {
 		return nil

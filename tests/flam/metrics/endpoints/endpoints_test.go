@@ -72,16 +72,21 @@ func newRegister(t *testing.T, values map[string]any, bare bool) (flam.IRestEndp
 }
 
 func Test_Declarations(t *testing.T) {
-	for name, tc := range map[string][2]string{
-		"GroupConfigPath": {endpoints.GroupConfigPath, "flam.metrics.endpoint.group"},
-		"PathConfigPath":  {endpoints.PathConfigPath, "flam.metrics.endpoint.path"},
-		"IdConfigPath":    {endpoints.IdConfigPath, "flam.metrics.endpoint.id"},
-	} {
-		testutil.Equal(t, name, tc[0], tc[1])
-	}
-	if endpoints.ErrMissingGatherer == nil {
-		t.Error("ErrMissingGatherer = nil")
-	}
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, tc := range []struct{ name, got, want string }{
+			{"GroupConfigPath", endpoints.GroupConfigPath, "flam.metrics.endpoints.group"},
+			{"PathConfigPath", endpoints.PathConfigPath, "flam.metrics.endpoints.path"},
+			{"IdConfigPath", endpoints.IdConfigPath, "flam.metrics.endpoints.id"},
+		} {
+			testutil.Equal(t, tc.name, tc.got, tc.want)
+		}
+	})
+
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		if endpoints.ErrMissingGatherer == nil {
+			t.Error("ErrMissingGatherer = nil")
+		}
+	})
 }
 
 func Test_Bundle(t *testing.T) {

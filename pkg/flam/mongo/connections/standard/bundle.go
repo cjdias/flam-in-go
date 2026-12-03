@@ -14,8 +14,8 @@ import (
 // [flam.IConfigurableBundle], setting the defaults of the connection
 // fields at [DefaultURIConfigPath], [DefaultDatabaseConfigPath],
 // [DefaultAppNameConfigPath], [DefaultUsernameConfigPath],
-// [DefaultPasswordConfigPath] and [DefaultPingConfigPath]. It configures
-// no connection.
+// [DefaultPasswordConfigPath], [DefaultPingConfigPath] and
+// [DefaultCloseTimeoutConfigPath]. It configures no connection.
 func NewBundle() flam.IBundle {
 	return &bundleImpl{}
 }
@@ -34,12 +34,13 @@ func (b *bundleImpl) Config(
 	bag flam.IBag,
 ) error {
 	for path, value := range map[string]any{
-		DefaultURIConfigPath:      defaultURI,
-		DefaultDatabaseConfigPath: defaultDatabase,
-		DefaultAppNameConfigPath:  defaultAppName,
-		DefaultUsernameConfigPath: defaultUsername,
-		DefaultPasswordConfigPath: defaultPassword,
-		DefaultPingConfigPath:     defaultPing,
+		DefaultURIConfigPath:          defaultURI,
+		DefaultDatabaseConfigPath:     defaultDatabase,
+		DefaultAppNameConfigPath:      defaultAppName,
+		DefaultUsernameConfigPath:     defaultUsername,
+		DefaultPasswordConfigPath:     defaultPassword,
+		DefaultPingConfigPath:         defaultPing,
+		DefaultCloseTimeoutConfigPath: defaultCloseTimeout,
 	} {
 		if err := bag.Set(path, value); err != nil {
 			return err

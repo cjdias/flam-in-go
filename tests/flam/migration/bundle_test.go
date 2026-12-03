@@ -263,14 +263,20 @@ func Test_MigratorCreator(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for field, fields := range map[string]container.Bag{
-			migration.ConfigFieldConnection: {},
-			migration.ConfigFieldGroup:      {migration.ConfigFieldConnection: "main", migration.ConfigFieldGroup: ""},
-			migration.ConfigFieldLogger:     {migration.ConfigFieldConnection: "main", migration.ConfigFieldLogger: 1},
+		for _, c := range []struct {
+			name   string
+			field  string
+			fields container.Bag
+		}{
+			{"missing connection", migration.ConfigFieldConnection, container.Bag{}},
+			{"empty group", migration.ConfigFieldGroup, container.Bag{migration.ConfigFieldConnection: "main", migration.ConfigFieldGroup: ""}},
+			{"non-string logger", migration.ConfigFieldLogger, container.Bag{migration.ConfigFieldConnection: "main", migration.ConfigFieldLogger: 1}},
 		} {
-			_, err := getMigrator(t, newApp(t, migrator(fields), nil), "main")
-			testutil.Error(t, errors.Unwrap(err), migration.ErrInvalidField, "unable to create migrator: invalid migrator field",
-				map[string]any{migration.ErrorFieldID: "main", migration.ErrorFieldField: field})
+			t.Run(c.name, func(t *testing.T) {
+				_, err := getMigrator(t, newApp(t, migrator(c.fields), nil), "main")
+				testutil.Error(t, errors.Unwrap(err), migration.ErrInvalidField, "unable to create migrator: invalid migrator field",
+					map[string]any{migration.ErrorFieldID: "main", migration.ErrorFieldField: c.field})
+			})
 		}
 	})
 

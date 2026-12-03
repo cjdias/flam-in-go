@@ -415,21 +415,26 @@ func assertOp(t *testing.T, err error, op string) {
 // ---------------------------------------------------------------------------
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "Driver", gcs.Driver, "flam.disk.disks.driver.gcs")
-	testutil.Equal(t, "ConfigFieldBucket", gcs.ConfigFieldBucket, "bucket")
-	testutil.Equal(t, "ConfigFieldPrefix", gcs.ConfigFieldPrefix, "prefix")
-	testutil.Equal(t, "ConfigFieldEndpoint", gcs.ConfigFieldEndpoint, "endpoint")
-	testutil.Equal(t, "ConfigFieldCredentialsFile", gcs.ConfigFieldCredentialsFile, "credentials_file")
-	testutil.Equal(t, "ConfigFieldCredentialsJSON", gcs.ConfigFieldCredentialsJSON, "credentials_json")
-	testutil.Equal(t, "ConfigFieldCredentialsType", gcs.ConfigFieldCredentialsType, "credentials_type")
-	testutil.Equal(t, "ConfigFieldAnonymous", gcs.ConfigFieldAnonymous, "anonymous")
-	testutil.Equal(t, "DefaultEndpointConfigPath", gcs.DefaultEndpointConfigPath, "flam.disk.defaults.disks.gcs.endpoint")
-	testutil.Equal(t, "DefaultCredentialsTypeConfigPath", gcs.DefaultCredentialsTypeConfigPath, "flam.disk.defaults.disks.gcs.credentials_type")
-	testutil.Equal(t, "DefaultAnonymousConfigPath", gcs.DefaultAnonymousConfigPath, "flam.disk.defaults.disks.gcs.anonymous")
-	testutil.Equal(t, "ErrorFieldID", gcs.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldField", gcs.ErrorFieldField, "field")
-	testutil.Equal(t, "ErrInvalidField", gcs.ErrInvalidField.Error(), "invalid gcs disk field")
-	testutil.Equal(t, "ErrClient", gcs.ErrClient.Error(), "unable to create gcs disk client")
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "Driver", gcs.Driver, "flam.disk.disks.driver.gcs")
+		testutil.Equal(t, "ConfigFieldBucket", gcs.ConfigFieldBucket, "bucket")
+		testutil.Equal(t, "ConfigFieldPrefix", gcs.ConfigFieldPrefix, "prefix")
+		testutil.Equal(t, "ConfigFieldEndpoint", gcs.ConfigFieldEndpoint, "endpoint")
+		testutil.Equal(t, "ConfigFieldCredentialsFile", gcs.ConfigFieldCredentialsFile, "credentials_file")
+		testutil.Equal(t, "ConfigFieldCredentialsJSON", gcs.ConfigFieldCredentialsJSON, "credentials_json")
+		testutil.Equal(t, "ConfigFieldCredentialsType", gcs.ConfigFieldCredentialsType, "credentials_type")
+		testutil.Equal(t, "ConfigFieldAnonymous", gcs.ConfigFieldAnonymous, "anonymous")
+		testutil.Equal(t, "DefaultEndpointConfigPath", gcs.DefaultEndpointConfigPath, "flam.disk.defaults.disks.gcs.endpoint")
+		testutil.Equal(t, "DefaultCredentialsTypeConfigPath", gcs.DefaultCredentialsTypeConfigPath, "flam.disk.defaults.disks.gcs.credentials_type")
+		testutil.Equal(t, "DefaultAnonymousConfigPath", gcs.DefaultAnonymousConfigPath, "flam.disk.defaults.disks.gcs.anonymous")
+		testutil.Equal(t, "ErrorFieldID", gcs.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldField", gcs.ErrorFieldField, "field")
+	})
+
+	t.Run("should declare the sentinels with their messages", func(t *testing.T) {
+		testutil.Equal(t, "ErrInvalidField", gcs.ErrInvalidField.Error(), "invalid gcs disk field")
+		testutil.Equal(t, "ErrClient", gcs.ErrClient.Error(), "unable to create gcs disk client")
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -507,32 +512,33 @@ func Test_Creator(t *testing.T) {
 
 	t.Run("should fail on an invalid field", func(t *testing.T) {
 		newServer(t)
-		for name, s := range map[string]struct {
+		for _, s := range []struct {
+			name     string
 			fields   container.Bag
 			defaults container.Bag
 			field    string
 		}{
-			"missing bucket":        {container.Bag{}, nil, gcs.ConfigFieldBucket},
-			"empty bucket":          {container.Bag{gcs.ConfigFieldBucket: ""}, nil, gcs.ConfigFieldBucket},
-			"bucket not a string":   {container.Bag{gcs.ConfigFieldBucket: 1}, nil, gcs.ConfigFieldBucket},
-			"prefix not a string":   {container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldPrefix: 1}, nil, gcs.ConfigFieldPrefix},
-			"endpoint not a string": {container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldEndpoint: 1}, nil, gcs.ConfigFieldEndpoint},
-			"endpoint default":      {container.Bag{gcs.ConfigFieldBucket: bucket}, container.Bag{gcs.DefaultEndpointConfigPath: 1}, gcs.ConfigFieldEndpoint},
-			"file not a string":     {container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldCredentialsFile: 1}, nil, gcs.ConfigFieldCredentialsFile},
-			"json not a string":     {container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldCredentialsJSON: 1}, nil, gcs.ConfigFieldCredentialsJSON},
-			"json and file": {
+			{"missing bucket", container.Bag{}, nil, gcs.ConfigFieldBucket},
+			{"empty bucket", container.Bag{gcs.ConfigFieldBucket: ""}, nil, gcs.ConfigFieldBucket},
+			{"bucket not a string", container.Bag{gcs.ConfigFieldBucket: 1}, nil, gcs.ConfigFieldBucket},
+			{"prefix not a string", container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldPrefix: 1}, nil, gcs.ConfigFieldPrefix},
+			{"endpoint not a string", container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldEndpoint: 1}, nil, gcs.ConfigFieldEndpoint},
+			{"endpoint default", container.Bag{gcs.ConfigFieldBucket: bucket}, container.Bag{gcs.DefaultEndpointConfigPath: 1}, gcs.ConfigFieldEndpoint},
+			{"file not a string", container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldCredentialsFile: 1}, nil, gcs.ConfigFieldCredentialsFile},
+			{"json not a string", container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldCredentialsJSON: 1}, nil, gcs.ConfigFieldCredentialsJSON},
+			{"json and file",
 				container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldCredentialsFile: "f.json", gcs.ConfigFieldCredentialsJSON: "{}"},
 				nil, gcs.ConfigFieldCredentialsJSON,
 			},
-			"type not a string":    {container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldCredentialsType: 1}, nil, gcs.ConfigFieldCredentialsType},
-			"unknown type":         {container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldCredentialsType: "api_key"}, nil, gcs.ConfigFieldCredentialsType},
-			"type default":         {container.Bag{gcs.ConfigFieldBucket: bucket}, container.Bag{gcs.DefaultCredentialsTypeConfigPath: ""}, gcs.ConfigFieldCredentialsType},
-			"anonymous not a bool": {container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldAnonymous: "true"}, nil, gcs.ConfigFieldAnonymous},
-			"anonymous default":    {container.Bag{gcs.ConfigFieldBucket: bucket}, container.Bag{gcs.DefaultAnonymousConfigPath: 1}, gcs.ConfigFieldAnonymous},
-			"anonymous with file":  {container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldCredentialsFile: "f.json", gcs.ConfigFieldAnonymous: true}, nil, gcs.ConfigFieldAnonymous},
-			"anonymous with json":  {container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldCredentialsJSON: "{}", gcs.ConfigFieldAnonymous: true}, nil, gcs.ConfigFieldAnonymous},
+			{"type not a string", container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldCredentialsType: 1}, nil, gcs.ConfigFieldCredentialsType},
+			{"unknown type", container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldCredentialsType: "api_key"}, nil, gcs.ConfigFieldCredentialsType},
+			{"type default", container.Bag{gcs.ConfigFieldBucket: bucket}, container.Bag{gcs.DefaultCredentialsTypeConfigPath: ""}, gcs.ConfigFieldCredentialsType},
+			{"anonymous not a bool", container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldAnonymous: "true"}, nil, gcs.ConfigFieldAnonymous},
+			{"anonymous default", container.Bag{gcs.ConfigFieldBucket: bucket}, container.Bag{gcs.DefaultAnonymousConfigPath: 1}, gcs.ConfigFieldAnonymous},
+			{"anonymous with file", container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldCredentialsFile: "f.json", gcs.ConfigFieldAnonymous: true}, nil, gcs.ConfigFieldAnonymous},
+			{"anonymous with json", container.Bag{gcs.ConfigFieldBucket: bucket, gcs.ConfigFieldCredentialsJSON: "{}", gcs.ConfigFieldAnonymous: true}, nil, gcs.ConfigFieldAnonymous},
 		} {
-			t.Run(name, func(t *testing.T) {
+			t.Run(s.name, func(t *testing.T) {
 				s.fields[factory.ConfigFieldDriver] = gcs.Driver
 				values := container.Bag{disk.DiskConfigPath + ".bad": s.fields}
 				for path, value := range s.defaults {
@@ -568,13 +574,16 @@ func Test_Creator(t *testing.T) {
 		testutil.NoError(t, os.WriteFile(path, []byte(credentials), 0o600))
 		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", path)
 
-		for name, fields := range map[string]container.Bag{
-			"json":    {gcs.ConfigFieldAnonymous: false, gcs.ConfigFieldCredentialsJSON: credentials},
-			"file":    {gcs.ConfigFieldAnonymous: false, gcs.ConfigFieldCredentialsFile: path},
-			"default": {gcs.ConfigFieldAnonymous: false},
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+		}{
+			{"credentials json", container.Bag{gcs.ConfigFieldAnonymous: false, gcs.ConfigFieldCredentialsJSON: credentials}},
+			{"credentials file", container.Bag{gcs.ConfigFieldAnonymous: false, gcs.ConfigFieldCredentialsFile: path}},
+			{"application default credentials", container.Bag{gcs.ConfigFieldAnonymous: false}},
 		} {
-			t.Run(name, func(t *testing.T) {
-				d := s.disk(t, fields)
+			t.Run(tc.name, func(t *testing.T) {
+				d := s.disk(t, tc.fields)
 				content, err := afero.ReadFile(d, "file.txt")
 				testutil.NoError(t, err)
 				testutil.Equal(t, "content", string(content), "hello")

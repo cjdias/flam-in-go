@@ -36,7 +36,7 @@ func (m *middleware) Id() string {
 
 // Wrap returns the handler serving the requests through next once their
 // key matches one of the middleware, with its principal, if any, in their
-// context, or answering them with a 401 envelope otherwise: of
+// context, of the source [PrincipalSource], or answering them with a 401 envelope otherwise: of
 // ErrMissingKey for a request without a key, served without principal
 // when the middleware is optional, or of ErrInvalidKey for a key matching
 // none.
@@ -61,7 +61,7 @@ func (m *middleware) Wrap(
 			return
 		}
 		if principal := m.keys[match].principal; principal != "" {
-			req = req.WithContext(rest.WithPrincipal(req.Context(), principal))
+			req = req.WithContext(rest.WithPrincipalFrom(req.Context(), principal, PrincipalSource))
 		}
 		next.ServeHTTP(w, req)
 	})

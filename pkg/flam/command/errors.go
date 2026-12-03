@@ -34,35 +34,65 @@ var (
 	ErrUnknownCommand = errors.New("unknown command")
 )
 
-// newErrArgs returns the error wrapping ErrInvalidArgs with the message
-// and the ErrorFieldField context field.
-func newErrArgs(
+// newErrInvalidArgs returns the error wrapping ErrInvalidArgs with the
+// message and the ErrorFieldField context field.
+func newErrInvalidArgs(
 	message string,
 ) *flam.Error {
 	return flam.NewWrappedError(ErrInvalidArgs, message).
 		With(ErrorFieldField, ArgsConfigPath)
 }
 
-// newErrCommand returns the error wrapping the sentinel with the message
-// and the ErrorFieldCommand context field.
-func newErrCommand(
-	sentinel error,
+// newErrNilCommand returns the error wrapping ErrNilCommand with the
+// message.
+func newErrNilCommand(
+	message string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilCommand, message)
+}
+
+// newErrInvalidName returns the error wrapping ErrInvalidName with the
+// message and the ErrorFieldCommand context field.
+func newErrInvalidName(
 	message string,
 	name string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrInvalidName, message).
 		With(ErrorFieldCommand, name)
 }
 
-// newErrUnknown returns the error wrapping ErrUnknownCommand, with the
-// name and the available commands in its text, with the message and the
-// ErrorFieldCommand and ErrorFieldCommands context fields.
-func newErrUnknown(
+// newErrDuplicateCommand returns the error wrapping ErrDuplicateCommand
+// with the message and the ErrorFieldCommand context field.
+func newErrDuplicateCommand(
+	message string,
+	name string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrDuplicateCommand, message).
+		With(ErrorFieldCommand, name)
+}
+
+// newErrUnknownCommand returns the error wrapping ErrUnknownCommand, with
+// the name and the available commands in its text, with the message and
+// the ErrorFieldCommand and ErrorFieldCommands context fields.
+func newErrUnknownCommand(
 	message string,
 	name string,
 	available []string,
 ) *flam.Error {
 	cause := fmt.Errorf("%w %q, available: %s", ErrUnknownCommand, name, strings.Join(available, ", "))
-	return newErrCommand(cause, message, name).
+	return flam.NewWrappedError(cause, message).
+		With(ErrorFieldCommand, name).
 		With(ErrorFieldCommands, available)
+}
+
+// newErrWrapped returns the error wrapping the error of a command, or of
+// the output of the help, with the message and the ErrorFieldCommand
+// context field.
+func newErrWrapped(
+	message string,
+	name string,
+	err error,
+) *flam.Error {
+	return flam.NewWrappedError(err, message).
+		With(ErrorFieldCommand, name)
 }

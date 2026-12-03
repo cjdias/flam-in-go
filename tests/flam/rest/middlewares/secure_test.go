@@ -59,23 +59,31 @@ func Test_Secure_Bundle(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			rest.MiddlewareConfigPath + "." + secure.Id:       container.Bag{factory.ConfigFieldDriver: secure.Driver},
-			secure.DefaultContentTypeOptionsConfigPath:        "nosniff",
-			secure.DefaultFrameOptionsConfigPath:              "DENY",
-			secure.DefaultReferrerPolicyConfigPath:            "no-referrer",
-			secure.DefaultHSTSMaxAgeConfigPath:                "8760h0m0s",
-			secure.DefaultHSTSIncludeSubdomainsConfigPath:     true,
-			secure.DefaultHSTSPreloadConfigPath:               false,
-			secure.DefaultForceHSTSConfigPath:                 false,
-			secure.DefaultContentSecurityPolicyConfigPath:     "",
-			secure.DefaultPermissionsPolicyConfigPath:         "",
-			secure.DefaultCrossOriginOpenerPolicyConfigPath:   "",
-			secure.DefaultCrossOriginEmbedderPolicyConfigPath: "",
-			secure.DefaultCrossOriginResourcePolicyConfigPath: "",
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{rest.MiddlewareConfigPath + "." + secure.Id, container.Bag{factory.ConfigFieldDriver: secure.Driver}},
+			{secure.DefaultContentTypeOptionsConfigPath, "nosniff"},
+			{secure.DefaultFrameOptionsConfigPath, "DENY"},
+			{secure.DefaultReferrerPolicyConfigPath, "no-referrer"},
+			{secure.DefaultHSTSMaxAgeConfigPath, "8760h0m0s"},
+			{secure.DefaultHSTSIncludeSubdomainsConfigPath, true},
+			{secure.DefaultHSTSPreloadConfigPath, false},
+			{secure.DefaultForceHSTSConfigPath, false},
+			{secure.DefaultContentSecurityPolicyConfigPath, ""},
+			{secure.DefaultPermissionsPolicyConfigPath, ""},
+			{secure.DefaultCrossOriginOpenerPolicyConfigPath, ""},
+			{secure.DefaultCrossOriginEmbedderPolicyConfigPath, ""},
+			{secure.DefaultCrossOriginResourcePolicyConfigPath, ""},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.path, func(t *testing.T) {
+				testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+			})
 		}
+	})
+
+	t.Run("should declare the constants", func(t *testing.T) {
 		for got, want := range map[string]string{
 			secure.Driver: "flam.rest.middlewares.driver.secure",
 			secure.DefaultContentTypeOptionsConfigPath:        "flam.rest.defaults.middlewares.secure.content_type_options",
@@ -94,6 +102,10 @@ func Test_Secure_Bundle(t *testing.T) {
 			testutil.Equal(t, "const", got, want)
 		}
 		testutil.Equal(t, "Id", secure.Id, "secure")
+	})
+
+	t.Run("should fail to configure over a scalar", func(t *testing.T) {
+		b := secure.NewBundle()
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
 		}
@@ -194,10 +206,18 @@ func Test_Secure(t *testing.T) {
 	})
 
 	t.Run("should leave HSTS out with a max age under a second", func(t *testing.T) {
-		for _, maxAge := range []any{"0s", 999 * time.Millisecond} {
-			m, err := createSecure(t, container.Bag{secure.ConfigFieldHSTSMaxAge: maxAge, secure.ConfigFieldForceHSTS: true}, nil)
-			testutil.NoError(t, err)
-			testutil.Equal(t, "header", serveSecure(m, true, nil).Header(), secureDefaults())
+		for _, tc := range []struct {
+			name   string
+			maxAge any
+		}{
+			{"zero", "0s"},
+			{"999ms", 999 * time.Millisecond},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				m, err := createSecure(t, container.Bag{secure.ConfigFieldHSTSMaxAge: tc.maxAge, secure.ConfigFieldForceHSTS: true}, nil)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "header", serveSecure(m, true, nil).Header(), secureDefaults())
+			})
 		}
 	})
 
@@ -211,50 +231,58 @@ func Test_Secure(t *testing.T) {
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
 		for _, tc := range []struct {
+			name  string
 			field string
 			value any
 		}{
-			{secure.ConfigFieldContentTypeOptions, 1},
-			{secure.ConfigFieldFrameOptions, "DENY\r\nX-Injected: 1"},
-			{secure.ConfigFieldReferrerPolicy, "a\nb"},
-			{secure.ConfigFieldContentSecurityPolicy, "a\x00"},
-			{secure.ConfigFieldPermissionsPolicy, []string{"a"}},
-			{secure.ConfigFieldCrossOriginOpenerPolicy, true},
-			{secure.ConfigFieldCrossOriginEmbedderPolicy, 1.5},
-			{secure.ConfigFieldCrossOriginResourcePolicy, nil},
-			{secure.ConfigFieldHSTSMaxAge, -time.Second},
-			{secure.ConfigFieldHSTSMaxAge, "soon"},
-			{secure.ConfigFieldHSTSMaxAge, 3600},
-			{secure.ConfigFieldHSTSIncludeSubdomains, "true"},
-			{secure.ConfigFieldHSTSPreload, 1},
-			{secure.ConfigFieldForceHSTS, "yes"},
+			{"number content type options", secure.ConfigFieldContentTypeOptions, 1},
+			{"header injection in the frame options", secure.ConfigFieldFrameOptions, "DENY\r\nX-Injected: 1"},
+			{"new line in the referrer policy", secure.ConfigFieldReferrerPolicy, "a\nb"},
+			{"control character in the content security policy", secure.ConfigFieldContentSecurityPolicy, "a\x00"},
+			{"list permissions policy", secure.ConfigFieldPermissionsPolicy, []string{"a"}},
+			{"boolean cross origin opener policy", secure.ConfigFieldCrossOriginOpenerPolicy, true},
+			{"number cross origin embedder policy", secure.ConfigFieldCrossOriginEmbedderPolicy, 1.5},
+			{"nil cross origin resource policy", secure.ConfigFieldCrossOriginResourcePolicy, nil},
+			{"negative HSTS max age", secure.ConfigFieldHSTSMaxAge, -time.Second},
+			{"unparsable HSTS max age", secure.ConfigFieldHSTSMaxAge, "soon"},
+			{"number HSTS max age", secure.ConfigFieldHSTSMaxAge, 3600},
+			{"string HSTS include subdomains", secure.ConfigFieldHSTSIncludeSubdomains, "true"},
+			{"number HSTS preload", secure.ConfigFieldHSTSPreload, 1},
+			{"string force HSTS", secure.ConfigFieldForceHSTS, "yes"},
 		} {
-			_, err := createSecure(t, container.Bag{tc.field: tc.value}, nil)
-			testutil.Error(t, errors.Unwrap(err), secure.ErrInvalidField,
-				"unable to create secure rest middleware: invalid secure rest middleware field",
-				map[string]any{secure.ErrorFieldID: "main", secure.ErrorFieldField: tc.field})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := createSecure(t, container.Bag{tc.field: tc.value}, nil)
+				testutil.Error(t, errors.Unwrap(err), secure.ErrInvalidField,
+					"unable to create secure rest middleware: invalid secure rest middleware field",
+					map[string]any{secure.ErrorFieldID: "main", secure.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
 	t.Run("should fail with an invalid default", func(t *testing.T) {
-		for path, field := range map[string]string{
-			secure.DefaultContentTypeOptionsConfigPath:        secure.ConfigFieldContentTypeOptions,
-			secure.DefaultFrameOptionsConfigPath:              secure.ConfigFieldFrameOptions,
-			secure.DefaultReferrerPolicyConfigPath:            secure.ConfigFieldReferrerPolicy,
-			secure.DefaultHSTSMaxAgeConfigPath:                secure.ConfigFieldHSTSMaxAge,
-			secure.DefaultHSTSIncludeSubdomainsConfigPath:     secure.ConfigFieldHSTSIncludeSubdomains,
-			secure.DefaultHSTSPreloadConfigPath:               secure.ConfigFieldHSTSPreload,
-			secure.DefaultForceHSTSConfigPath:                 secure.ConfigFieldForceHSTS,
-			secure.DefaultContentSecurityPolicyConfigPath:     secure.ConfigFieldContentSecurityPolicy,
-			secure.DefaultPermissionsPolicyConfigPath:         secure.ConfigFieldPermissionsPolicy,
-			secure.DefaultCrossOriginOpenerPolicyConfigPath:   secure.ConfigFieldCrossOriginOpenerPolicy,
-			secure.DefaultCrossOriginEmbedderPolicyConfigPath: secure.ConfigFieldCrossOriginEmbedderPolicy,
-			secure.DefaultCrossOriginResourcePolicyConfigPath: secure.ConfigFieldCrossOriginResourcePolicy,
+		for _, tc := range []struct {
+			path  string
+			field string
+		}{
+			{secure.DefaultContentTypeOptionsConfigPath, secure.ConfigFieldContentTypeOptions},
+			{secure.DefaultFrameOptionsConfigPath, secure.ConfigFieldFrameOptions},
+			{secure.DefaultReferrerPolicyConfigPath, secure.ConfigFieldReferrerPolicy},
+			{secure.DefaultHSTSMaxAgeConfigPath, secure.ConfigFieldHSTSMaxAge},
+			{secure.DefaultHSTSIncludeSubdomainsConfigPath, secure.ConfigFieldHSTSIncludeSubdomains},
+			{secure.DefaultHSTSPreloadConfigPath, secure.ConfigFieldHSTSPreload},
+			{secure.DefaultForceHSTSConfigPath, secure.ConfigFieldForceHSTS},
+			{secure.DefaultContentSecurityPolicyConfigPath, secure.ConfigFieldContentSecurityPolicy},
+			{secure.DefaultPermissionsPolicyConfigPath, secure.ConfigFieldPermissionsPolicy},
+			{secure.DefaultCrossOriginOpenerPolicyConfigPath, secure.ConfigFieldCrossOriginOpenerPolicy},
+			{secure.DefaultCrossOriginEmbedderPolicyConfigPath, secure.ConfigFieldCrossOriginEmbedderPolicy},
+			{secure.DefaultCrossOriginResourcePolicyConfigPath, secure.ConfigFieldCrossOriginResourcePolicy},
 		} {
-			_, err := createSecure(t, container.Bag{}, map[string]any{path: 42})
-			testutil.Error(t, errors.Unwrap(err), secure.ErrInvalidField,
-				"unable to create secure rest middleware: invalid secure rest middleware field",
-				map[string]any{secure.ErrorFieldID: "main", secure.ErrorFieldField: field})
+			t.Run(tc.path, func(t *testing.T) {
+				_, err := createSecure(t, container.Bag{}, map[string]any{tc.path: 42})
+				testutil.Error(t, errors.Unwrap(err), secure.ErrInvalidField,
+					"unable to create secure rest middleware: invalid secure rest middleware field",
+					map[string]any{secure.ErrorFieldID: "main", secure.ErrorFieldField: tc.field})
+			})
 		}
 	})
 

@@ -9,6 +9,7 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/envelope"
 	"github.com/cjdias/flam-in-go/pkg/flam/rest"
+	"github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares/apikey"
 	"github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares/jwt"
 )
 
@@ -42,17 +43,23 @@ func (m *middleware) Id() string {
 	return m.id
 }
 
-// Wrap returns next for an endpoint of a public rule, or else the handler
-// serving the requests through next once authorized by the rule of the
-// endpoint, or by the policy when no rule matches it: answering with a
-// 403 envelope of ErrForbidden every request when the policy denies the
-// endpoint, or else with a 401 envelope of ErrUnauthenticated a request
-// without claims or principal, or with a 403 envelope of ErrForbidden a
-// request without every scope, or one of the roles, of the rule.
+// Wrap returns next for an endpoint of a public rule, and for the
+// endpoint without pattern the router wraps the requests matching no
+// endpoint with, so that they are answered with their 404 or 405
+// envelope whatever the policy, or else the handler serving the requests
+// through next once authorized by the rule of the endpoint, or by the
+// policy when no rule matches it: answering with a 403 envelope of
+// ErrForbidden every request when the policy denies the endpoint, or else
+// with a 401 envelope of ErrUnauthenticated a request without claims or
+// principal, or with a 403 envelope of ErrForbidden a request without
+// every scope, or one of the roles, of the rule.
 func (m *middleware) Wrap(
 	endpoint flam.RestEndpoint,
 	next http.Handler,
 ) http.Handler {
+	if endpoint.Pattern == "" {
+		return next
+	}
 	r, found := m.rule(endpoint)
 	switch {
 	case !found && m.deny:
@@ -64,7 +71,7 @@ func (m *middleware) Wrap(
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		claims, hasClaims := jwt.ClaimsOf(req.Context())
-		principal, hasPrincipal := rest.PrincipalOf(req.Context())
+		_, hasPrincipal := rest.PrincipalOf(req.Context())
 		if !hasClaims && !hasPrincipal {
 			if m.challenge != "" {
 				w.Header().Set("WWW-Authenticate", m.challenge)
@@ -72,7 +79,7 @@ func (m *middleware) Wrap(
 			middlewareReject(w, req, http.StatusUnauthorized, ErrUnauthenticated)
 			return
 		}
-		if !m.allows(r, claims, principal) {
+		if !m.allows(r, claims, m.roles(req)) {
 			middlewareReject(w, req, http.StatusForbidden, ErrForbidden)
 			return
 		}
@@ -98,12 +105,26 @@ func (m *middleware) rule(
 	return rule{}, false
 }
 
-// allows reports whether the claims and the principal hold every scope of
-// the rule, and one of its roles, when it requires any.
+// roles returns the roles given by the middleware to the principal of the
+// request, when set by an apikey middleware, as told by
+// [rest.PrincipalSourceOf], so that the subject of a token never gets the
+// roles of the API key of the same name.
+func (m *middleware) roles(
+	req *http.Request,
+) []string {
+	principal, _ := rest.PrincipalOf(req.Context())
+	if source, _ := rest.PrincipalSourceOf(req.Context()); source != apikey.PrincipalSource {
+		return nil
+	}
+	return m.principals[principal]
+}
+
+// allows reports whether the claims and the roles of the principal hold
+// every scope of the rule, and one of its roles, when it requires any.
 func (m *middleware) allows(
 	r rule,
 	claims map[string]any,
-	principal string,
+	principalRoles []string,
 ) bool {
 	if len(r.scopes) > 0 {
 		scopes := append(middlewareList(claims["scope"]), middlewareList(claims["scp"])...)
@@ -116,7 +137,7 @@ func (m *middleware) allows(
 	if len(r.roles) == 0 {
 		return true
 	}
-	roles := append(middlewareList(middlewareClaim(claims, m.rolesClaim)), m.principals[principal]...)
+	roles := append(middlewareList(middlewareClaim(claims, m.rolesClaim)), principalRoles...)
 	for _, role := range r.roles {
 		if slices.Contains(roles, role) {
 			return true

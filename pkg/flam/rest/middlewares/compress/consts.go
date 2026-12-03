@@ -2,10 +2,34 @@ package compress
 
 import (
 	"compress/flate"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/rest"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.rest.middlewares.compress"
+
+// Configuration paths of the values taken by the fields missing from a
+// middleware configuration.
+const (
+	// DefaultLevelConfigPath is the path of the default of
+	// [ConfigFieldLevel], -1 unless changed.
+	DefaultLevelConfigPath = rest.MiddlewareDefaultsConfigPath + ".compress.level"
+
+	// DefaultMinSizeConfigPath is the path of the default of
+	// [ConfigFieldMinSize], 1024 unless changed.
+	DefaultMinSizeConfigPath = rest.MiddlewareDefaultsConfigPath + ".compress.min_size"
+
+	// DefaultContentTypesConfigPath is the path of the default of
+	// [ConfigFieldContentTypes], "application/json",
+	// "application/problem+json" and "text/*" unless changed.
+	DefaultContentTypesConfigPath = rest.MiddlewareDefaultsConfigPath + ".compress.content_types"
+
+	// DefaultEncodingsConfigPath is the path of the default of
+	// [ConfigFieldEncodings], [EncodingGzip] and [EncodingDeflate] unless
+	// changed.
+	DefaultEncodingsConfigPath = rest.MiddlewareDefaultsConfigPath + ".compress.encodings"
+)
 
 const (
 	// Id is the id of the middleware configured by the bundle returned
@@ -51,28 +75,6 @@ const (
 	// preferred when the client accepts several equally, a []string or a
 	// []any of at least one of them.
 	ConfigFieldEncodings = "encodings"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// middleware configuration.
-const (
-	// DefaultLevelConfigPath is the path of the default of
-	// [ConfigFieldLevel], -1 unless changed.
-	DefaultLevelConfigPath = "flam.rest.defaults.middlewares.compress.level"
-
-	// DefaultMinSizeConfigPath is the path of the default of
-	// [ConfigFieldMinSize], 1024 unless changed.
-	DefaultMinSizeConfigPath = "flam.rest.defaults.middlewares.compress.min_size"
-
-	// DefaultContentTypesConfigPath is the path of the default of
-	// [ConfigFieldContentTypes], "application/json",
-	// "application/problem+json" and "text/*" unless changed.
-	DefaultContentTypesConfigPath = "flam.rest.defaults.middlewares.compress.content_types"
-
-	// DefaultEncodingsConfigPath is the path of the default of
-	// [ConfigFieldEncodings], [EncodingGzip] and [EncodingDeflate] unless
-	// changed.
-	DefaultEncodingsConfigPath = "flam.rest.defaults.middlewares.compress.encodings"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.

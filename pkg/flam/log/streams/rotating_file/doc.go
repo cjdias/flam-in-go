@@ -9,8 +9,15 @@
 // The stream opens the file of the day of the
 // [github.com/cjdias/flam-in-go/pkg/flam.IClock] of the container when
 // created, then the file of the day of an entry when it is not the file of
-// the previous entry written, closing the previous one. The files of the
-// previous days are kept, and appended to by an entry of their day.
+// the previous entry written, closing the previous one. The files are
+// created with the permission bits of [ConfigFieldMode], 0600 by default,
+// so that only the owner of the process reads the entries. The files of
+// the previous days are kept, and appended to by an entry of their day,
+// unless [ConfigFieldMaxFiles] is positive: each time the stream opens a
+// file, it then removes the files of the path, those whose name holds a
+// date in place of [DatePlaceholder], of the oldest dates beyond that
+// number, but the file it opened. A file failing to be removed is kept,
+// and removed by a later opening.
 //
 // A stream keeps the entries of its level or more severe, an entry of
 // level [github.com/cjdias/flam-in-go/pkg/flam.LogNone] never being kept:

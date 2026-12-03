@@ -46,42 +46,58 @@ func panicEntry(t *testing.T, e entry, level flam.LogLevel, channel string) {
 }
 
 func Test_Recovery_Declarations(t *testing.T) {
-	for name, tc := range map[string][2]string{
-		"Id":                       {recovery.Id, "recovery"},
-		"Driver":                   {recovery.Driver, "flam.grpc.interceptors.driver.recovery"},
-		"Message":                  {recovery.Message, "internal error"},
-		"ConfigFieldChannel":       {recovery.ConfigFieldChannel, "channel"},
-		"ConfigFieldLevel":         {recovery.ConfigFieldLevel, "level"},
-		"DefaultChannelConfigPath": {recovery.DefaultChannelConfigPath, "flam.grpc.defaults.interceptors.recovery.channel"},
-		"DefaultLevelConfigPath":   {recovery.DefaultLevelConfigPath, "flam.grpc.defaults.interceptors.recovery.level"},
-		"ContextFieldMethod":       {recovery.ContextFieldMethod, "method"},
-		"ContextFieldPanic":        {recovery.ContextFieldPanic, "panic"},
-		"ContextFieldStack":        {recovery.ContextFieldStack, "stack"},
-		"ErrorFieldID":             {recovery.ErrorFieldID, "id"},
-		"ErrorFieldField":          {recovery.ErrorFieldField, "field"},
-	} {
-		testutil.Equal(t, name, tc[0], tc[1])
-	}
-	testutil.Equal(t, "ErrInvalidField", recovery.ErrInvalidField.Error(), "invalid recovery grpc interceptor field")
-	testutil.Equal(t, "ErrMissingLogger", recovery.ErrMissingLogger.Error(), "logger not provided by the container")
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, tc := range []struct{ name, got, want string }{
+			{"Id", recovery.Id, "recovery"},
+			{"Driver", recovery.Driver, "flam.grpc.interceptors.driver.recovery"},
+			{"Message", recovery.Message, "internal error"},
+			{"ConfigFieldChannel", recovery.ConfigFieldChannel, "channel"},
+			{"ConfigFieldLevel", recovery.ConfigFieldLevel, "level"},
+			{"DefaultChannelConfigPath", recovery.DefaultChannelConfigPath, "flam.grpc.defaults.interceptors.recovery.channel"},
+			{"DefaultLevelConfigPath", recovery.DefaultLevelConfigPath, "flam.grpc.defaults.interceptors.recovery.level"},
+			{"ContextFieldMethod", recovery.ContextFieldMethod, "method"},
+			{"ContextFieldPanic", recovery.ContextFieldPanic, "panic"},
+			{"ContextFieldStack", recovery.ContextFieldStack, "stack"},
+			{"ErrorFieldID", recovery.ErrorFieldID, "id"},
+			{"ErrorFieldField", recovery.ErrorFieldField, "field"},
+		} {
+			testutil.Equal(t, tc.name, tc.got, tc.want)
+		}
+	})
+
+	t.Run("should declare the sentinels with their messages", func(t *testing.T) {
+		testutil.Equal(t, "ErrInvalidField", recovery.ErrInvalidField.Error(), "invalid recovery grpc interceptor field")
+		testutil.Equal(t, "ErrMissingLogger", recovery.ErrMissingLogger.Error(), "logger not provided by the container")
+	})
 }
 
 func Test_Recovery_Bundle(t *testing.T) {
 	b := recovery.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.grpc.interceptors.recovery")
 
-	bag := container.Bag{}
-	testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-	for path, want := range map[string]any{
-		flamgrpc.InterceptorConfigPath + "." + recovery.Id: container.Bag{factory.ConfigFieldDriver: recovery.Driver},
-		recovery.DefaultChannelConfigPath:                  "flam.grpc",
-		recovery.DefaultLevelConfigPath:                    "error",
-	} {
-		testutil.Equal(t, path, bag.Get(path), want)
-	}
-	if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
-		t.Fatal("Config() did not fail")
-	}
+	t.Run("should identify the bundle", func(t *testing.T) {
+		testutil.Equal(t, "Id()", b.Id(), "flam.grpc.interceptors.recovery")
+	})
+
+	t.Run("should configure the interceptor and its defaults", func(t *testing.T) {
+		bag := container.Bag{}
+		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{flamgrpc.InterceptorConfigPath + "." + recovery.Id, container.Bag{factory.ConfigFieldDriver: recovery.Driver}},
+			{recovery.DefaultChannelConfigPath, "flam.grpc"},
+			{recovery.DefaultLevelConfigPath, "error"},
+		} {
+			testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+		}
+	})
+
+	t.Run("should fail to configure a conflicting bag", func(t *testing.T) {
+		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
+			t.Fatal("Config() did not fail")
+		}
+	})
 }
 
 func Test_Recovery_Interceptor(t *testing.T) {
@@ -144,14 +160,19 @@ func Test_Recovery_Interceptor(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for field, val := range map[string]any{
-			recovery.ConfigFieldChannel: "",
-			recovery.ConfigFieldLevel:   "loud",
+		for _, tc := range []struct {
+			field string
+			value any
+		}{
+			{recovery.ConfigFieldChannel, ""},
+			{recovery.ConfigFieldLevel, "loud"},
 		} {
-			_, err := recovering(t, recovery.NewBundle(), container.Bag{field: val}, nil, &entries{})
-			testutil.Error(t, errors.Unwrap(err), recovery.ErrInvalidField,
-				"unable to create recovery grpc interceptor: invalid recovery grpc interceptor field",
-				map[string]any{recovery.ErrorFieldID: "main", recovery.ErrorFieldField: field})
+			t.Run(tc.field, func(t *testing.T) {
+				_, err := recovering(t, recovery.NewBundle(), container.Bag{tc.field: tc.value}, nil, &entries{})
+				testutil.Error(t, errors.Unwrap(err), recovery.ErrInvalidField,
+					"unable to create recovery grpc interceptor: invalid recovery grpc interceptor field",
+					map[string]any{recovery.ErrorFieldID: "main", recovery.ErrorFieldField: tc.field})
+			})
 		}
 	})
 

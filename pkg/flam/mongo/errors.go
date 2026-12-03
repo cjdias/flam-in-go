@@ -16,13 +16,23 @@ var (
 	ErrEmptyDatabase = errors.New("empty mongo database name")
 )
 
-// newErrNew returns the error wrapping the sentinel of an invalid argument
-// of NewConnection with the ErrorFieldID context field.
-func newErrNew(
-	sentinel error,
+// newErrNilClient returns the error wrapping ErrNilClient with the message
+// and the ErrorFieldID context field.
+func newErrNilClient(
+	message string,
 	id string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, connectionNewMessage).
+	return flam.NewWrappedError(ErrNilClient, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrEmptyDatabase returns the error wrapping ErrEmptyDatabase with the
+// message and the ErrorFieldID context field.
+func newErrEmptyDatabase(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrEmptyDatabase, message).
 		With(ErrorFieldID, id)
 }
 

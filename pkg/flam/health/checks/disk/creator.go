@@ -52,24 +52,20 @@ func (c *creator) Create(
 
 	kind, ok := health.ParseKind(settings.Field(c.config, bag, health.ConfigFieldKind, health.DefaultKindConfigPath, defaultKind))
 	if !ok {
-		return nil, newErr(ErrInvalidField, creatorCreateMessage, id, nil).
-			With(ErrorFieldField, health.ConfigFieldKind)
+		return nil, newErrInvalidField(creatorCreateMessage, id, health.ConfigFieldKind)
 	}
 	path, ok := bag.Get(ConfigFieldPath, defaultPath).(string)
 	if !ok || path == "" {
-		return nil, newErr(ErrInvalidField, creatorCreateMessage, id, nil).
-			With(ErrorFieldField, ConfigFieldPath)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldPath)
 	}
 	diskId, ok := settings.Field(c.config, bag, ConfigFieldDisk, "", id).(string)
 	switch {
 	case !ok || diskId == "":
-		return nil, newErr(ErrInvalidField, creatorCreateMessage, id, nil).
-			With(ErrorFieldField, ConfigFieldDisk)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldDisk)
 	case c.disks == nil:
-		return nil, newErr(ErrNoFactory, creatorCreateMessage, id, nil)
+		return nil, newErrNoFactory(creatorCreateMessage, id)
 	case !c.disks.Has(diskId):
-		return nil, newErr(ErrUnknownDisk, creatorCreateMessage, id, nil).
-			With(ErrorFieldDisk, diskId)
+		return nil, newErrUnknownDisk(creatorCreateMessage, id, diskId)
 	}
 
 	return health.NewCheck(id, kind, func(context.Context) error {
@@ -92,13 +88,10 @@ func (c *creator) stat(
 ) error {
 	d, err := c.disks.Get(diskId)
 	if err != nil {
-		return newErr(ErrDisk, checkMessage, id, err).
-			With(ErrorFieldDisk, diskId)
+		return newErrDisk(checkMessage, id, diskId, err)
 	}
 	if _, err := d.Stat(path); err != nil {
-		return newErr(ErrStat, checkMessage, id, err).
-			With(ErrorFieldDisk, diskId).
-			With(ErrorFieldPath, path)
+		return newErrStat(checkMessage, id, diskId, path, err)
 	}
 	return nil
 }

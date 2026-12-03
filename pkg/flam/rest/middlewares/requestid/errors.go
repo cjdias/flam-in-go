@@ -11,15 +11,14 @@ import (
 // does not hold a value of the expected type: a non-empty header name.
 var ErrInvalidField = errors.New("invalid request id rest middleware field")
 
-// newErrCreate returns the error wrapping the sentinel with the message and
-// the ErrorFieldID and ErrorFieldField context fields.
-func newErrCreate(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
 	message string,
 	id string,
 	field string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrInvalidField, message).
 		With(ErrorFieldID, id).
 		With(ErrorFieldField, field)
 }

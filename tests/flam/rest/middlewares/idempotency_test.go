@@ -255,19 +255,27 @@ func Test_Idempotency_Bundle(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			rest.MiddlewareConfigPath + "." + idempotency.Id: container.Bag{factory.ConfigFieldDriver: idempotency.Driver},
-			idempotency.DefaultCacheConfigPath:               nil,
-			idempotency.DefaultHeaderConfigPath:              "Idempotency-Key",
-			idempotency.DefaultMethodsConfigPath:             []string{"POST", "PATCH"},
-			idempotency.DefaultRequiredConfigPath:            false,
-			idempotency.DefaultTTLConfigPath:                 "24h0m0s",
-			idempotency.DefaultLockTTLConfigPath:             "1m0s",
-			idempotency.DefaultMaxBodySizeConfigPath:         1048576,
-			idempotency.DefaultHeadersConfigPath:             []string{"Content-Type", "Location"},
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{rest.MiddlewareConfigPath + "." + idempotency.Id, container.Bag{factory.ConfigFieldDriver: idempotency.Driver}},
+			{idempotency.DefaultCacheConfigPath, nil},
+			{idempotency.DefaultHeaderConfigPath, "Idempotency-Key"},
+			{idempotency.DefaultMethodsConfigPath, []string{"POST", "PATCH"}},
+			{idempotency.DefaultRequiredConfigPath, false},
+			{idempotency.DefaultTTLConfigPath, "24h0m0s"},
+			{idempotency.DefaultLockTTLConfigPath, "1m0s"},
+			{idempotency.DefaultMaxBodySizeConfigPath, 1048576},
+			{idempotency.DefaultHeadersConfigPath, []string{"Content-Type", "Location"}},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.path, func(t *testing.T) {
+				testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+			})
 		}
+	})
+
+	t.Run("should declare the constants", func(t *testing.T) {
 		for got, want := range map[string]string{
 			idempotency.Driver:                       "flam.rest.middlewares.driver.idempotency",
 			idempotency.DefaultCacheConfigPath:       "flam.rest.defaults.middlewares.idempotency.cache",
@@ -284,6 +292,10 @@ func Test_Idempotency_Bundle(t *testing.T) {
 		}
 		testutil.Equal(t, "Id", idempotency.Id, "idempotency")
 		testutil.Equal(t, "MaxKeyLength", idempotency.MaxKeyLength, 255)
+	})
+
+	t.Run("should fail to configure over a scalar", func(t *testing.T) {
+		b := idempotency.NewBundle()
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
 		}
@@ -318,6 +330,29 @@ func Test_Idempotency(t *testing.T) {
 			})
 		}
 		testutil.Equal(t, "calls", h.count(), 1)
+	})
+
+	t.Run("should replay the headers describing the body stored, whatever the headers listed", func(t *testing.T) {
+		m := newIdempotency(t, container.Bag{idempotency.ConfigFieldHeaders: []any{"Location"}}, idempotencyOptions{})
+		calls := 0
+		// stands for a compress middleware listed after the idempotency one
+		compressed := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls++
+			w.Header().Set("Content-Type", "text/plain")
+			w.Header().Set("Content-Encoding", "gzip")
+			w.Header().Add("Vary", "Accept-Encoding")
+			w.Header().Add("Vary", "Origin")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte("gzipped"))
+		})
+
+		serveIdem(m, compressed, idemRequest{key: "k1", body: "a"})
+		again := serveIdem(m, compressed, idemRequest{key: "k1", body: "a"})
+		testutil.Equal(t, "calls", calls, 1)
+		testutil.Equal(t, "replayed body", again.Body.String(), "gzipped")
+		testutil.Equal(t, "replayed header", again.Header(), http.Header{
+			"Content-Encoding": {"gzip"}, "Vary": {"Accept-Encoding", "Origin"}, "Idempotent-Replayed": {"true"},
+		})
 	})
 
 	t.Run("should scope the keys by principal, method and path", func(t *testing.T) {
@@ -572,7 +607,7 @@ func Test_Idempotency(t *testing.T) {
 		testutil.Equal(t, "without key", rec.Code, http.StatusCreated)
 	})
 
-	t.Run("should take the fields, then their defaults", func(t *testing.T) {
+	t.Run("should take the header, methods and headers fields, then the other defaults", func(t *testing.T) {
 		clock := testutil.NewClock(epoch)
 		m, err := createIdempotency(t, container.Bag{
 			idempotency.ConfigFieldHeader:  "x-key",
@@ -603,8 +638,10 @@ func Test_Idempotency(t *testing.T) {
 		testutil.Equal(t, "replayed header", rec.Header(), http.Header{"X-Other": {"1"}, "Idempotent-Replayed": {"true"}})
 		clock.Advance(2 * time.Hour)
 		testutil.Equal(t, "expired", req(http.MethodPut, "k").Header().Get(idempotency.ReplayedHeader), "")
+	})
 
-		m, err = createIdempotency(t, container.Bag{
+	t.Run("should take the cache, required, ttl, lock ttl and maximum body size fields, then the other defaults", func(t *testing.T) {
+		m, err := createIdempotency(t, container.Bag{
 			idempotency.ConfigFieldCache:       "store",
 			idempotency.ConfigFieldRequired:    false,
 			idempotency.ConfigFieldTTL:         time.Hour,
@@ -618,13 +655,14 @@ func Test_Idempotency(t *testing.T) {
 		}, idempotencyOptions{})
 		testutil.NoError(t, err)
 		empty := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Location", "/a") })
+		var rec *httptest.ResponseRecorder
 		for range 2 {
 			r := httptest.NewRequest(http.MethodDelete, "/items", nil)
 			r.Header.Set("X-Key", "k")
 			rec = httptest.NewRecorder()
 			m.Wrap(logEndpoint(0), empty).ServeHTTP(rec, r)
 		}
-		testutil.Equal(t, "second replayed header", rec.Header(), http.Header{"Idempotent-Replayed": {"true"}})
+		testutil.Equal(t, "replayed header", rec.Header(), http.Header{"Idempotent-Replayed": {"true"}})
 	})
 
 	t.Run("should use the built-in defaults when the defaults are missing", func(t *testing.T) {
@@ -639,8 +677,10 @@ func Test_Idempotency(t *testing.T) {
 		})
 		serveIdem(m, h, idemRequest{method: http.MethodPost})
 		testutil.Equal(t, "calls", h.count(), 2)
+	})
 
-		_, err = createIdempotency(t, container.Bag{}, nil, idempotencyOptions{driver: bare{idempotency.NewBundle()}})
+	t.Run("should fail without cache when the defaults are missing", func(t *testing.T) {
+		_, err := createIdempotency(t, container.Bag{}, nil, idempotencyOptions{driver: bare{idempotency.NewBundle()}})
 		testutil.Error(t, errors.Unwrap(err), idempotency.ErrInvalidField,
 			"unable to create idempotency rest middleware: invalid idempotency rest middleware field",
 			map[string]any{idempotency.ErrorFieldID: "main", idempotency.ErrorFieldField: idempotency.ConfigFieldCache})
@@ -648,55 +688,63 @@ func Test_Idempotency(t *testing.T) {
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
 		for _, tc := range []struct {
+			name  string
 			field string
 			value any
 		}{
-			{idempotency.ConfigFieldCache, ""},
-			{idempotency.ConfigFieldCache, 1},
-			{idempotency.ConfigFieldHeader, ""},
-			{idempotency.ConfigFieldHeader, true},
-			{idempotency.ConfigFieldMethods, []any{}},
-			{idempotency.ConfigFieldMethods, []any{"POST", " "}},
-			{idempotency.ConfigFieldMethods, "POST"},
-			{idempotency.ConfigFieldRequired, "true"},
-			{idempotency.ConfigFieldTTL, "0s"},
-			{idempotency.ConfigFieldTTL, -time.Second},
-			{idempotency.ConfigFieldTTL, 60},
-			{idempotency.ConfigFieldLockTTL, time.Duration(0)},
-			{idempotency.ConfigFieldLockTTL, "soon"},
-			{idempotency.ConfigFieldMaxBodySize, -1},
-			{idempotency.ConfigFieldMaxBodySize, "1"},
-			{idempotency.ConfigFieldHeaders, []any{1}},
-			{idempotency.ConfigFieldHeaders, "Location"},
+			{"empty cache", idempotency.ConfigFieldCache, ""},
+			{"number cache", idempotency.ConfigFieldCache, 1},
+			{"empty header", idempotency.ConfigFieldHeader, ""},
+			{"boolean header", idempotency.ConfigFieldHeader, true},
+			{"no methods", idempotency.ConfigFieldMethods, []any{}},
+			{"blank method", idempotency.ConfigFieldMethods, []any{"POST", " "}},
+			{"string methods", idempotency.ConfigFieldMethods, "POST"},
+			{"string required", idempotency.ConfigFieldRequired, "true"},
+			{"zero ttl", idempotency.ConfigFieldTTL, "0s"},
+			{"negative ttl", idempotency.ConfigFieldTTL, -time.Second},
+			{"number ttl", idempotency.ConfigFieldTTL, 60},
+			{"zero lock ttl", idempotency.ConfigFieldLockTTL, time.Duration(0)},
+			{"unparsable lock ttl", idempotency.ConfigFieldLockTTL, "soon"},
+			{"negative maximum body size", idempotency.ConfigFieldMaxBodySize, -1},
+			{"string maximum body size", idempotency.ConfigFieldMaxBodySize, "1"},
+			{"number in the headers", idempotency.ConfigFieldHeaders, []any{1}},
+			{"string headers", idempotency.ConfigFieldHeaders, "Location"},
 		} {
-			fields := container.Bag{idempotency.ConfigFieldCache: "store"}
-			fields[tc.field] = tc.value
-			_, err := createIdempotency(t, fields, nil, idempotencyOptions{})
-			testutil.Error(t, errors.Unwrap(err), idempotency.ErrInvalidField,
-				"unable to create idempotency rest middleware: invalid idempotency rest middleware field",
-				map[string]any{idempotency.ErrorFieldID: "main", idempotency.ErrorFieldField: tc.field})
+			t.Run(tc.name, func(t *testing.T) {
+				fields := container.Bag{idempotency.ConfigFieldCache: "store"}
+				fields[tc.field] = tc.value
+				_, err := createIdempotency(t, fields, nil, idempotencyOptions{})
+				testutil.Error(t, errors.Unwrap(err), idempotency.ErrInvalidField,
+					"unable to create idempotency rest middleware: invalid idempotency rest middleware field",
+					map[string]any{idempotency.ErrorFieldID: "main", idempotency.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
 	t.Run("should fail with an invalid default", func(t *testing.T) {
-		for path, field := range map[string]string{
-			idempotency.DefaultCacheConfigPath:       idempotency.ConfigFieldCache,
-			idempotency.DefaultHeaderConfigPath:      idempotency.ConfigFieldHeader,
-			idempotency.DefaultMethodsConfigPath:     idempotency.ConfigFieldMethods,
-			idempotency.DefaultRequiredConfigPath:    idempotency.ConfigFieldRequired,
-			idempotency.DefaultTTLConfigPath:         idempotency.ConfigFieldTTL,
-			idempotency.DefaultLockTTLConfigPath:     idempotency.ConfigFieldLockTTL,
-			idempotency.DefaultMaxBodySizeConfigPath: idempotency.ConfigFieldMaxBodySize,
-			idempotency.DefaultHeadersConfigPath:     idempotency.ConfigFieldHeaders,
+		for _, tc := range []struct {
+			path  string
+			field string
+		}{
+			{idempotency.DefaultCacheConfigPath, idempotency.ConfigFieldCache},
+			{idempotency.DefaultHeaderConfigPath, idempotency.ConfigFieldHeader},
+			{idempotency.DefaultMethodsConfigPath, idempotency.ConfigFieldMethods},
+			{idempotency.DefaultRequiredConfigPath, idempotency.ConfigFieldRequired},
+			{idempotency.DefaultTTLConfigPath, idempotency.ConfigFieldTTL},
+			{idempotency.DefaultLockTTLConfigPath, idempotency.ConfigFieldLockTTL},
+			{idempotency.DefaultMaxBodySizeConfigPath, idempotency.ConfigFieldMaxBodySize},
+			{idempotency.DefaultHeadersConfigPath, idempotency.ConfigFieldHeaders},
 		} {
-			fields := container.Bag{}
-			if field != idempotency.ConfigFieldCache {
-				fields[idempotency.ConfigFieldCache] = "store"
-			}
-			_, err := createIdempotency(t, fields, map[string]any{path: 42.5}, idempotencyOptions{})
-			testutil.Error(t, errors.Unwrap(err), idempotency.ErrInvalidField,
-				"unable to create idempotency rest middleware: invalid idempotency rest middleware field",
-				map[string]any{idempotency.ErrorFieldID: "main", idempotency.ErrorFieldField: field})
+			t.Run(tc.path, func(t *testing.T) {
+				fields := container.Bag{}
+				if tc.field != idempotency.ConfigFieldCache {
+					fields[idempotency.ConfigFieldCache] = "store"
+				}
+				_, err := createIdempotency(t, fields, map[string]any{tc.path: 42.5}, idempotencyOptions{})
+				testutil.Error(t, errors.Unwrap(err), idempotency.ErrInvalidField,
+					"unable to create idempotency rest middleware: invalid idempotency rest middleware field",
+					map[string]any{idempotency.ErrorFieldID: "main", idempotency.ErrorFieldField: tc.field})
+			})
 		}
 	})
 

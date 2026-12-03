@@ -5,15 +5,15 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"slices"
 	"strings"
-	"syscall"
 	"unicode"
 
 	"go.uber.org/dig"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/signals"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/value"
 )
 
 // runnerParams are the dependencies of the runner, taken from the
@@ -44,15 +44,15 @@ func newRunner(
 		r.out = os.Stdout
 	}
 	for _, c := range params.Commands {
-		if c == nil {
-			return nil, flam.NewWrappedError(ErrNilCommand, runnerCreateMessage)
+		if value.IsNil(c) {
+			return nil, newErrNilCommand(runnerCreateMessage)
 		}
 		name := c.Name()
 		switch {
 		case !validName(name):
-			return nil, newErrCommand(ErrInvalidName, runnerCreateMessage, name)
+			return nil, newErrInvalidName(runnerCreateMessage, name)
 		case slices.Contains(r.names, name):
-			return nil, newErrCommand(ErrDuplicateCommand, runnerCreateMessage, name)
+			return nil, newErrDuplicateCommand(runnerCreateMessage, name)
 		}
 		r.commands[name] = c
 		r.names = append(r.names, name)
@@ -83,13 +83,13 @@ func (r *runner) Run(
 	}
 	c, ok := r.commands[name]
 	if !ok {
-		return newErrUnknown(runnerRunMessage, name, r.names)
+		return newErrUnknownCommand(runnerRunMessage, name, r.names)
 	}
 
 	ctx, stop := signalContext(r.config.Bool(SignalsConfigPath, defaultSignals))
 	defer stop()
 	if err := c.Run(ctx, args[1:], r.out); err != nil {
-		return newErrCommand(err, runnerRunMessage, name)
+		return newErrWrapped(runnerRunMessage, name, err)
 	}
 	return nil
 }
@@ -102,7 +102,7 @@ func (r *runner) help(
 	args []string,
 ) error {
 	if len(args) > 0 && args[0] != HelpCommand && r.commands[args[0]] == nil {
-		return newErrUnknown(runnerRunMessage, args[0], r.names)
+		return newErrUnknownCommand(runnerRunMessage, args[0], r.names)
 	}
 
 	var b strings.Builder
@@ -119,7 +119,7 @@ func (r *runner) help(
 		}
 	}
 	if _, err := io.WriteString(r.out, b.String()); err != nil {
-		return newErrCommand(err, runnerRunMessage, HelpCommand)
+		return newErrWrapped(runnerRunMessage, HelpCommand, err)
 	}
 	return nil
 }
@@ -150,45 +150,17 @@ func validName(
 // listening to a signal stops ignoring it. A second signal ends the
 // program as usual.
 func signalContext(
-	signals bool,
+	enabled bool,
 ) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(context.Background())
-	listened := listenedSignals()
-	if !signals || len(listened) == 0 {
-		return ctx, cancel
-	}
-
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, listened...)
-	done, stopped := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(stopped)
-		select {
-		case <-sigs:
-			signal.Stop(sigs)
-			cancel()
-		case <-done:
-		}
-	}()
+	stop := signals.Notify(enabled, func(_ <-chan os.Signal, _ <-chan struct{}, unlisten func()) {
+		unlisten()
+		cancel()
+	})
 	return ctx, func() {
-		signal.Stop(sigs)
-		close(done)
-		<-stopped
+		stop()
 		cancel()
 	}
-}
-
-// listenedSignals returns the signals cancelling the context of a
-// command, the interrupt and SIGTERM, but those the program started
-// ignoring.
-func listenedSignals() []os.Signal {
-	var listened []os.Signal
-	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
-		if !signal.Ignored(sig) {
-			listened = append(listened, sig)
-		}
-	}
-	return listened
 }
 
 // Messages of the errors returned by the runner.

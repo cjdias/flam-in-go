@@ -85,24 +85,26 @@ func Test_Bundles(t *testing.T) {
 			postgres.DefaultPasswordConfigPath: "",
 		}},
 	}
-	for _, c := range cases {
-		t.Run(c.id, func(t *testing.T) {
-			testutil.Equal(t, "Id()", c.bundle.Id(), c.id)
+	t.Run("should configure the defaults of each dialect and register its provider", func(t *testing.T) {
+		for _, c := range cases {
+			t.Run(c.id, func(t *testing.T) {
+				testutil.Equal(t, "Id()", c.bundle.Id(), c.id)
 
-			bag := container.Bag{}
-			testutil.NoError(t, c.bundle.(flam.IConfigurableBundle).Config(bag))
-			for path, want := range c.defaults {
-				testutil.Equal(t, path, bag.Get(path), want)
-			}
-			if err := c.bundle.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
-				t.Fatal("Config() did not fail")
-			}
+				bag := container.Bag{}
+				testutil.NoError(t, c.bundle.(flam.IConfigurableBundle).Config(bag))
+				for path, want := range c.defaults {
+					testutil.Equal(t, path, bag.Get(path), want)
+				}
+				if err := c.bundle.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
+					t.Fatal("Config() did not fail")
+				}
 
-			app := testutil.NewApp()
-			testutil.NoError(t, app.RegisterBundle(c.bundle))
-			testutil.Equal(t, "calls", app.Calls(), []string{"bundle:" + c.id, "provider/1"})
-		})
-	}
+				app := testutil.NewApp()
+				testutil.NoError(t, app.RegisterBundle(c.bundle))
+				testutil.Equal(t, "calls", app.Calls(), []string{"bundle:" + c.id, "provider/1"})
+			})
+		}
+	})
 
 	t.Run("should leave the configurations of other drivers", func(t *testing.T) {
 		_, err := create(t, "other", container.Bag{}, nil)
@@ -154,19 +156,33 @@ func Test_Sqlite(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for field, val := range map[string]any{
-			sqlite.ConfigFieldPath:   "",
-			sqlite.ConfigFieldParams: "a=b",
+		for _, tc := range []struct {
+			field string
+			val   any
+		}{
+			{field: sqlite.ConfigFieldPath, val: ""},
+			{field: sqlite.ConfigFieldParams, val: "a=b"},
 		} {
-			_, err := create(t, sqlite.Driver, container.Bag{field: val}, nil)
-			assertInvalid(t, err, sqlite.ErrInvalidField, field)
+			t.Run(tc.field, func(t *testing.T) {
+				_, err := create(t, sqlite.Driver, container.Bag{tc.field: tc.val}, nil)
+				assertInvalid(t, err, sqlite.ErrInvalidField, tc.field)
+			})
 		}
 	})
 
 	t.Run("should fail with nested parameters", func(t *testing.T) {
-		for _, val := range []any{container.Bag{"a": container.Bag{"b": 1}}, map[string]any{"a": []any{1}}, map[string]any{"a": nil}} {
-			_, err := create(t, sqlite.Driver, container.Bag{sqlite.ConfigFieldParams: val}, nil)
-			assertInvalid(t, err, sqlite.ErrInvalidField, sqlite.ConfigFieldParams)
+		for _, tc := range []struct {
+			name string
+			val  any
+		}{
+			{name: "nested bag", val: container.Bag{"a": container.Bag{"b": 1}}},
+			{name: "list", val: map[string]any{"a": []any{1}}},
+			{name: "nil", val: map[string]any{"a": nil}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, sqlite.Driver, container.Bag{sqlite.ConfigFieldParams: tc.val}, nil)
+				assertInvalid(t, err, sqlite.ErrInvalidField, sqlite.ConfigFieldParams)
+			})
 		}
 	})
 }
@@ -215,17 +231,22 @@ func Test_Mysql(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for field, val := range map[string]any{
-			mysql.ConfigFieldProtocol: "",
-			mysql.ConfigFieldHost:     3,
-			mysql.ConfigFieldPort:     0,
-			mysql.ConfigFieldSchema:   "",
-			mysql.ConfigFieldUsername: "",
-			mysql.ConfigFieldPassword: 1234,
-			mysql.ConfigFieldParams:   []any{"a"},
+		for _, tc := range []struct {
+			field string
+			val   any
+		}{
+			{field: mysql.ConfigFieldProtocol, val: ""},
+			{field: mysql.ConfigFieldHost, val: 3},
+			{field: mysql.ConfigFieldPort, val: 0},
+			{field: mysql.ConfigFieldSchema, val: ""},
+			{field: mysql.ConfigFieldUsername, val: ""},
+			{field: mysql.ConfigFieldPassword, val: 1234},
+			{field: mysql.ConfigFieldParams, val: []any{"a"}},
 		} {
-			_, err := create(t, mysql.Driver, container.Bag{field: val}, nil)
-			assertInvalid(t, err, mysql.ErrInvalidField, field)
+			t.Run(tc.field, func(t *testing.T) {
+				_, err := create(t, mysql.Driver, container.Bag{tc.field: tc.val}, nil)
+				assertInvalid(t, err, mysql.ErrInvalidField, tc.field)
+			})
 		}
 	})
 }
@@ -283,26 +304,55 @@ func Test_Postgres(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for field, val := range map[string]any{
-			postgres.ConfigFieldHost:     "",
-			postgres.ConfigFieldPort:     70000,
-			postgres.ConfigFieldDatabase: "",
-			postgres.ConfigFieldUsername: true,
-			postgres.ConfigFieldPassword: nil,
-			postgres.ConfigFieldParams:   "sslmode=disable",
+		for _, tc := range []struct {
+			field string
+			val   any
+		}{
+			{field: postgres.ConfigFieldHost, val: ""},
+			{field: postgres.ConfigFieldPort, val: 70000},
+			{field: postgres.ConfigFieldDatabase, val: ""},
+			{field: postgres.ConfigFieldUsername, val: true},
+			{field: postgres.ConfigFieldPassword, val: nil},
+			{field: postgres.ConfigFieldParams, val: "sslmode=disable"},
 		} {
-			_, err := create(t, postgres.Driver, container.Bag{field: val}, nil)
-			assertInvalid(t, err, postgres.ErrInvalidField, field)
+			t.Run(tc.field, func(t *testing.T) {
+				_, err := create(t, postgres.Driver, container.Bag{tc.field: tc.val}, nil)
+				assertInvalid(t, err, postgres.ErrInvalidField, tc.field)
+			})
 		}
 	})
 
 	t.Run("should read the ports of every kind", func(t *testing.T) {
-		for _, val := range []any{int8(80), uint(80), float32(80), " 80 "} {
-			testutil.Equal(t, "Port", parse(t, container.Bag{postgres.ConfigFieldPort: val}).Port, uint16(80))
+		for _, tc := range []struct {
+			name string
+			val  any
+		}{
+			{name: "int8", val: int8(80)},
+			{name: "uint", val: uint(80)},
+			{name: "float32", val: float32(80)},
+			{name: "padded string", val: " 80 "},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Port", parse(t, container.Bag{postgres.ConfigFieldPort: tc.val}).Port, uint16(80))
+			})
 		}
-		for _, val := range []any{"x", 1.5, -1, uint(0), struct{}{}} {
-			_, err := create(t, postgres.Driver, container.Bag{postgres.ConfigFieldPort: val}, nil)
-			assertInvalid(t, err, postgres.ErrInvalidField, postgres.ConfigFieldPort)
+	})
+
+	t.Run("should fail with an invalid port", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			val  any
+		}{
+			{name: "not a number", val: "x"},
+			{name: "fraction", val: 1.5},
+			{name: "negative", val: -1},
+			{name: "zero", val: uint(0)},
+			{name: "struct", val: struct{}{}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, postgres.Driver, container.Bag{postgres.ConfigFieldPort: tc.val}, nil)
+				assertInvalid(t, err, postgres.ErrInvalidField, postgres.ConfigFieldPort)
+			})
 		}
 	})
 }

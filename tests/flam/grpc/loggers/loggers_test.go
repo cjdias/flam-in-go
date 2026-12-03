@@ -98,16 +98,19 @@ func Test_Bundles(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			grpc.LoggerConfigPath + "." + standard.Id: container.Bag{factory.ConfigFieldDriver: standard.Driver},
-			grpc.DefaultLoggerConfigPath:              standard.Id,
-			standard.DefaultChannelConfigPath:         "flam.grpc",
-			standard.DefaultLevelStartConfigPath:      "info",
-			standard.DefaultLevelErrorConfigPath:      "error",
-			standard.DefaultLevelShutdownConfigPath:   "info",
-			standard.DefaultLevelDoneConfigPath:       "info",
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{grpc.LoggerConfigPath + "." + standard.Id, container.Bag{factory.ConfigFieldDriver: standard.Driver}},
+			{grpc.DefaultLoggerConfigPath, standard.Id},
+			{standard.DefaultChannelConfigPath, "flam.grpc"},
+			{standard.DefaultLevelStartConfigPath, "info"},
+			{standard.DefaultLevelErrorConfigPath, "error"},
+			{standard.DefaultLevelShutdownConfigPath, "info"},
+			{standard.DefaultLevelDoneConfigPath, "info"},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
 		}
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
@@ -186,17 +189,22 @@ func Test_Adaptor(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for field, val := range map[string]any{
-			standard.ConfigFieldChannel:       "",
-			standard.ConfigFieldLevelStart:    "loud",
-			standard.ConfigFieldLevelError:    99,
-			standard.ConfigFieldLevelShutdown: true,
-			standard.ConfigFieldLevelDone:     []any{},
+		for _, tc := range []struct {
+			field string
+			value any
+		}{
+			{standard.ConfigFieldChannel, ""},
+			{standard.ConfigFieldLevelStart, "loud"},
+			{standard.ConfigFieldLevelError, 99},
+			{standard.ConfigFieldLevelShutdown, true},
+			{standard.ConfigFieldLevelDone, []any{}},
 		} {
-			_, err := create(t, container.Bag{field: val}, nil, &entries{})
-			testutil.Error(t, errors.Unwrap(err), standard.ErrInvalidField,
-				"unable to create standard grpc logger: invalid standard grpc logger field",
-				map[string]any{standard.ErrorFieldID: "main", standard.ErrorFieldField: field})
+			t.Run(tc.field, func(t *testing.T) {
+				_, err := create(t, container.Bag{tc.field: tc.value}, nil, &entries{})
+				testutil.Error(t, errors.Unwrap(err), standard.ErrInvalidField,
+					"unable to create standard grpc logger: invalid standard grpc logger field",
+					map[string]any{standard.ErrorFieldID: "main", standard.ErrorFieldField: tc.field})
+			})
 		}
 	})
 

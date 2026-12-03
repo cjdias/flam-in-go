@@ -18,7 +18,7 @@ func newLine(
 	if config.Has(ArgsConfigPath) {
 		var ok bool
 		if args, ok = settings.Strings(config.Get(ArgsConfigPath)); !ok {
-			return nil, newErrArgs(lineMessage)
+			return nil, newErrInvalidArgs(lineMessage)
 		}
 	}
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {

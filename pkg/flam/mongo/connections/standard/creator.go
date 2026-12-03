@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"time"
 
 	gomongo "go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -77,6 +78,7 @@ func (c *creator) Create(
 		InsecureSkipVerify: r.bool(ConfigFieldTLSInsecure, "", false), //nolint:gosec // asked for by the configuration, for tests
 	}
 	ping := r.bool(ConfigFieldPing, DefaultPingConfigPath, defaultPing)
+	closeTimeout := r.duration(ConfigFieldCloseTimeout, DefaultCloseTimeoutConfigPath, defaultCloseTimeout)
 	if r.invalid != "" {
 		return nil, newErrInvalidField(id, r.invalid)
 	}
@@ -100,7 +102,7 @@ func (c *creator) Create(
 		return nil, newErrConnect(id, err)
 	}
 	// the client is not nil and the database not empty, so it cannot fail
-	conn, _ := mongo.NewConnection(id, client, database)
+	conn, _ := mongo.NewConnection(id, client, database, closeTimeout)
 	if ping {
 		if err := conn.Ping(context.Background()); err != nil {
 			_ = conn.Close()
@@ -154,6 +156,19 @@ func (r *reader) bool(
 		r.fail(field)
 	}
 	return b
+}
+
+// duration returns the positive duration of the field, or of its default.
+func (r *reader) duration(
+	field string,
+	defaultPath string,
+	builtIn time.Duration,
+) time.Duration {
+	d, ok := settings.Duration(settings.Field(r.config, r.bag, field, defaultPath, builtIn))
+	if !ok || d <= 0 {
+		r.fail(field)
+	}
+	return d
 }
 
 // readerOptional sets, with set, the value of the field, as read by parse,

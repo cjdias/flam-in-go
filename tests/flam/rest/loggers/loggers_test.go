@@ -98,17 +98,26 @@ func Test_Bundles(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			rest.LoggerConfigPath + "." + standard.Id: container.Bag{factory.ConfigFieldDriver: standard.Driver},
-			rest.DefaultLoggerConfigPath:              standard.Id,
-			standard.DefaultChannelConfigPath:         "flam.rest",
-			standard.DefaultLevelStartConfigPath:      "info",
-			standard.DefaultLevelErrorConfigPath:      "error",
-			standard.DefaultLevelShutdownConfigPath:   "info",
-			standard.DefaultLevelDoneConfigPath:       "info",
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{rest.LoggerConfigPath + "." + standard.Id, container.Bag{factory.ConfigFieldDriver: standard.Driver}},
+			{rest.DefaultLoggerConfigPath, standard.Id},
+			{standard.DefaultChannelConfigPath, "flam.rest"},
+			{standard.DefaultLevelStartConfigPath, "info"},
+			{standard.DefaultLevelErrorConfigPath, "error"},
+			{standard.DefaultLevelShutdownConfigPath, "info"},
+			{standard.DefaultLevelDoneConfigPath, "info"},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.path, func(t *testing.T) {
+				testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+			})
 		}
+	})
+
+	t.Run("should fail to configure over a scalar", func(t *testing.T) {
+		b := standard.NewBundle()
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
 		}
@@ -186,17 +195,23 @@ func Test_Adaptor(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for field, val := range map[string]any{
-			standard.ConfigFieldChannel:       "",
-			standard.ConfigFieldLevelStart:    "loud",
-			standard.ConfigFieldLevelError:    99,
-			standard.ConfigFieldLevelShutdown: true,
-			standard.ConfigFieldLevelDone:     []any{},
+		for _, tc := range []struct {
+			name  string
+			field string
+			val   any
+		}{
+			{"empty channel", standard.ConfigFieldChannel, ""},
+			{"unknown start level", standard.ConfigFieldLevelStart, "loud"},
+			{"out of range error level", standard.ConfigFieldLevelError, 99},
+			{"boolean shutdown level", standard.ConfigFieldLevelShutdown, true},
+			{"list done level", standard.ConfigFieldLevelDone, []any{}},
 		} {
-			_, err := create(t, container.Bag{field: val}, nil, &entries{})
-			testutil.Error(t, errors.Unwrap(err), standard.ErrInvalidField,
-				"unable to create standard rest logger: invalid standard rest logger field",
-				map[string]any{standard.ErrorFieldID: "main", standard.ErrorFieldField: field})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, container.Bag{tc.field: tc.val}, nil, &entries{})
+				testutil.Error(t, errors.Unwrap(err), standard.ErrInvalidField,
+					"unable to create standard rest logger: invalid standard rest logger field",
+					map[string]any{standard.ErrorFieldID: "main", standard.ErrorFieldField: tc.field})
+			})
 		}
 	})
 

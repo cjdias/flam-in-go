@@ -129,42 +129,50 @@ func (b processBundle) Register(a flam.IApp) error {
 }
 
 func Test_Kennel_Declarations(t *testing.T) {
-	testutil.Equal(t, "Driver", kennelcheck.Driver, "flam.health.checks.driver.kennel")
-	testutil.Equal(t, "ConfigFieldProcesses", kennelcheck.ConfigFieldProcesses, "processes")
-	testutil.Equal(t, "ConfigFieldDraining", kennelcheck.ConfigFieldDraining, "draining")
-	testutil.Equal(t, "ErrorFieldID", kennelcheck.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldField", kennelcheck.ErrorFieldField, "field")
-	testutil.Equal(t, "ErrorFieldProcess", kennelcheck.ErrorFieldProcess, "process")
-	testutil.Equal(t, "ErrorFieldProcesses", kennelcheck.ErrorFieldProcesses, "processes")
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "Driver", kennelcheck.Driver, "flam.health.checks.driver.kennel")
+		testutil.Equal(t, "ConfigFieldProcesses", kennelcheck.ConfigFieldProcesses, "processes")
+		testutil.Equal(t, "ConfigFieldDraining", kennelcheck.ConfigFieldDraining, "draining")
+		testutil.Equal(t, "ErrorFieldID", kennelcheck.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldField", kennelcheck.ErrorFieldField, "field")
+		testutil.Equal(t, "ErrorFieldProcess", kennelcheck.ErrorFieldProcess, "process")
+		testutil.Equal(t, "ErrorFieldProcesses", kennelcheck.ErrorFieldProcesses, "processes")
+	})
 }
 
 func Test_Kennel_Bundle(t *testing.T) {
-	b := kennelcheck.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.health.checks.kennel")
+	t.Run("should expose its id", func(t *testing.T) {
+		testutil.Equal(t, "Id()", kennelcheck.NewBundle().Id(), "flam.health.checks.kennel")
+	})
 
-	a := newApp(t, nil, b)
-	c := creatorOf(t, a)
-	testutil.Equal(t, "Accept(driver)", c.Accept(checkBag("main", kennelcheck.Driver, nil)), true)
-	testutil.Equal(t, "Accept(other)", c.Accept(checkBag("main", "other", nil)), false)
+	t.Run("should register a creator accepting only its driver", func(t *testing.T) {
+		a := newApp(t, nil, kennelcheck.NewBundle())
+		c := creatorOf(t, a)
+		testutil.Equal(t, "Accept(driver)", c.Accept(checkBag("main", kennelcheck.Driver, nil)), true)
+		testutil.Equal(t, "Accept(other)", c.Accept(checkBag("main", "other", nil)), false)
+	})
 }
 
 func Test_Kennel_Create(t *testing.T) {
 	t.Run("should refuse an invalid field", func(t *testing.T) {
 		for _, tc := range []struct {
+			name   string
 			fields container.Bag
 			field  string
 		}{
-			{container.Bag{health.ConfigFieldKind: "none"}, health.ConfigFieldKind},
-			{container.Bag{kennelcheck.ConfigFieldProcesses: "api"}, kennelcheck.ConfigFieldProcesses},
-			{container.Bag{kennelcheck.ConfigFieldProcesses: []any{"api", 1}}, kennelcheck.ConfigFieldProcesses},
-			{container.Bag{kennelcheck.ConfigFieldDraining: "yes"}, kennelcheck.ConfigFieldDraining},
+			{"unknown kind", container.Bag{health.ConfigFieldKind: "none"}, health.ConfigFieldKind},
+			{"string processes", container.Bag{kennelcheck.ConfigFieldProcesses: "api"}, kennelcheck.ConfigFieldProcesses},
+			{"non-string process", container.Bag{kennelcheck.ConfigFieldProcesses: []any{"api", 1}}, kennelcheck.ConfigFieldProcesses},
+			{"non-boolean draining", container.Bag{kennelcheck.ConfigFieldDraining: "yes"}, kennelcheck.ConfigFieldDraining},
 		} {
-			a, _ := kennelApp(t)
-			check, err := creatorOf(t, a).Create(checkBag("servers", kennelcheck.Driver, tc.fields))
-			testutil.Error(t, err, kennelcheck.ErrInvalidField,
-				"unable to create kennel health check: invalid kennel health check field",
-				map[string]any{kennelcheck.ErrorFieldID: "servers", kennelcheck.ErrorFieldField: tc.field})
-			testutil.Equal(t, "check", check, nil)
+			t.Run(tc.name, func(t *testing.T) {
+				a, _ := kennelApp(t)
+				check, err := creatorOf(t, a).Create(checkBag("servers", kennelcheck.Driver, tc.fields))
+				testutil.Error(t, err, kennelcheck.ErrInvalidField,
+					"unable to create kennel health check: invalid kennel health check field",
+					map[string]any{kennelcheck.ErrorFieldID: "servers", kennelcheck.ErrorFieldField: tc.field})
+				testutil.Equal(t, "check", check, nil)
+			})
 		}
 	})
 
@@ -294,11 +302,7 @@ func Test_Kennel_Check(t *testing.T) {
 		testutil.NoError(t, check.Check(context.Background()))
 
 		testutil.NoError(t, syscall.Kill(syscall.Getpid(), syscall.SIGTERM))
-		for deadline := time.Now().Add(5 * time.Second); clock.Timers() != 1; time.Sleep(time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatal("no drain timer")
-			}
-		}
+		testutil.Eventually(t, "drain timer", 5*time.Second, func() bool { return clock.Timers() == 1 })
 		testutil.Equal(t, "running", p.IsRunning(), true)
 		testutil.Error(t, check.Check(context.Background()), kennelcheck.ErrDraining,
 			"kennel health check failed: watchdog kennel draining",

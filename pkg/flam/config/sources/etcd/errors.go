@@ -62,21 +62,6 @@ var (
 	ErrTree = errors.New("unable to store etcd config key")
 )
 
-// newErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message and the ErrorFieldID context field.
-func newErr(
-	sentinel error,
-	message string,
-	id string,
-	cause error,
-) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message).
-		With(ErrorFieldID, id)
-}
-
 // newErrInvalidField returns the error wrapping ErrInvalidField with the
 // message and the ErrorFieldID and ErrorFieldField context fields.
 func newErrInvalidField(
@@ -84,7 +69,8 @@ func newErrInvalidField(
 	id string,
 	field string,
 ) *flam.Error {
-	return newErr(ErrInvalidField, message, id, nil).
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
 		With(ErrorFieldField, field)
 }
 
@@ -95,23 +81,87 @@ func newErrParser(
 	message string,
 	id string,
 	parser string,
-	err error,
+	cause error,
 ) *flam.Error {
-	return newErr(ErrParser, message, id, err).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrParser, cause), message).
+		With(ErrorFieldID, id).
 		With(ErrorFieldParser, parser)
 }
 
-// newErrKey returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message and the ErrorFieldID and ErrorFieldKey
-// context fields.
-func newErrKey(
-	sentinel error,
+// newErrTLS returns the error wrapping ErrTLS, joined with the cause, with
+// the message and the ErrorFieldID context field.
+func newErrTLS(
+	message string,
+	id string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrTLS, cause), message).
+		With(ErrorFieldID, id)
+}
+
+// newErrClient returns the error wrapping ErrClient, joined with the cause,
+// with the message and the ErrorFieldID context field.
+func newErrClient(
+	message string,
+	id string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrClient, cause), message).
+		With(ErrorFieldID, id)
+}
+
+// newErrRequest returns the error wrapping ErrRequest, joined with the
+// cause, with the message and the ErrorFieldID and ErrorFieldKey context
+// fields.
+func newErrRequest(
 	message string,
 	id string,
 	key string,
 	cause error,
 ) *flam.Error {
-	return newErr(sentinel, message, id, cause).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrRequest, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key)
+}
+
+// newErrMissingKey returns the error wrapping ErrMissingKey with the
+// message and the ErrorFieldID and ErrorFieldKey context fields.
+func newErrMissingKey(
+	message string,
+	id string,
+	key string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrMissingKey, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key)
+}
+
+// newErrParse returns the error wrapping ErrParse, joined with the cause,
+// with the message and the ErrorFieldID, ErrorFieldKey and
+// ErrorFieldParser context fields.
+func newErrParse(
+	message string,
+	id string,
+	key string,
+	parser string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrParse, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key).
+		With(ErrorFieldParser, parser)
+}
+
+// newErrTree returns the error wrapping ErrTree, joined with the cause, with
+// the message and the ErrorFieldID and ErrorFieldKey context fields.
+func newErrTree(
+	message string,
+	id string,
+	key string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrTree, cause), message).
+		With(ErrorFieldID, id).
 		With(ErrorFieldKey, key)
 }
 

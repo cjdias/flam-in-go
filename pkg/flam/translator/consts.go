@@ -7,12 +7,12 @@ const bundleId = "flam.translator"
 const (
 	// ConfigPath is the configuration path holding one translator
 	// configuration per translator id, as read by the translator factory.
-	ConfigPath = "flam.translator.translators"
+	ConfigPath = bundleId + ".translators"
 
 	// CreatorGroup is the container group the translator driver bundles
 	// provide their [flam.ITranslatorCreator] in, collected by the
 	// translator factory.
-	CreatorGroup = "flam.translator.translators.creator"
+	CreatorGroup = bundleId + ".translators.creator"
 )
 
 // Fields of a translator configuration shared by the drivers of

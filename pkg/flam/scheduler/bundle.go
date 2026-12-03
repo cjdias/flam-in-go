@@ -24,9 +24,10 @@ import (
 // [github.com/cjdias/flam-in-go/pkg/flam/lock], giving the lockers of the
 // singleton jobs, and the [flam.ILogger] it signals the start, the end,
 // the failure and the skip of each run to, on the channel at
-// [LogChannelConfigPath]. The configuration is read, and the lockers
-// taken, once, when the process is created, the provider of the process
-// failing with the error of the first invalid job.
+// [LogChannelConfigPath]. The configuration is read, the schedules
+// validated, and the lockers taken, once, when the process is created,
+// the provider of the process failing with the error of the first invalid
+// job.
 //
 // The bundle holds no state: the process is owned by the kennel, which
 // closes it.
@@ -74,7 +75,7 @@ func (b *bundleImpl) provideProcesses(
 	if len(args.Jobs) == 0 {
 		return nil, nil
 	}
-	jobs, err := newJobs(args.Config, args.Lockers, args.Jobs)
+	jobs, err := newJobs(args.Config, args.Lockers, args.Triggers, args.Jobs)
 	if err != nil {
 		return nil, err
 	}

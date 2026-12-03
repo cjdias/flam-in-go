@@ -59,7 +59,7 @@ func (c *migrateCommand) Run(
 		ActionStatus: c.status,
 	}[action]
 	if !ok {
-		return newErrAction(commandRunMessage, action)
+		return newErrInvalidAction(commandRunMessage, action)
 	}
 
 	ids := args

@@ -179,4 +179,15 @@ type ICronTriggerFactory interface {
 		callback TriggerCallback,
 		onError ...TriggerErrorHandler,
 	) (ICronTrigger, error)
+
+	// ValidateCron checks the schedule as NewCron does, valid and with a
+	// time zone that can be loaded, without creating a trigger, so that a
+	// schedule can be checked before it is used, the id only naming the
+	// trigger in the error, failing with an [*Error] wrapping the
+	// ErrInvalidSchedule sentinel error of
+	// [github.com/cjdias/flam-in-go/pkg/flam/trigger].
+	ValidateCron(
+		id string,
+		schedule CronSchedule,
+	) error
 }

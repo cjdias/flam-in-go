@@ -1,7 +1,29 @@
 package env
 
+import "github.com/cjdias/flam-in-go/pkg/flam/config"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.config.sources.env"
+
+// Configuration paths of the values taken by the fields missing from a
+// source configuration.
+const (
+	// DefaultPriorityConfigPath is the path of the default of
+	// [ConfigFieldPriority], 0 unless changed.
+	DefaultPriorityConfigPath = config.SourceDefaultsConfigPath + ".env.priority"
+
+	// DefaultReloadConfigPath is the path of the default of
+	// [ConfigFieldReload], true unless changed.
+	DefaultReloadConfigPath = config.SourceDefaultsConfigPath + ".env.reload"
+
+	// DefaultFilesConfigPath is the path of the default of
+	// [ConfigFieldFiles], no file unless changed.
+	DefaultFilesConfigPath = config.SourceDefaultsConfigPath + ".env.files"
+
+	// DefaultMappingsConfigPath is the path of the default of
+	// [ConfigFieldMappings], no mapping unless changed.
+	DefaultMappingsConfigPath = config.SourceDefaultsConfigPath + ".env.mappings"
+)
 
 // Driver is the driver name of the env sources, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -27,26 +49,6 @@ const (
 	// ConfigFieldMappings is the field holding the bag mapping environment
 	// variable names to the configuration paths of their values.
 	ConfigFieldMappings = "mappings"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// source configuration.
-const (
-	// DefaultPriorityConfigPath is the path of the default of
-	// [ConfigFieldPriority], 0 unless changed.
-	DefaultPriorityConfigPath = "flam.config.defaults.sources.env.priority"
-
-	// DefaultReloadConfigPath is the path of the default of
-	// [ConfigFieldReload], true unless changed.
-	DefaultReloadConfigPath = "flam.config.defaults.sources.env.reload"
-
-	// DefaultFilesConfigPath is the path of the default of
-	// [ConfigFieldFiles], no file unless changed.
-	DefaultFilesConfigPath = "flam.config.defaults.sources.env.files"
-
-	// DefaultMappingsConfigPath is the path of the default of
-	// [ConfigFieldMappings], no mapping unless changed.
-	DefaultMappingsConfigPath = "flam.config.defaults.sources.env.mappings"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator and

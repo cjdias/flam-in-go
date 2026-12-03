@@ -27,10 +27,10 @@ func NewStore(
 	publisher flam.IPubSub[string, flam.RecordEvent],
 ) (flam.IDatabaseStore, error) {
 	if value.IsNil(connection) {
-		return nil, newErrNil(ErrNilConnection, storeNewMessage, "")
+		return nil, newErrNilConnection(storeNewMessage, "")
 	}
 	if value.IsNil(clock) {
-		return nil, newErrNil(ErrNilClock, storeNewMessage, connection.Id())
+		return nil, newErrNilClock(storeNewMessage, connection.Id())
 	}
 	if value.IsNil(publisher) {
 		publisher = nil

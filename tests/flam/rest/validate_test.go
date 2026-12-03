@@ -2,6 +2,7 @@ package rest
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -40,15 +41,20 @@ var validateFailures = []flam.ValidationError{
 }
 
 func Test_Validate_Declarations(t *testing.T) {
-	testutil.Equal(t, "ContextFieldFailures", rest.ContextFieldFailures, "failures")
-	for name, err := range map[string]error{
-		"ErrValidation":   rest.ErrValidation,
-		"ErrNilValidator": rest.ErrNilValidator,
-	} {
-		if err == nil {
-			t.Errorf("%s = nil", name)
+	t.Run("should declare the context field", func(t *testing.T) {
+		testutil.Equal(t, "ContextFieldFailures", rest.ContextFieldFailures, "failures")
+	})
+
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		for name, err := range map[string]error{
+			"ErrValidation":   rest.ErrValidation,
+			"ErrNilValidator": rest.ErrNilValidator,
+		} {
+			if err == nil {
+				t.Errorf("%s = nil", name)
+			}
 		}
-	}
+	})
 }
 
 func Test_Validate(t *testing.T) {
@@ -62,50 +68,45 @@ func Test_Validate(t *testing.T) {
 	})
 
 	t.Run("should fail with a nil validator", func(t *testing.T) {
-		for _, v := range []flam.IValidator{nil, (*validateStub)(nil)} {
-			env, ok := rest.Validate(v, &validateBody{})
-			testutil.Equal(t, "ok", ok, false)
-			testutil.Equal(t, "env", env, envelope.NewEnvelope().WithNewError(http.StatusInternalServerError, rest.ErrNilValidator))
+		for _, tc := range []struct {
+			name string
+			v    flam.IValidator
+		}{
+			{"nil interface", nil},
+			{"nil pointer", (*validateStub)(nil)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				env, ok := rest.Validate(tc.v, &validateBody{})
+				testutil.Equal(t, "ok", ok, false)
+				testutil.Equal(t, "env", env, envelope.NewEnvelope().WithNewError(http.StatusInternalServerError, rest.ErrNilValidator))
+			})
 		}
 	})
 
 	failures := envelopeconverter.Convert(http.StatusUnprocessableEntity, validateFailures)
 	invalidValue := flam.NewWrappedError(fmt.Errorf("%w: not a struct", validator.ErrInvalidValue), "unable to validate")
-	for name, tc := range map[string]struct {
+	for _, tc := range []struct {
+		name   string
 		result any
 		want   envelope.Envelope
 	}{
-		"an envelope": {
-			failures,
-			failures,
-		},
-		"an envelope of no error": {
-			envelope.NewEnvelope("data"),
-			envelope.NewEnvelope("data").WithNewError(http.StatusBadRequest, rest.ErrValidation),
-		},
-		"failures": {
-			validateFailures,
-			envelopeconverter.Convert(http.StatusBadRequest, validateFailures),
-		},
-		"no failure": {
-			[]flam.ValidationError{},
-			envelope.NewEnvelope().WithNewError(http.StatusBadRequest, rest.ErrValidation),
-		},
-		"an error of an invalid value": {
-			invalidValue,
-			envelope.NewEnvelope().WithNewError(http.StatusInternalServerError, invalidValue),
-		},
-		"another error": {
-			errBoom,
-			envelope.NewEnvelope().WithNewError(http.StatusBadRequest, errBoom),
-		},
-		"another value": {
-			[]string{"Name"},
+		{"an envelope", failures,
+			failures},
+		{"an envelope of no error", envelope.NewEnvelope("data"),
+			envelope.NewEnvelope("data").WithNewError(http.StatusBadRequest, rest.ErrValidation)},
+		{"failures", validateFailures,
+			envelopeconverter.Convert(http.StatusBadRequest, validateFailures)},
+		{"no failure", []flam.ValidationError{},
+			envelope.NewEnvelope().WithNewError(http.StatusBadRequest, rest.ErrValidation)},
+		{"an error of an invalid value", invalidValue,
+			envelope.NewEnvelope().WithNewError(http.StatusInternalServerError, invalidValue)},
+		{"another error", errBoom,
+			envelope.NewEnvelope().WithNewError(http.StatusBadRequest, errBoom)},
+		{"another value", []string{"Name"},
 			envelope.NewEnvelope().WithNewError(http.StatusBadRequest, rest.ErrValidation,
-				map[string]any{rest.ContextFieldFailures: []string{"Name"}}),
-		},
+				map[string]any{rest.ContextFieldFailures: []string{"Name"}})},
 	} {
-		t.Run("should answer the envelope of "+name, func(t *testing.T) {
+		t.Run("should answer the envelope of "+tc.name, func(t *testing.T) {
 			env, ok := rest.Validate(&validateStub{result: tc.result}, &validateBody{})
 			testutil.Equal(t, "ok", ok, false)
 			testutil.Equal(t, "env", env, tc.want)
@@ -154,6 +155,18 @@ func Test_DecodeJSONAndValidate(t *testing.T) {
 			env.Errors[0].Context[rest.ErrorFieldSource] != rest.SourceBody {
 			t.Fatalf("Errors = %#v, want the decoding error of the body", env.Errors)
 		}
+		testutil.Equal(t, "values", len(v.values), 0)
+	})
+
+	t.Run("should answer a body longer than its limit with a 413", func(t *testing.T) {
+		v := &validateStub{}
+		var body validateBody
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.Body = http.MaxBytesReader(httptest.NewRecorder(), io.NopCloser(strings.NewReader(`{"name":"ann"}`)), 5)
+		env, ok := rest.DecodeJSONAndValidate(req, v, &body)
+		testutil.Equal(t, "ok", ok, false)
+		testutil.Equal(t, "errors", len(env.Errors), 1)
+		testutil.Equal(t, "status", env.Errors[0].Status, http.StatusRequestEntityTooLarge)
 		testutil.Equal(t, "values", len(v.values), 0)
 	})
 }

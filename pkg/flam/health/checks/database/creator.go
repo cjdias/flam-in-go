@@ -54,19 +54,16 @@ func (c *creator) Create(
 
 	kind, ok := health.ParseKind(settings.Field(c.config, bag, health.ConfigFieldKind, health.DefaultKindConfigPath, defaultKind))
 	if !ok {
-		return nil, newErr(ErrInvalidField, creatorCreateMessage, id, nil).
-			With(ErrorFieldField, health.ConfigFieldKind)
+		return nil, newErrInvalidField(creatorCreateMessage, id, health.ConfigFieldKind)
 	}
 	connection, ok := settings.Field(c.config, bag, ConfigFieldConnection, "", id).(string)
 	switch {
 	case !ok || connection == "":
-		return nil, newErr(ErrInvalidField, creatorCreateMessage, id, nil).
-			With(ErrorFieldField, ConfigFieldConnection)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldConnection)
 	case c.connections == nil:
-		return nil, newErr(ErrNoFactory, creatorCreateMessage, id, nil)
+		return nil, newErrNoFactory(creatorCreateMessage, id)
 	case !c.connections.Has(connection):
-		return nil, newErr(ErrUnknownConnection, creatorCreateMessage, id, nil).
-			With(ErrorFieldConnection, connection)
+		return nil, newErrUnknownConnection(creatorCreateMessage, id, connection)
 	}
 
 	return health.NewCheck(id, kind, func(ctx context.Context) error {
@@ -90,17 +87,14 @@ func (c *creator) ping(
 ) error {
 	conn, err := c.connections.Get(connection)
 	if err != nil {
-		return newErr(ErrConnection, checkMessage, id, err).
-			With(ErrorFieldConnection, connection)
+		return newErrConnection(checkMessage, id, connection, err)
 	}
 	db, err := conn.DB()
 	if err != nil {
-		return newErr(ErrConnection, checkMessage, id, err).
-			With(ErrorFieldConnection, connection)
+		return newErrConnection(checkMessage, id, connection, err)
 	}
 	if err := db.PingContext(ctx); err != nil {
-		return newErr(ErrPing, checkMessage, id, err).
-			With(ErrorFieldConnection, connection)
+		return newErrPing(checkMessage, id, connection, err)
 	}
 	return nil
 }

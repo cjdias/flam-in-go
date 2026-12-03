@@ -53,19 +53,19 @@ func (c *creator) Create(
 
 	header, ok := c.field(bag, ConfigFieldHeader, DefaultHeaderConfigPath, defaultHeader).(string)
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldHeader)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldHeader)
 	}
 	query, ok := c.field(bag, ConfigFieldQuery, DefaultQueryConfigPath, defaultQuery).(string)
 	if !ok || (query == "" && header == "") {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldQuery)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldQuery)
 	}
 	keys, ok := creatorKeys(c.field(bag, ConfigFieldKeys, "", nil))
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldKeys)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldKeys)
 	}
 	optional, ok := c.field(bag, ConfigFieldOptional, DefaultOptionalConfigPath, defaultOptional).(bool)
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldOptional)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldOptional)
 	}
 
 	return &middleware{

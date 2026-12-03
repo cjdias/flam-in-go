@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -12,6 +13,9 @@ import (
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/container"
+	"github.com/cjdias/flam-in-go/pkg/flam/database"
+	"github.com/cjdias/flam-in-go/pkg/flam/database/dialects/sqlite"
+	"github.com/cjdias/flam-in-go/pkg/flam/factory"
 	"github.com/cjdias/flam-in-go/pkg/flam/outbox"
 	"github.com/cjdias/flam-in-go/tests/flam/testutil"
 )
@@ -95,13 +99,17 @@ func Test_Relay_Run(t *testing.T) {
 	})
 
 	t.Run("should wait for the poll delay when no message of a full batch could be claimed", func(t *testing.T) {
-		for name, claim := range map[string]func(db *gorm.DB, n int64){
-			"claim failing": func(db *gorm.DB, _ int64) { _ = db.AddError(errors.New("boom")) },
-			"claim lost": func(db *gorm.DB, n int64) {
-				_ = db.Session(&gorm.Session{NewDB: true}).Exec("UPDATE flam_outbox SET token = ?", fmt.Sprint("stolen-", n)).Error
-			},
+		for _, tc := range []struct {
+			name  string
+			claim func(db *gorm.DB, n int64)
+		}{
+			{"claim failing", func(db *gorm.DB, _ int64) { _ = db.AddError(errors.New("boom")) }},
+			{"claim lost", func(db *gorm.DB, n int64) {
+				_ = db.Session(&gorm.Session{NewDB: true}).Exec("UPDATE flam_outbox SET token = ?, locked_until = ?",
+					fmt.Sprint("stolen-", n), ts.Add(time.Duration(n-1)*time.Hour+time.Second)).Error
+			}},
 		} {
-			t.Run(name, func(t *testing.T) {
+			t.Run(tc.name, func(t *testing.T) {
 				e := newEnv(t, options{relay: container.Bag{outbox.ConfigFieldBatch: 2, outbox.ConfigFieldPoll: "1h"}})
 				r := e.relay(t, "outbox-main")
 				e.add(t, "a", "1")
@@ -109,17 +117,17 @@ func Test_Relay_Run(t *testing.T) {
 				var claims atomic.Int64
 				inject(t, e.conn, "update", "claim", func(db *gorm.DB) {
 					if _, ok := updates(db)["token"]; ok {
-						claim(db, claims.Add(1))
+						tc.claim(db, claims.Add(1))
 					}
 				})
 				done := run(t, r)
 				eventually(t, "waiting", func() bool { return e.clock.Timers() == 1 })
-				testutil.Equal(t, "claims", claims.Load(), int64(2))
+				testutil.Equal(t, "claims", claims.Load(), int64(1))
 
 				e.clock.Advance(time.Hour)
-				eventually(t, "waiting again", func() bool { return claims.Load() == 4 && e.clock.Timers() == 1 })
+				eventually(t, "waiting again", func() bool { return claims.Load() == 2 && e.clock.Timers() == 1 })
 				stop(t, r, done)
-				testutil.Equal(t, "claims", claims.Load(), int64(4))
+				testutil.Equal(t, "claims", claims.Load(), int64(2))
 				testutil.Equal(t, "published", len(e.fake.published()), 0)
 				for _, row := range e.rows(t) {
 					testutil.Equal(t, "SentAt", row.SentAt, (*time.Time)(nil))
@@ -223,19 +231,24 @@ func Test_Relay_Run(t *testing.T) {
 		e := newEnv(t, options{relay: container.Bag{outbox.ConfigFieldPoll: "1s"}})
 		r := e.relay(t, "outbox-main")
 		e.add(t, "a", "1", "2")
+		e.add(t, "b", "1")
 		var stolen atomic.Bool
 		inject(t, e.conn, "update", "steal", func(db *gorm.DB) {
 			if _, ok := updates(db)["token"]; ok && stolen.CompareAndSwap(false, true) {
-				_ = db.Session(&gorm.Session{NewDB: true}).Exec("UPDATE flam_outbox SET token = 'stolen'").Error
+				_ = db.Session(&gorm.Session{NewDB: true}).Exec("UPDATE flam_outbox SET token = 'stolen', locked_until = ? WHERE id = 1",
+					ts.Add(time.Second)).Error
 			}
 		})
 		done := run(t, r)
 		eventually(t, "polling", func() bool { return e.clock.Timers() == 1 })
-		testutil.Equal(t, "published", len(e.fake.published()), 0)
+		testutil.Equal(t, "published", payloads(e.fake.published()), []string{"b:1"})
+		testutil.Equal(t, "a:2 released", e.rows(t)[1].LockedUntil, (*time.Time)(nil))
 		e.advance(t, time.Second)
 		eventually(t, "sent", func() bool { return e.rows(t)[1].SentAt != nil })
 		stop(t, r, done)
-		testutil.Equal(t, "published", payloads(e.fake.published()), []string{"a:1", "a:2"})
+		testutil.Equal(t, "published", payloads(e.fake.published()), []string{"b:1", "a:1", "a:2"})
+		_, lost := e.logger.find("lease lost")
+		testutil.Equal(t, "lease lost logged", lost, false)
 	})
 
 	t.Run("should log the failure to claim the messages", func(t *testing.T) {
@@ -253,27 +266,46 @@ func Test_Relay_Run(t *testing.T) {
 		})
 	})
 
-	t.Run("should log the failure to claim a message, skipping its topic", func(t *testing.T) {
-		e := newEnv(t, options{relay: container.Bag{}})
-		r := e.relay(t, "outbox-main")
-		e.add(t, "a", "1", "2")
-		e.add(t, "b", "1")
-		var failed atomic.Bool
-		inject(t, e.conn, "update", "fail", func(db *gorm.DB) {
-			if _, ok := updates(db)["token"]; ok && failed.CompareAndSwap(false, true) {
-				_ = db.AddError(errors.New("boom"))
-			}
-		})
-		done := run(t, r)
-		got := e.logged(t, "boom")
-		eventually(t, "b sent", func() bool { return e.rows(t)[2].SentAt != nil })
-		stop(t, r, done)
-		testutil.Equal(t, "published", payloads(e.fake.published()), []string{"b:1"})
-		testutil.Equal(t, "entry", got, entry{
-			level: flam.LogError, channel: outbox.LogChannel,
-			message: "unable to claim outbox messages: unable to claim outbox messages: boom",
-			ctx:     map[string]any{"id": "main", "message": e.rows(t)[0].ID, "topic": "a"},
-		})
+	t.Run("should claim a batch with a single update, logging its failure", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			kind   string
+			fail   func(db *gorm.DB) bool
+			expiry time.Duration
+		}{
+			{"update failing", "update", func(db *gorm.DB) bool { _, ok := updates(db)["token"]; return ok }, time.Second},
+			{"read back failing", "query", func(db *gorm.DB) bool { return where(db, "token = ?") }, time.Minute},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				e := newEnv(t, options{relay: container.Bag{outbox.ConfigFieldPoll: "1s"}})
+				r := e.relay(t, "outbox-main")
+				e.add(t, "a", "1", "2")
+				e.add(t, "b", "1")
+				var claims, failed atomic.Int64
+				inject(t, e.conn, "update", "count", func(db *gorm.DB) {
+					if _, ok := updates(db)["token"]; ok {
+						claims.Add(1)
+					}
+				})
+				inject(t, e.conn, tc.kind, "fail", func(db *gorm.DB) {
+					if tc.fail(db) && failed.CompareAndSwap(0, 1) {
+						_ = db.AddError(errors.New("boom"))
+					}
+				})
+				done := run(t, r)
+				got := e.logged(t, "boom")
+				testutil.Equal(t, "entry", got, entry{
+					level: flam.LogError, channel: outbox.LogChannel,
+					message: "unable to claim outbox messages: unable to claim outbox messages: boom",
+					ctx:     map[string]any{"id": "main"},
+				})
+				e.advance(t, tc.expiry)
+				eventually(t, "sent", func() bool { return len(e.fake.published()) == 3 })
+				stop(t, r, done)
+				testutil.Equal(t, "published", payloads(e.fake.published()), []string{"a:1", "a:2", "b:1"})
+				testutil.Equal(t, "claims", claims.Load(), int64(2))
+			})
+		}
 	})
 
 	t.Run("should retry the messages whose headers cannot be decoded", func(t *testing.T) {
@@ -289,9 +321,15 @@ func Test_Relay_Run(t *testing.T) {
 	})
 
 	t.Run("should log the failure to record an outcome", func(t *testing.T) {
-		for name, del := range map[string]bool{"update": false, "delete": true} {
-			t.Run(name, func(t *testing.T) {
-				e := newEnv(t, options{relay: container.Bag{outbox.ConfigFieldDelete: del, outbox.ConfigFieldCleanup: "1000h"}})
+		for _, tc := range []struct {
+			name string
+			del  bool
+		}{
+			{"update of a kept message", false},
+			{"delete of a published message", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				e := newEnv(t, options{relay: container.Bag{outbox.ConfigFieldDelete: tc.del, outbox.ConfigFieldCleanup: "1000h"}})
 				r := e.relay(t, "outbox-main")
 				e.add(t, "a", "1")
 				var ran atomic.Bool
@@ -385,6 +423,68 @@ func Test_Relay_Run(t *testing.T) {
 		for _, row := range e.rows(t) {
 			testutil.Equal(t, "SentAt", row.SentAt != nil, true)
 		}
+	})
+
+	t.Run("should release the messages of its batch left unpublished once the stop timeout elapses", func(t *testing.T) {
+		e := newEnv(t, options{relay: container.Bag{outbox.ConfigFieldStopTimeout: "5s"}})
+		publishing := make(chan struct{}, 1)
+		e.fake.block = func(ctx context.Context) error {
+			publishing <- struct{}{}
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		r := e.relay(t, "outbox-main")
+		e.add(t, "a", "1", "2")
+		e.add(t, "b", "1")
+		done := run(t, r)
+		<-publishing
+		testutil.NoError(t, r.Close())
+		e.advance(t, 5*time.Second)
+		select {
+		case err := <-done:
+			testutil.NoError(t, err)
+		case <-time.After(10 * time.Second):
+			t.Fatal("Run did not return")
+		}
+
+		testutil.Equal(t, "published", len(e.fake.published()), 1)
+		for _, row := range e.rows(t) {
+			testutil.Equal(t, "SentAt", row.SentAt, (*time.Time)(nil))
+			testutil.Equal(t, "LockedUntil", row.LockedUntil, (*time.Time)(nil))
+			testutil.Equal(t, "NextAttemptAt", row.NextAttemptAt, (*time.Time)(nil))
+			testutil.Equal(t, "Attempts", row.Attempts, 0)
+		}
+		_, warned := e.logger.find("unable to publish")
+		testutil.Equal(t, "failure logged", warned, false)
+	})
+
+	t.Run("should read the messages from the write sources", func(t *testing.T) {
+		dir := t.TempDir()
+		main := filepath.Join(dir, "main.db")
+		e := newEnv(t, options{relay: container.Bag{}, values: map[string]any{
+			database.DialectConfigPath + ".main": container.Bag{
+				factory.ConfigFieldDriver: sqlite.Driver,
+				sqlite.ConfigFieldPath:    main,
+				sqlite.ConfigFieldParams:  container.Bag{"_busy_timeout": 10000, "_journal_mode": "WAL"},
+			},
+			database.DialectConfigPath + ".replica": container.Bag{
+				factory.ConfigFieldDriver: sqlite.Driver,
+				sqlite.ConfigFieldPath:    filepath.Join(dir, "replica.db"),
+			},
+			database.ConnectionConfigPath + ".main": container.Bag{
+				database.ConfigFieldDialect:  "main",
+				database.ConfigFieldReplicas: []any{"replica"},
+			},
+		}})
+		testutil.NoError(t, outbox.Migrate(e.conn.Gorm()))
+		r := e.relay(t, "outbox-main")
+		e.add(t, "a", "1", "2")
+		done := run(t, r)
+		eventually(t, "published", func() bool { return len(e.fake.published()) == 2 })
+		stop(t, r, done)
+		testutil.Equal(t, "published", payloads(e.fake.published()), []string{"a:1", "a:2"})
+		_, failed := e.logger.find("unable to claim")
+		testutil.Equal(t, "claim failure logged", failed, false)
 	})
 
 	t.Run("should stop when its context is done", func(t *testing.T) {

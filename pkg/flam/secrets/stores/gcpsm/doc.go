@@ -29,11 +29,12 @@
 //     or of the metadata server;
 //   - [ConfigFieldInsecure]: whether the service of the endpoint is reached
 //     without TLS nor authentication, for an emulator or tests only;
-//   - [ConfigFieldTimeout]: the bound of each read, retries included, 10s
-//     by default, zero leaving the context as the only bound;
+//   - [ConfigFieldTimeout]: the bound of each read, retries included,
+//     positive, 10s by default;
 //   - [ConfigFieldCacheTTL]: how long the value of a secret is kept, read
 //     from the [github.com/cjdias/flam-in-go/pkg/flam.IClock] of the
-//     container, 30s by default, zero disabling the cache.
+//     container, 30s by default, zero disabling the cache, the callers
+//     reading a secret together sharing a single request in any case.
 //
 // A missing field takes the value stored at its default path, such as
 // [DefaultProjectConfigPath]. The credentials are loaded when the store is

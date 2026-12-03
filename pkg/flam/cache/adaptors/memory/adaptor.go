@@ -36,11 +36,11 @@ func NewAdaptor(
 ) (flam.ICacheAdaptor, error) {
 	switch {
 	case value.IsNil(keyGenerator):
-		return nil, newErrNil(ErrNilKeyGenerator, adaptorNewMessage, id)
+		return nil, newErrNilKeyGenerator(adaptorNewMessage, id)
 	case value.IsNil(serializer):
-		return nil, newErrNil(ErrNilSerializer, adaptorNewMessage, id)
+		return nil, newErrNilSerializer(adaptorNewMessage, id)
 	case value.IsNil(clock):
-		return nil, newErrNil(ErrNilClock, adaptorNewMessage, id)
+		return nil, newErrNilClock(adaptorNewMessage, id)
 	case maxEntries < 1:
 		return nil, newErrInvalidField(adaptorNewMessage, id, ConfigFieldMaxEntries)
 	case sweepPeriod < 0:
@@ -184,7 +184,7 @@ func (a *adaptor) SetEphemeral(
 	objects ...any,
 ) error {
 	if ttl <= 0 {
-		return newErrNil(ErrInvalidTTL, adaptorSetEphemeralMessage, a.id)
+		return newErrInvalidTTL(adaptorSetEphemeralMessage, a.id)
 	}
 	return a.set(ctx, adaptorSetEphemeralMessage, ttl, objects)
 }

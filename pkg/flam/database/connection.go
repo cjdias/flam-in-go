@@ -24,7 +24,7 @@ func NewConnection(
 	db *gorm.DB,
 ) (flam.IDatabaseConnection, error) {
 	if db == nil {
-		return nil, newErrNil(ErrNilDB, connectionNewMessage, id)
+		return nil, newErrNilDB(connectionNewMessage, id)
 	}
 	return &ownedConnection{connection: &connection{id: id, db: db}}, nil
 }

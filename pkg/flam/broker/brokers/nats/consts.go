@@ -2,10 +2,48 @@ package nats
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/broker"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.broker.brokers.nats"
+
+// Configuration paths of the values taken by the fields missing from a
+// broker configuration.
+const (
+	// DefaultURLConfigPath is the path of the default of [ConfigFieldURL],
+	// "nats://127.0.0.1:4222" unless set.
+	DefaultURLConfigPath = broker.BrokerDefaultsConfigPath + ".nats.url"
+
+	// DefaultConnectTimeoutConfigPath is the path of the default of
+	// [ConfigFieldConnectTimeout], "2s" unless set.
+	DefaultConnectTimeoutConfigPath = broker.BrokerDefaultsConfigPath + ".nats.connect_timeout"
+
+	// DefaultReconnectWaitConfigPath is the path of the default of
+	// [ConfigFieldReconnectWait], "2s" unless set.
+	DefaultReconnectWaitConfigPath = broker.BrokerDefaultsConfigPath + ".nats.reconnect_wait"
+
+	// DefaultMaxReconnectsConfigPath is the path of the default of
+	// [ConfigFieldMaxReconnects], 60 unless set.
+	DefaultMaxReconnectsConfigPath = broker.BrokerDefaultsConfigPath + ".nats.max_reconnects"
+
+	// DefaultJetStreamConfigPath is the path of the default of
+	// [ConfigFieldJetStream], false unless set.
+	DefaultJetStreamConfigPath = broker.BrokerDefaultsConfigPath + ".nats.jetstream"
+
+	// DefaultAckWaitConfigPath is the path of the default of
+	// [ConfigFieldAckWait], "30s" unless set.
+	DefaultAckWaitConfigPath = broker.BrokerDefaultsConfigPath + ".nats.ack_wait"
+
+	// DefaultMaxDeliverConfigPath is the path of the default of
+	// [ConfigFieldMaxDeliver], -1 unless set.
+	DefaultMaxDeliverConfigPath = broker.BrokerDefaultsConfigPath + ".nats.max_deliver"
+
+	// DefaultRetryBackoffConfigPath is the path of the default of
+	// [ConfigFieldRetryBackoff], "1s" unless set.
+	DefaultRetryBackoffConfigPath = broker.BrokerDefaultsConfigPath + ".nats.retry_backoff"
+)
 
 // Driver is the driver name of the NATS brokers, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -92,38 +130,11 @@ const (
 	// ConfigFieldMaxDeliver is the field holding the maximum number of
 	// deliveries of a JetStream message, a whole number, -1 for no limit.
 	ConfigFieldMaxDeliver = "max_deliver"
-)
 
-// Configuration paths of the values taken by the fields missing from a
-// broker configuration.
-const (
-	// DefaultURLConfigPath is the path of the default of [ConfigFieldURL],
-	// "nats://127.0.0.1:4222" unless set.
-	DefaultURLConfigPath = "flam.broker.defaults.brokers.nats.url"
-
-	// DefaultConnectTimeoutConfigPath is the path of the default of
-	// [ConfigFieldConnectTimeout], "2s" unless set.
-	DefaultConnectTimeoutConfigPath = "flam.broker.defaults.brokers.nats.connect_timeout"
-
-	// DefaultReconnectWaitConfigPath is the path of the default of
-	// [ConfigFieldReconnectWait], "2s" unless set.
-	DefaultReconnectWaitConfigPath = "flam.broker.defaults.brokers.nats.reconnect_wait"
-
-	// DefaultMaxReconnectsConfigPath is the path of the default of
-	// [ConfigFieldMaxReconnects], 60 unless set.
-	DefaultMaxReconnectsConfigPath = "flam.broker.defaults.brokers.nats.max_reconnects"
-
-	// DefaultJetStreamConfigPath is the path of the default of
-	// [ConfigFieldJetStream], false unless set.
-	DefaultJetStreamConfigPath = "flam.broker.defaults.brokers.nats.jetstream"
-
-	// DefaultAckWaitConfigPath is the path of the default of
-	// [ConfigFieldAckWait], "30s" unless set.
-	DefaultAckWaitConfigPath = "flam.broker.defaults.brokers.nats.ack_wait"
-
-	// DefaultMaxDeliverConfigPath is the path of the default of
-	// [ConfigFieldMaxDeliver], -1 unless set.
-	DefaultMaxDeliverConfigPath = "flam.broker.defaults.brokers.nats.max_deliver"
+	// ConfigFieldRetryBackoff is the field holding the time JetStream
+	// waits before delivering again a message whose handler failed, a
+	// positive duration such as "1s".
+	ConfigFieldRetryBackoff = "retry_backoff"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.
@@ -150,4 +161,5 @@ const (
 	defaultJetStream      = false
 	defaultAckWait        = 30 * time.Second
 	defaultMaxDeliver     = -1
+	defaultRetryBackoff   = time.Second
 )

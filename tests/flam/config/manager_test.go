@@ -250,11 +250,22 @@ func Test_Getters(t *testing.T) {
 	})
 
 	t.Run("should report the paths holding a value", func(t *testing.T) {
-		for path, want := range map[string]bool{
-			"int": true, "nested.b.c": true, "nested.b": true, "": true,
-			"missing": false, "int.a": false, "nested..b": false,
+		for _, tc := range []struct {
+			name string
+			path string
+			want bool
+		}{
+			{"top level key", "int", true},
+			{"nested leaf", "nested.b.c", true},
+			{"nested bag", "nested.b", true},
+			{"root", "", true},
+			{"missing key", "missing", false},
+			{"path under a scalar", "int.a", false},
+			{"malformed path", "nested..b", false},
 		} {
-			testutil.Equal(t, path, c.Has(path), want)
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Has()", c.Has(tc.path), tc.want)
+			})
 		}
 	})
 
@@ -390,11 +401,17 @@ func Test_Getters_Collections(t *testing.T) {
 
 func Test_Getters_Duration(t *testing.T) {
 	c := newConfig(t, container.Bag{"duration": 5 * time.Second, "text": "1m30s", "bad": "soon", "int": 5})
-	testutil.Equal(t, "duration", c.Duration("duration"), 5*time.Second)
-	testutil.Equal(t, "text", c.Duration("text"), 90*time.Second)
-	testutil.Equal(t, "bad", c.Duration("bad", time.Hour), time.Hour)
-	testutil.Equal(t, "int", c.Duration("int", time.Hour), time.Hour)
-	testutil.Equal(t, "missing", c.Duration("missing"), time.Duration(0))
+
+	t.Run("should read a duration or its text", func(t *testing.T) {
+		testutil.Equal(t, "duration", c.Duration("duration"), 5*time.Second)
+		testutil.Equal(t, "text", c.Duration("text"), 90*time.Second)
+	})
+
+	t.Run("should fall back to the default for an unparsable or a missing value", func(t *testing.T) {
+		testutil.Equal(t, "bad", c.Duration("bad", time.Hour), time.Hour)
+		testutil.Equal(t, "int", c.Duration("int", time.Hour), time.Hour)
+		testutil.Equal(t, "missing", c.Duration("missing"), time.Duration(0))
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -513,17 +530,25 @@ func Test_Populate(t *testing.T) {
 		testutil.Equal(t, "port", port, 80)
 	})
 
-	for name, invalid := range map[string]any{
-		"nil": nil, "a value": target{}, "a nil pointer": (*target)(nil), "a map": map[string]any{},
-	} {
-		t.Run("should refuse "+name+" target", func(t *testing.T) {
-			testutil.Error(t, c.Populate(invalid), config.ErrInvalidTarget,
-				"unable to populate from config: invalid config populate target", map[string]any{})
-			testutil.Error(t, c.PopulatePath("server", invalid), config.ErrInvalidTarget,
-				"unable to populate from config path: invalid config populate target",
-				map[string]any{"path": "server"})
-		})
-	}
+	t.Run("should refuse an invalid target", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			target any
+		}{
+			{"nil", nil},
+			{"value", target{}},
+			{"nil pointer", (*target)(nil)},
+			{"map", map[string]any{}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Error(t, c.Populate(tc.target), config.ErrInvalidTarget,
+					"unable to populate from config: invalid config populate target", map[string]any{})
+				testutil.Error(t, c.PopulatePath("server", tc.target), config.ErrInvalidTarget,
+					"unable to populate from config path: invalid config populate target",
+					map[string]any{"path": "server"})
+			})
+		}
+	})
 
 	t.Run("should fail for a missing path", func(t *testing.T) {
 		var got server
@@ -626,12 +651,20 @@ func Test_Sources(t *testing.T) {
 		testutil.Equal(t, "a", c.Int("a"), 2)
 	})
 
-	for name, nilSource := range map[string]flam.IConfigSource{"nil": nil, "nil pointer": (*fakeSource)(nil)} {
-		t.Run("should refuse a "+name+" source", func(t *testing.T) {
-			testutil.Error(t, emptyConfig().AddSource(nilSource), config.ErrNilSource,
-				"unable to add config source: nil config source", map[string]any{})
-		})
-	}
+	t.Run("should refuse a nil source", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			source flam.IConfigSource
+		}{
+			{"nil", nil},
+			{"typed nil pointer", (*fakeSource)(nil)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Error(t, emptyConfig().AddSource(tc.source), config.ErrNilSource,
+					"unable to add config source: nil config source", map[string]any{})
+			})
+		}
+	})
 
 	t.Run("should refuse a duplicate source, unchanged", func(t *testing.T) {
 		c := newConfig(t, nil, source("s", 0, container.Bag{"a": 1}))
@@ -753,11 +786,22 @@ func Test_Observers(t *testing.T) {
 
 	t.Run("should refuse a nil callback or a malformed path", func(t *testing.T) {
 		c := emptyConfig()
-		testutil.Error(t, c.AddObserver("o", "a", nil), config.ErrNilObserver,
-			"unable to add config observer: nil config observer", map[string]any{"id": "o", "path": "a"})
-		for _, path := range []string{"a..b", ".a", "a."} {
-			testutil.Error(t, c.AddObserver("o", path, func(any, any) {}), container.ErrInvalidPath,
-				"unable to add config observer: invalid path", map[string]any{"id": "o", "path": path})
+		t.Run("nil callback", func(t *testing.T) {
+			testutil.Error(t, c.AddObserver("o", "a", nil), config.ErrNilObserver,
+				"unable to add config observer: nil config observer", map[string]any{"id": "o", "path": "a"})
+		})
+		for _, tc := range []struct {
+			name string
+			path string
+		}{
+			{"empty segment", "a..b"},
+			{"leading dot", ".a"},
+			{"trailing dot", "a."},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Error(t, c.AddObserver("o", tc.path, func(any, any) {}), container.ErrInvalidPath,
+					"unable to add config observer: invalid path", map[string]any{"id": "o", "path": tc.path})
+			})
 		}
 		testutil.Equal(t, "HasObserver()", c.HasObserver("o", "a"), false)
 	})
@@ -820,7 +864,7 @@ func Test_Observers(t *testing.T) {
 		testutil.Equal(t, "a.b", c.Int("a.b"), 2)
 	})
 
-	t.Run("should call the observers once released, before a nested Set returns", func(t *testing.T) {
+	t.Run("should call the observers of a nested Set once the callback returns, before the outer change returns", func(t *testing.T) {
 		c := emptyConfig()
 		var order []string
 		testutil.NoError(t, c.AddObserver("a", "a", func(_, newValue any) {
@@ -834,7 +878,66 @@ func Test_Observers(t *testing.T) {
 			order = append(order, fmt.Sprint("b=", newValue))
 		}))
 		testutil.NoError(t, c.Set("a", 1))
-		testutil.Equal(t, "order", order, []string{"a=1 b=0", "b=2", "nested Set returned"})
+		testutil.Equal(t, "order", order, []string{"a=1 b=0", "nested Set returned", "b=2"})
+	})
+
+	t.Run("should call the observers in the order of the changes, a nested Set included", func(t *testing.T) {
+		c := emptyConfig()
+		var r recorder
+		testutil.NoError(t, c.AddObserver("a", "a", func(_, newValue any) {
+			if newValue == 1 {
+				testutil.NoError(t, c.Set("a", 2))
+			}
+		}))
+		r.observe(t, c, "b", "a")
+		testutil.NoError(t, c.Set("a", 1))
+		testutil.Equal(t, "calls", r.take(), []change{{"b", nil, 1}, {"b", 1, 2}})
+	})
+
+	t.Run("should call the observers in the order of concurrent changes", func(t *testing.T) {
+		c := emptyConfig()
+		var mu sync.Mutex
+		var calls [][2]any
+		testutil.NoError(t, c.AddObserver("o", "a", func(old, newValue any) {
+			mu.Lock()
+			defer mu.Unlock()
+			calls = append(calls, [2]any{old, newValue})
+		}))
+
+		var wg sync.WaitGroup
+		for i := range 50 {
+			wg.Go(func() {
+				if err := c.Set("a", i); err != nil {
+					t.Errorf("Set() = %v, want nil", err)
+				}
+			})
+		}
+		wg.Wait()
+
+		mu.Lock()
+		defer mu.Unlock()
+		var previous any
+		for i, call := range calls {
+			if call[0] != previous {
+				t.Fatalf("call %d old = %v, want the new value of the previous call, %v", i, call[0], previous)
+			}
+			previous = call[1]
+		}
+		testutil.Equal(t, "last", previous, c.Get("a"))
+	})
+
+	t.Run("should keep calling the observers after a callback panicked", func(t *testing.T) {
+		c := emptyConfig()
+		var r recorder
+		testutil.NoError(t, c.AddObserver("a", "a", func(_, newValue any) {
+			if newValue == 1 {
+				panic("boom")
+			}
+		}))
+		r.observe(t, c, "b", "a")
+		testutil.Panics(t, "Set", func() { _ = c.Set("a", 1) })
+		testutil.NoError(t, c.Set("a", 2))
+		testutil.Equal(t, "calls", r.take(), []change{{"b", nil, 1}, {"b", 1, 2}})
 	})
 
 	t.Run("should not call an observer for a failed change", func(t *testing.T) {
@@ -852,43 +955,56 @@ func Test_Observers(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func Test_Concurrency(t *testing.T) {
-	s := reloadable("s", 0, container.Bag{"r": 0}, container.Bag{"r": 1}, container.Bag{"r": 2})
-	c := newConfig(t, container.Bag{"d": 0}, s)
-	var calls sync.Map
-	testutil.NoError(t, c.AddObserver("o", "", func(_, newValue any) {
-		calls.Store(fmt.Sprint(newValue), true)
-	}))
+	t.Run("should stay consistent under concurrent use", func(t *testing.T) {
+		s := reloadable("s", 0, container.Bag{"r": 0}, container.Bag{"r": 1}, container.Bag{"r": 2})
+		c := newConfig(t, container.Bag{"d": 0}, s)
+		var calls sync.Map
+		testutil.NoError(t, c.AddObserver("o", "", func(_, newValue any) {
+			calls.Store(fmt.Sprint(newValue), true)
+		}))
 
-	var wg sync.WaitGroup
-	for i := range 20 {
-		wg.Go(func() { testutil.NoError(t, c.Set(fmt.Sprintf("k%d", i%5), i)) })
-		wg.Go(func() { _ = c.ReloadSources() })
-		wg.Go(func() { _ = c.AddDefaults(container.Bag{fmt.Sprintf("d%d", i): i}) })
-		wg.Go(func() {
-			id := fmt.Sprintf("s%d", i)
-			testutil.NoError(t, c.AddSource(source(id, i, container.Bag{"x": i})))
-			testutil.NoError(t, c.RemoveSource(id))
-		})
-		wg.Go(func() {
-			_ = c.Get("")
-			_ = c.Entries()
-			_ = c.Bag("")
-			_ = c.Int("k1")
-		})
-	}
-	wg.Wait()
-
-	entries := c.Entries()
-	for i := range 5 {
-		if !slices.Contains(entries, fmt.Sprintf("k%d", i)) {
-			t.Errorf("Entries() = %v, missing k%d", entries, i)
+		var wg sync.WaitGroup
+		for i := range 20 {
+			// t.Errorf, unlike the Fatal of testutil.NoError, may be called
+			// from the goroutines the test starts.
+			wg.Go(func() {
+				if err := c.Set(fmt.Sprintf("k%d", i%5), i); err != nil {
+					t.Errorf("Set() = %v, want nil", err)
+				}
+			})
+			wg.Go(func() { _ = c.ReloadSources() })
+			wg.Go(func() { _ = c.AddDefaults(container.Bag{fmt.Sprintf("d%d", i): i}) })
+			wg.Go(func() {
+				id := fmt.Sprintf("s%d", i)
+				if err := c.AddSource(source(id, i, container.Bag{"x": i})); err != nil {
+					t.Errorf("AddSource(%q) = %v, want nil", id, err)
+					return
+				}
+				if err := c.RemoveSource(id); err != nil {
+					t.Errorf("RemoveSource(%q) = %v, want nil", id, err)
+				}
+			})
+			wg.Go(func() {
+				_ = c.Get("")
+				_ = c.Entries()
+				_ = c.Bag("")
+				_ = c.Int("k1")
+			})
 		}
-	}
-	testutil.Equal(t, "r", c.Int("r"), 2)
-	testutil.Equal(t, "x", c.Has("x"), false)
-	if !strings.HasPrefix(fmt.Sprint(c.Get("d")), "0") {
-		t.Errorf("d = %v, want 0", c.Get("d"))
-	}
+		wg.Wait()
+
+		entries := c.Entries()
+		for i := range 5 {
+			if !slices.Contains(entries, fmt.Sprintf("k%d", i)) {
+				t.Errorf("Entries() = %v, missing k%d", entries, i)
+			}
+		}
+		testutil.Equal(t, "r", c.Int("r"), 2)
+		testutil.Equal(t, "x", c.Has("x"), false)
+		if !strings.HasPrefix(fmt.Sprint(c.Get("d")), "0") {
+			t.Errorf("d = %v, want 0", c.Get("d"))
+		}
+	})
 }
 
 // ---------------------------------------------------------------------------

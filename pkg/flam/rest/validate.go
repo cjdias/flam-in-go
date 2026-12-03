@@ -16,17 +16,6 @@ import (
 // neither an envelope, nor failures, nor an error.
 const ContextFieldFailures = "failures"
 
-var (
-	// ErrValidation is the error of the envelope returned by [Validate]
-	// when the result of the validator holds no error of its own, such as
-	// an envelope of no error, or a value of another type.
-	ErrValidation = errors.New("rest request failed validation")
-
-	// ErrNilValidator is the error of the envelope returned by [Validate]
-	// when the validator is nil.
-	ErrNilValidator = errors.New("nil rest validator")
-)
-
 // Validate validates the value, such as a pointer to the decoded body of
 // a request, with the validator, returning true when it is valid, or else
 // false and the envelope to answer the request with, written by
@@ -90,8 +79,10 @@ func Validate(
 // DecodeJSONAndValidate decodes the JSON body of the request into the
 // value, a pointer, with [DecodeJSON], then validates it with [Validate],
 // returning true when both succeed, or else false and the envelope to
-// answer the request with: an error of status 400 wrapping ErrDecode when
-// the body cannot be decoded, or the envelope of [Validate].
+// answer the request with: an error wrapping ErrDecode when the body
+// cannot be decoded, of the status of [RequestBodyStatus], 413 when the
+// body is longer than its limit, such as the one of the bodylimit
+// middleware, or 400 otherwise, or the envelope of [Validate].
 //
 //	var body createUser
 //	if env, ok := rest.DecodeJSONAndValidate(req, r.validator, &body); !ok {
@@ -104,7 +95,7 @@ func DecodeJSONAndValidate(
 	val any,
 ) (envelope.Envelope, bool) {
 	if err := DecodeJSON(req, val); err != nil {
-		return envelope.NewEnvelope().WithNewError(http.StatusBadRequest, err), false
+		return envelope.NewEnvelope().WithNewError(RequestBodyStatus(err), err), false
 	}
 	return Validate(v, val)
 }

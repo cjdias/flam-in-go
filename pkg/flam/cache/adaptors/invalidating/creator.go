@@ -91,18 +91,18 @@ func (c *creator) Create(
 	adaptors := c.adaptors
 	c.mu.Unlock()
 	if adaptors == nil {
-		return nil, newErrJoined(ErrAdaptor, creatorCreateMessage, id, ErrorFieldAdaptor, adaptorID, errNoFactory)
+		return nil, newErrAdaptor(creatorCreateMessage, id, adaptorID, errNoFactory)
 	}
 	wrapped, err := adaptors.Get(adaptorID)
 	if err != nil {
-		return nil, newErrJoined(ErrAdaptor, creatorCreateMessage, id, ErrorFieldAdaptor, adaptorID, err)
+		return nil, newErrAdaptor(creatorCreateMessage, id, adaptorID, err)
 	}
 	if c.brokers == nil {
-		return nil, newErrJoined(ErrBroker, creatorCreateMessage, id, ErrorFieldBroker, brokerID, errNoBrokers)
+		return nil, newErrBroker(creatorCreateMessage, id, brokerID, errNoBrokers)
 	}
 	broker, err := c.brokers.Get(brokerID)
 	if err != nil {
-		return nil, newErrJoined(ErrBroker, creatorCreateMessage, id, ErrorFieldBroker, brokerID, err)
+		return nil, newErrBroker(creatorCreateMessage, id, brokerID, err)
 	}
 	return NewAdaptor(id, wrapped, broker, topic, publishSet)
 }

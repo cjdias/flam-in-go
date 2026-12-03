@@ -2,10 +2,77 @@ package standard
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/grpc"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.grpc.servers.standard"
+
+// Configuration paths of the values taken by the fields missing from a
+// server configuration.
+const (
+	// DefaultAddressConfigPath is the path of the default of
+	// [ConfigFieldAddress], ":9090" unless set.
+	DefaultAddressConfigPath = grpc.ServerDefaultsConfigPath + ".standard.address"
+
+	// DefaultConnectionTimeoutConfigPath is the path of the default of
+	// [ConfigFieldConnectionTimeout], "2m0s" unless set.
+	DefaultConnectionTimeoutConfigPath = grpc.ServerDefaultsConfigPath + ".standard.connection_timeout"
+
+	// DefaultMaxRecvMsgSizeConfigPath is the path of the default of
+	// [ConfigFieldMaxRecvMsgSize], 4194304 unless set.
+	DefaultMaxRecvMsgSizeConfigPath = grpc.ServerDefaultsConfigPath + ".standard.max_recv_msg_size"
+
+	// DefaultMaxSendMsgSizeConfigPath is the path of the default of
+	// [ConfigFieldMaxSendMsgSize], 4194304 unless set.
+	DefaultMaxSendMsgSizeConfigPath = grpc.ServerDefaultsConfigPath + ".standard.max_send_msg_size"
+
+	// DefaultKeepaliveTimeConfigPath is the path of the default of
+	// [ConfigFieldKeepaliveTime], "2h0m0s" unless set.
+	DefaultKeepaliveTimeConfigPath = grpc.ServerDefaultsConfigPath + ".standard.keepalive_time"
+
+	// DefaultKeepaliveTimeoutConfigPath is the path of the default of
+	// [ConfigFieldKeepaliveTimeout], "20s" unless set.
+	DefaultKeepaliveTimeoutConfigPath = grpc.ServerDefaultsConfigPath + ".standard.keepalive_timeout"
+
+	// DefaultKeepaliveMinTimeConfigPath is the path of the default of
+	// [ConfigFieldKeepaliveMinTime], "5m0s" unless set.
+	DefaultKeepaliveMinTimeConfigPath = grpc.ServerDefaultsConfigPath + ".standard.keepalive_min_time"
+
+	// DefaultKeepalivePermitWithoutStreamConfigPath is the path of the
+	// default of [ConfigFieldKeepalivePermitWithoutStream], false unless
+	// set.
+	DefaultKeepalivePermitWithoutStreamConfigPath = grpc.ServerDefaultsConfigPath + ".standard.keepalive_permit_without_stream"
+
+	// DefaultMaxConnectionIdleConfigPath is the path of the default of
+	// [ConfigFieldMaxConnectionIdle], "0s" unless set.
+	DefaultMaxConnectionIdleConfigPath = grpc.ServerDefaultsConfigPath + ".standard.max_connection_idle"
+
+	// DefaultMaxConnectionAgeConfigPath is the path of the default of
+	// [ConfigFieldMaxConnectionAge], "0s" unless set.
+	DefaultMaxConnectionAgeConfigPath = grpc.ServerDefaultsConfigPath + ".standard.max_connection_age"
+
+	// DefaultMaxConnectionAgeGraceConfigPath is the path of the default of
+	// [ConfigFieldMaxConnectionAgeGrace], "0s" unless set.
+	DefaultMaxConnectionAgeGraceConfigPath = grpc.ServerDefaultsConfigPath + ".standard.max_connection_age_grace"
+
+	// DefaultReflectionConfigPath is the path of the default of
+	// [ConfigFieldReflection], false unless set.
+	DefaultReflectionConfigPath = grpc.ServerDefaultsConfigPath + ".standard.reflection"
+
+	// DefaultHealthConfigPath is the path of the default of
+	// [ConfigFieldHealth], true unless set.
+	DefaultHealthConfigPath = grpc.ServerDefaultsConfigPath + ".standard.health"
+
+	// DefaultHealthIntervalConfigPath is the path of the default of
+	// [ConfigFieldHealthInterval], "5s" unless set.
+	DefaultHealthIntervalConfigPath = grpc.ServerDefaultsConfigPath + ".standard.health_interval"
+
+	// DefaultShutdownTimeoutConfigPath is the path of the default of
+	// [ConfigFieldShutdownTimeout], "10s" unless set.
+	DefaultShutdownTimeoutConfigPath = grpc.ServerDefaultsConfigPath + ".standard.shutdown_timeout"
+)
 
 // Driver is the driver name of the standard servers, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -111,71 +178,6 @@ const (
 	// "10s", after which their connections are closed, 0 closing them at
 	// once.
 	ConfigFieldShutdownTimeout = "shutdown_timeout"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// server configuration.
-const (
-	// DefaultAddressConfigPath is the path of the default of
-	// [ConfigFieldAddress], ":9090" unless set.
-	DefaultAddressConfigPath = "flam.grpc.defaults.servers.standard.address"
-
-	// DefaultConnectionTimeoutConfigPath is the path of the default of
-	// [ConfigFieldConnectionTimeout], "2m0s" unless set.
-	DefaultConnectionTimeoutConfigPath = "flam.grpc.defaults.servers.standard.connection_timeout"
-
-	// DefaultMaxRecvMsgSizeConfigPath is the path of the default of
-	// [ConfigFieldMaxRecvMsgSize], 4194304 unless set.
-	DefaultMaxRecvMsgSizeConfigPath = "flam.grpc.defaults.servers.standard.max_recv_msg_size"
-
-	// DefaultMaxSendMsgSizeConfigPath is the path of the default of
-	// [ConfigFieldMaxSendMsgSize], 4194304 unless set.
-	DefaultMaxSendMsgSizeConfigPath = "flam.grpc.defaults.servers.standard.max_send_msg_size"
-
-	// DefaultKeepaliveTimeConfigPath is the path of the default of
-	// [ConfigFieldKeepaliveTime], "2h0m0s" unless set.
-	DefaultKeepaliveTimeConfigPath = "flam.grpc.defaults.servers.standard.keepalive_time"
-
-	// DefaultKeepaliveTimeoutConfigPath is the path of the default of
-	// [ConfigFieldKeepaliveTimeout], "20s" unless set.
-	DefaultKeepaliveTimeoutConfigPath = "flam.grpc.defaults.servers.standard.keepalive_timeout"
-
-	// DefaultKeepaliveMinTimeConfigPath is the path of the default of
-	// [ConfigFieldKeepaliveMinTime], "5m0s" unless set.
-	DefaultKeepaliveMinTimeConfigPath = "flam.grpc.defaults.servers.standard.keepalive_min_time"
-
-	// DefaultKeepalivePermitWithoutStreamConfigPath is the path of the
-	// default of [ConfigFieldKeepalivePermitWithoutStream], false unless
-	// set.
-	DefaultKeepalivePermitWithoutStreamConfigPath = "flam.grpc.defaults.servers.standard.keepalive_permit_without_stream"
-
-	// DefaultMaxConnectionIdleConfigPath is the path of the default of
-	// [ConfigFieldMaxConnectionIdle], "0s" unless set.
-	DefaultMaxConnectionIdleConfigPath = "flam.grpc.defaults.servers.standard.max_connection_idle"
-
-	// DefaultMaxConnectionAgeConfigPath is the path of the default of
-	// [ConfigFieldMaxConnectionAge], "0s" unless set.
-	DefaultMaxConnectionAgeConfigPath = "flam.grpc.defaults.servers.standard.max_connection_age"
-
-	// DefaultMaxConnectionAgeGraceConfigPath is the path of the default of
-	// [ConfigFieldMaxConnectionAgeGrace], "0s" unless set.
-	DefaultMaxConnectionAgeGraceConfigPath = "flam.grpc.defaults.servers.standard.max_connection_age_grace"
-
-	// DefaultReflectionConfigPath is the path of the default of
-	// [ConfigFieldReflection], false unless set.
-	DefaultReflectionConfigPath = "flam.grpc.defaults.servers.standard.reflection"
-
-	// DefaultHealthConfigPath is the path of the default of
-	// [ConfigFieldHealth], true unless set.
-	DefaultHealthConfigPath = "flam.grpc.defaults.servers.standard.health"
-
-	// DefaultHealthIntervalConfigPath is the path of the default of
-	// [ConfigFieldHealthInterval], "5s" unless set.
-	DefaultHealthIntervalConfigPath = "flam.grpc.defaults.servers.standard.health_interval"
-
-	// DefaultShutdownTimeoutConfigPath is the path of the default of
-	// [ConfigFieldShutdownTimeout], "10s" unless set.
-	DefaultShutdownTimeoutConfigPath = "flam.grpc.defaults.servers.standard.shutdown_timeout"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator and

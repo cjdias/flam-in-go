@@ -266,15 +266,20 @@ func Test_Creator(t *testing.T) {
 		}))
 		testutil.NoError(t, err)
 		defer func() { _ = s.Close() }()
-		for level, priority := range map[flam.LogLevel]string{
-			flam.LogFatal: "26", flam.LogError: "27", flam.LogWarning: "28",
-			flam.LogNotice: "29", flam.LogInfo: "30", flam.LogDebug: "31",
+		for _, tc := range []struct {
+			level    flam.LogLevel
+			priority string
+		}{
+			{flam.LogFatal, "26"}, {flam.LogError, "27"}, {flam.LogWarning, "28"},
+			{flam.LogNotice, "29"}, {flam.LogInfo, "30"}, {flam.LogDebug, "31"},
 		} {
-			testutil.NoError(t, s.Broadcast(ts, level, "m"))
-			got, _, content := parse(t, srv.read())
-			testutil.Equal(t, "priority of "+level.String(), got, priority)
-			testutil.Equal(t, "content of "+level.String(), content,
-				"2026-11-02T09:43:00.000+0000 ["+strings.ToUpper(level.String())+"] m")
+			t.Run(tc.level.String(), func(t *testing.T) {
+				testutil.NoError(t, s.Broadcast(ts, tc.level, "m"))
+				got, _, content := parse(t, srv.read())
+				testutil.Equal(t, "priority", got, tc.priority)
+				testutil.Equal(t, "content", content,
+					"2026-11-02T09:43:00.000+0000 ["+strings.ToUpper(tc.level.String())+"] m")
+			})
 		}
 	})
 
@@ -284,21 +289,25 @@ func Test_Creator(t *testing.T) {
 		for i, facility := range []string{
 			"kern", "user", "mail", "daemon", "auth", "syslog", "lpr", "news", "uucp", "cron", "authpriv", "ftp",
 		} {
-			s, err := c.Create(streamConfig(srv.fields(), container.Bag{syslog.ConfigFieldFacility: facility}))
-			testutil.NoError(t, err)
-			testutil.NoError(t, s.Broadcast(ts, flam.LogInfo, "m"))
-			priority, _, _ := parse(t, srv.read())
-			testutil.Equal(t, "priority of "+facility, priority, strconv.Itoa(i*8+6))
-			testutil.NoError(t, s.Close())
+			t.Run(facility, func(t *testing.T) {
+				s, err := c.Create(streamConfig(srv.fields(), container.Bag{syslog.ConfigFieldFacility: facility}))
+				testutil.NoError(t, err)
+				testutil.NoError(t, s.Broadcast(ts, flam.LogInfo, "m"))
+				priority, _, _ := parse(t, srv.read())
+				testutil.Equal(t, "priority", priority, strconv.Itoa(i*8+6))
+				testutil.NoError(t, s.Close())
+			})
 		}
 		for i := range 8 {
 			facility := "local" + strconv.Itoa(i)
-			s, err := c.Create(streamConfig(srv.fields(), container.Bag{syslog.ConfigFieldFacility: facility}))
-			testutil.NoError(t, err)
-			testutil.NoError(t, s.Broadcast(ts, flam.LogInfo, "m"))
-			priority, _, _ := parse(t, srv.read())
-			testutil.Equal(t, "priority of "+facility, priority, strconv.Itoa((16+i)*8+6))
-			testutil.NoError(t, s.Close())
+			t.Run(facility, func(t *testing.T) {
+				s, err := c.Create(streamConfig(srv.fields(), container.Bag{syslog.ConfigFieldFacility: facility}))
+				testutil.NoError(t, err)
+				testutil.NoError(t, s.Broadcast(ts, flam.LogInfo, "m"))
+				priority, _, _ := parse(t, srv.read())
+				testutil.Equal(t, "priority", priority, strconv.Itoa((16+i)*8+6))
+				testutil.NoError(t, s.Close())
+			})
 		}
 	})
 
@@ -332,23 +341,29 @@ func Test_Creator(t *testing.T) {
 		testutil.Equal(t, "content", content, "2026-11-02T09:43:00.000+0000 [INFO] m")
 	})
 
-	for name, fields := range map[string]container.Bag{
-		"level":      {syslog.ConfigFieldLevel: 9},
-		"channels":   {syslog.ConfigFieldChannels: 1},
-		"serializer": {syslog.ConfigFieldSerializer: ""},
-		"network":    {syslog.ConfigFieldNetwork: 1},
-		"address":    {syslog.ConfigFieldAddress: true},
-		"tag":        {syslog.ConfigFieldTag: []string{}},
-		"facility":   {syslog.ConfigFieldFacility: "local8"},
-		"facility ":  {syslog.ConfigFieldFacility: 1},
-	} {
-		t.Run("should refuse an invalid "+name, func(t *testing.T) {
-			_, err := creator(t, newApp(t, nil, syslog.NewBundle())).Create(streamConfig(fields))
-			testutil.Error(t, err, syslog.ErrInvalidField,
-				"unable to create syslog log stream: invalid syslog log stream field",
-				map[string]any{syslog.ErrorFieldID: "s", syslog.ErrorFieldField: strings.TrimSpace(name)})
-		})
-	}
+	t.Run("should refuse an invalid field", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			field  string
+			fields container.Bag
+		}{
+			{"level out of range", "level", container.Bag{syslog.ConfigFieldLevel: 9}},
+			{"channels not a list", "channels", container.Bag{syslog.ConfigFieldChannels: 1}},
+			{"empty serializer", "serializer", container.Bag{syslog.ConfigFieldSerializer: ""}},
+			{"network not a string", "network", container.Bag{syslog.ConfigFieldNetwork: 1}},
+			{"address not a string", "address", container.Bag{syslog.ConfigFieldAddress: true}},
+			{"tag not a string", "tag", container.Bag{syslog.ConfigFieldTag: []string{}}},
+			{"unknown facility", "facility", container.Bag{syslog.ConfigFieldFacility: "local8"}},
+			{"facility not a string", "facility", container.Bag{syslog.ConfigFieldFacility: 1}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := creator(t, newApp(t, nil, syslog.NewBundle())).Create(streamConfig(tc.fields))
+				testutil.Error(t, err, syslog.ErrInvalidField,
+					"unable to create syslog log stream: invalid syslog log stream field",
+					map[string]any{syslog.ErrorFieldID: "s", syslog.ErrorFieldField: tc.field})
+			})
+		}
+	})
 
 	t.Run("should fail for an unknown serializer", func(t *testing.T) {
 		_, err := creator(t, newApp(t, nil, syslog.NewBundle())).Create(

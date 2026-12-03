@@ -4,11 +4,43 @@ package syslog
 
 import (
 	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/log"
 	"github.com/cjdias/flam-in-go/pkg/flam/log/serializers/stringify"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.log.streams.syslog"
+
+// Configuration paths of the values taken by the fields missing from a
+// stream configuration.
+const (
+	// DefaultLevelConfigPath is the path of the default of
+	// [ConfigFieldLevel], "info" unless changed.
+	DefaultLevelConfigPath = log.StreamDefaultsConfigPath + ".syslog.level"
+
+	// DefaultSerializerConfigPath is the path of the default of
+	// [ConfigFieldSerializer], the serializer of
+	// [github.com/cjdias/flam-in-go/pkg/flam/log/serializers/stringify.Id]
+	// unless changed.
+	DefaultSerializerConfigPath = log.StreamDefaultsConfigPath + ".syslog.serializer"
+
+	// DefaultNetworkConfigPath is the path of the default of
+	// [ConfigFieldNetwork], unset unless configured, then the local
+	// daemon.
+	DefaultNetworkConfigPath = log.StreamDefaultsConfigPath + ".syslog.network"
+
+	// DefaultAddressConfigPath is the path of the default of
+	// [ConfigFieldAddress], unset unless configured, then empty.
+	DefaultAddressConfigPath = log.StreamDefaultsConfigPath + ".syslog.address"
+
+	// DefaultTagConfigPath is the path of the default of [ConfigFieldTag],
+	// unset unless configured, then the name of the program.
+	DefaultTagConfigPath = log.StreamDefaultsConfigPath + ".syslog.tag"
+
+	// DefaultFacilityConfigPath is the path of the default of
+	// [ConfigFieldFacility], "user" unless changed.
+	DefaultFacilityConfigPath = log.StreamDefaultsConfigPath + ".syslog.facility"
+)
 
 // Driver is the driver name of the syslog streams, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -50,37 +82,6 @@ const (
 	// "auth", "syslog", "lpr", "news", "uucp", "cron", "authpriv", "ftp",
 	// or "local0" to "local7".
 	ConfigFieldFacility = "facility"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// stream configuration.
-const (
-	// DefaultLevelConfigPath is the path of the default of
-	// [ConfigFieldLevel], "info" unless changed.
-	DefaultLevelConfigPath = "flam.log.defaults.streams.syslog.level"
-
-	// DefaultSerializerConfigPath is the path of the default of
-	// [ConfigFieldSerializer], the serializer of
-	// [github.com/cjdias/flam-in-go/pkg/flam/log/serializers/stringify.Id]
-	// unless changed.
-	DefaultSerializerConfigPath = "flam.log.defaults.streams.syslog.serializer"
-
-	// DefaultNetworkConfigPath is the path of the default of
-	// [ConfigFieldNetwork], unset unless configured, then the local
-	// daemon.
-	DefaultNetworkConfigPath = "flam.log.defaults.streams.syslog.network"
-
-	// DefaultAddressConfigPath is the path of the default of
-	// [ConfigFieldAddress], unset unless configured, then empty.
-	DefaultAddressConfigPath = "flam.log.defaults.streams.syslog.address"
-
-	// DefaultTagConfigPath is the path of the default of [ConfigFieldTag],
-	// unset unless configured, then the name of the program.
-	DefaultTagConfigPath = "flam.log.defaults.streams.syslog.tag"
-
-	// DefaultFacilityConfigPath is the path of the default of
-	// [ConfigFieldFacility], "user" unless changed.
-	DefaultFacilityConfigPath = "flam.log.defaults.streams.syslog.facility"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.

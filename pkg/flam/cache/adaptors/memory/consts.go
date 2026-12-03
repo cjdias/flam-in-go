@@ -2,10 +2,26 @@ package memory
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/cache"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.cache.adaptors.memory"
+
+// Configuration paths of the values taken by the fields missing from an
+// adaptor configuration.
+const (
+	// DefaultMaxEntriesConfigPath is the path of the default of
+	// [ConfigFieldMaxEntries], unset unless configured, then taking
+	// [DefaultMaxEntries].
+	DefaultMaxEntriesConfigPath = cache.AdaptorDefaultsConfigPath + ".memory.max_entries"
+
+	// DefaultSweepPeriodConfigPath is the path of the default of
+	// [ConfigFieldSweepPeriod], unset unless configured, then taking
+	// [DefaultSweepPeriod].
+	DefaultSweepPeriodConfigPath = cache.AdaptorDefaultsConfigPath + ".memory.sweep_period"
+)
 
 // Driver is the driver name of the memory adaptors, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -25,20 +41,6 @@ const (
 	// writes sweep the expired values, a time.Duration or a string such as
 	// "1m", zero disabling the sweep.
 	ConfigFieldSweepPeriod = "sweep_period"
-)
-
-// Configuration paths of the values taken by the fields missing from an
-// adaptor configuration.
-const (
-	// DefaultMaxEntriesConfigPath is the path of the default of
-	// [ConfigFieldMaxEntries], unset unless configured, then taking
-	// [DefaultMaxEntries].
-	DefaultMaxEntriesConfigPath = "flam.cache.defaults.adaptors.memory.max_entries"
-
-	// DefaultSweepPeriodConfigPath is the path of the default of
-	// [ConfigFieldSweepPeriod], unset unless configured, then taking
-	// [DefaultSweepPeriod].
-	DefaultSweepPeriodConfigPath = "flam.cache.defaults.adaptors.memory.sweep_period"
 )
 
 // Built-in defaults of the fields missing from an adaptor configuration

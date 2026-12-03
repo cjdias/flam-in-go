@@ -106,84 +106,112 @@ func configValue(t *testing.T, a flam.IApp, path string) any {
 }
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "DefaultStartTimeout", funit.DefaultStartTimeout, 10*time.Second)
-	testutil.Equal(t, "DefaultStopTimeout", funit.DefaultStopTimeout, 10*time.Second)
-	testutil.Equal(t, "DefaultPublishedTimeout", funit.DefaultPublishedTimeout, time.Second)
-	testutil.Equal(t, "DefaultConfigParser", funit.DefaultConfigParser, "yaml")
-	for name, tc := range map[string][2]string{
-		"ErrorFieldStage":   {funit.ErrorFieldStage, "stage"},
-		"ErrorFieldFile":    {funit.ErrorFieldFile, "file"},
-		"ErrorFieldParser":  {funit.ErrorFieldParser, "parser"},
-		"ErrorFieldProcess": {funit.ErrorFieldProcess, "process"},
-		"ErrorFieldTimeout": {funit.ErrorFieldTimeout, "timeout"},
-		"StageConfig":       {funit.StageConfig, "config"},
-		"StageBoot":         {funit.StageBoot, "boot"},
-		"StageArrange":      {funit.StageArrange, "arrange"},
-		"StageRun":          {funit.StageRun, "run"},
-		"StageAct":          {funit.StageAct, "act"},
-		"StageAssert":       {funit.StageAssert, "assert"},
-		"StageStop":         {funit.StageStop, "stop"},
-		"StageTeardown":     {funit.StageTeardown, "teardown"},
-	} {
-		testutil.Equal(t, name, tc[0], tc[1])
-	}
-	for name, err := range map[string]error{
-		"ErrNilApp": funit.ErrNilApp, "ErrNilTest": funit.ErrNilTest, "ErrInvalidStage": funit.ErrInvalidStage,
-		"ErrRan": funit.ErrRan, "ErrConfig": funit.ErrConfig, "ErrProcess": funit.ErrProcess,
-		"ErrBoot": funit.ErrBoot, "ErrStage": funit.ErrStage, "ErrRun": funit.ErrRun,
-		"ErrStartTimeout": funit.ErrStartTimeout, "ErrStopTimeout": funit.ErrStopTimeout,
-		"ErrNotRunning": funit.ErrNotRunning, "ErrRollback": funit.ErrRollback,
-	} {
-		if err == nil {
-			t.Errorf("%s = nil", name)
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "DefaultStartTimeout", funit.DefaultStartTimeout, 10*time.Second)
+		testutil.Equal(t, "DefaultStopTimeout", funit.DefaultStopTimeout, 10*time.Second)
+		testutil.Equal(t, "DefaultPublishedTimeout", funit.DefaultPublishedTimeout, time.Second)
+		testutil.Equal(t, "DefaultConfigParser", funit.DefaultConfigParser, "yaml")
+		for _, tc := range []struct{ name, got, want string }{
+			{"ErrorFieldStage", funit.ErrorFieldStage, "stage"},
+			{"ErrorFieldFile", funit.ErrorFieldFile, "file"},
+			{"ErrorFieldParser", funit.ErrorFieldParser, "parser"},
+			{"ErrorFieldProcess", funit.ErrorFieldProcess, "process"},
+			{"ErrorFieldTimeout", funit.ErrorFieldTimeout, "timeout"},
+			{"StageConfig", funit.StageConfig, "config"},
+			{"StageBoot", funit.StageBoot, "boot"},
+			{"StageArrange", funit.StageArrange, "arrange"},
+			{"StageRun", funit.StageRun, "run"},
+			{"StageAct", funit.StageAct, "act"},
+			{"StageAssert", funit.StageAssert, "assert"},
+			{"StageStop", funit.StageStop, "stop"},
+			{"StageTeardown", funit.StageTeardown, "teardown"},
+		} {
+			testutil.Equal(t, tc.name, tc.got, tc.want)
 		}
-	}
+	})
+
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			err  error
+		}{
+			{"ErrNilApp", funit.ErrNilApp},
+			{"ErrNilTest", funit.ErrNilTest},
+			{"ErrInvalidStage", funit.ErrInvalidStage},
+			{"ErrRan", funit.ErrRan},
+			{"ErrConfig", funit.ErrConfig},
+			{"ErrProcess", funit.ErrProcess},
+			{"ErrBoot", funit.ErrBoot},
+			{"ErrStage", funit.ErrStage},
+			{"ErrRun", funit.ErrRun},
+			{"ErrStartTimeout", funit.ErrStartTimeout},
+			{"ErrStopTimeout", funit.ErrStopTimeout},
+			{"ErrNotRunning", funit.ErrNotRunning},
+			{"ErrRollback", funit.ErrRollback},
+		} {
+			if tc.err == nil {
+				t.Errorf("%s = nil", tc.name)
+			}
+		}
+	})
 }
 
 func Test_NewRunner(t *testing.T) {
-	a := newApp(t, nil)
-	var nilT *testing.T
-	for name, tc := range map[string]struct {
-		app      flam.IApp
-		t        testing.TB
-		sentinel error
-	}{
-		"nil app":  {nil, t, funit.ErrNilApp},
-		"nil test": {a, nil, funit.ErrNilTest},
-		"nil *T":   {a, nilT, funit.ErrNilTest},
-	} {
-		r, err := funit.NewRunner(tc.app, tc.t)
-		testutil.Equal(t, name+" runner", r, (*funit.Runner)(nil))
-		if !errors.Is(err, tc.sentinel) {
-			t.Errorf("%s: NewRunner() = %v, want %v", name, err, tc.sentinel)
+	t.Run("should refuse a nil application or test", func(t *testing.T) {
+		a := newApp(t, nil)
+		var nilT *testing.T
+		for _, tc := range []struct {
+			name     string
+			app      flam.IApp
+			t        testing.TB
+			sentinel error
+		}{
+			{"nil app", nil, t, funit.ErrNilApp},
+			{"nil test", a, nil, funit.ErrNilTest},
+			{"nil *T", a, nilT, funit.ErrNilTest},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r, err := funit.NewRunner(tc.app, tc.t)
+				testutil.Equal(t, "runner", r, (*funit.Runner)(nil))
+				if !errors.Is(err, tc.sentinel) {
+					t.Errorf("NewRunner() = %v, want %v", err, tc.sentinel)
+				}
+			})
 		}
-	}
+	})
 
-	r, _ := newRunner(t, a)
-	testutil.Equal(t, "PubSub()", r.PubSub(), nil)
-	testutil.Equal(t, "Tx()", r.Tx() == nil, true)
-	testutil.Equal(t, "Connection()", r.Connection(), nil)
-	testutil.Equal(t, "Redis()", r.Redis(), nil)
-	testutil.Equal(t, "Published()", r.Published(), []funit.Published{})
+	t.Run("should start without pubsub, transaction, connections nor messages", func(t *testing.T) {
+		r, _ := newRunner(t, newApp(t, nil))
+		testutil.Equal(t, "PubSub()", r.PubSub(), nil)
+		testutil.Equal(t, "Tx()", r.Tx() == nil, true)
+		testutil.Equal(t, "Connection()", r.Connection(), nil)
+		testutil.Equal(t, "Redis()", r.Redis(), nil)
+		testutil.Equal(t, "Published()", r.Published(), []funit.Published{})
+	})
 }
 
 func Test_Runner_Builders(t *testing.T) {
-	var nilFunc func()
-	for name, build := range map[string]func(r *funit.Runner){
-		"empty arrange id":   func(r *funit.Runner) { r.WithArrange("", func() {}) },
-		"arrange non func":   func(r *funit.Runner) { r.WithArrange("a", 1) },
-		"nil act":            func(r *funit.Runner) { r.WithAct(nil) },
-		"nil func assert":    func(r *funit.Runner) { r.WithAssert("a", nilFunc) },
-		"empty teardown id":  func(r *funit.Runner) { r.WithTeardown("", func() {}) },
-		"first error stands": func(r *funit.Runner) { r.WithAct(1).WithAct(2) },
-	} {
-		t.Run("should refuse a "+name, func(t *testing.T) {
-			r, ft := newRunner(t, newApp(t, nil))
-			build(r)
-			err := r.Run()
-			runError(t, err, ft, funit.ErrInvalidStage)
-		})
-	}
+	t.Run("should refuse an invalid stage", func(t *testing.T) {
+		var nilFunc func()
+		for _, tc := range []struct {
+			name  string
+			build func(r *funit.Runner)
+		}{
+			{"empty arrange id", func(r *funit.Runner) { r.WithArrange("", func() {}) }},
+			{"arrange non func", func(r *funit.Runner) { r.WithArrange("a", 1) }},
+			{"nil act", func(r *funit.Runner) { r.WithAct(nil) }},
+			{"nil func assert", func(r *funit.Runner) { r.WithAssert("a", nilFunc) }},
+			{"empty teardown id", func(r *funit.Runner) { r.WithTeardown("", func() {}) }},
+			{"first error stands", func(r *funit.Runner) { r.WithAct(1).WithAct(2) }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r, ft := newRunner(t, newApp(t, nil))
+				tc.build(r)
+				err := r.Run()
+				runError(t, err, ft, funit.ErrInvalidStage)
+			})
+		}
+	})
 
 	t.Run("should ignore the timeouts of 0 or less and a nil logger", func(t *testing.T) {
 		r, ft := newRunner(t, newApp(t, nil))
@@ -233,36 +261,39 @@ func Test_Runner_Stages(t *testing.T) {
 		}
 	})
 
-	for name, tc := range map[string]struct {
-		build func(r *funit.Runner, calls *[]string)
-		want  []string
-	}{
-		"arrange": {func(r *funit.Runner, calls *[]string) {
-			r.WithArrange("a", func() error { return errBoom }).
-				WithAct(func() { *calls = append(*calls, "act") })
-		}, []string{"teardown"}},
-		"act": {func(r *funit.Runner, calls *[]string) {
-			r.WithAct(func() error { return errBoom }).
-				WithAssert("s", func() { *calls = append(*calls, "assert") })
-		}, []string{"teardown"}},
-		"assert": {func(r *funit.Runner, calls *[]string) {
-			r.WithAssert("s1", func() error { return errBoom }).
-				WithAssert("s2", func() { *calls = append(*calls, "s2") })
-		}, []string{"teardown"}},
-	} {
-		t.Run("should stop at a failing "+name+", tearing down", func(t *testing.T) {
-			r, ft := newRunner(t, newApp(t, nil))
-			var calls []string
-			tc.build(r, &calls)
-			r.WithLogger(funit.NewLogger(ft)).WithTeardown("t", func() { calls = append(calls, "teardown") })
-			err := r.Run()
-			runError(t, err, ft, funit.ErrStage)
-			if !errors.Is(err, errBoom) {
-				t.Errorf("Run() = %v, want errBoom", err)
-			}
-			testutil.Equal(t, "calls", calls, tc.want)
-		})
-	}
+	t.Run("should stop at a failing stage, tearing down", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			build func(r *funit.Runner, calls *[]string)
+			want  []string
+		}{
+			{"arrange", func(r *funit.Runner, calls *[]string) {
+				r.WithArrange("a", func() error { return errBoom }).
+					WithAct(func() { *calls = append(*calls, "act") })
+			}, []string{"teardown"}},
+			{"act", func(r *funit.Runner, calls *[]string) {
+				r.WithAct(func() error { return errBoom }).
+					WithAssert("s", func() { *calls = append(*calls, "assert") })
+			}, []string{"teardown"}},
+			{"assert", func(r *funit.Runner, calls *[]string) {
+				r.WithAssert("s1", func() error { return errBoom }).
+					WithAssert("s2", func() { *calls = append(*calls, "s2") })
+			}, []string{"teardown"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r, ft := newRunner(t, newApp(t, nil))
+				var calls []string
+				tc.build(r, &calls)
+				r.WithLogger(funit.NewLogger(ft)).WithTeardown("t", func() { calls = append(calls, "teardown") })
+				err := r.Run()
+				runError(t, err, ft, funit.ErrStage)
+				if !errors.Is(err, errBoom) {
+					t.Errorf("Run() = %v, want errBoom", err)
+				}
+				testutil.Equal(t, "calls", calls, tc.want)
+			})
+		}
+	})
 
 	t.Run("should tear down a panicking act", func(t *testing.T) {
 		r, _ := newRunner(t, newApp(t, nil))
@@ -318,23 +349,25 @@ func Test_Runner_Config(t *testing.T) {
 		testutil.Equal(t, "removed", configValue(t, a, "app.name"), nil)
 	})
 
-	for name, tc := range map[string]struct {
-		file, parser string
-	}{
-		"missing file":   {filepath.Join(dir, "none.yaml"), "yaml"},
-		"unknown parser": {yamlFile, "toml"},
-		"invalid file":   {badFile, "yaml"},
-		"unparsable":     {yamlFile, "json"},
-	} {
-		t.Run("should fail with a "+name, func(t *testing.T) {
-			r, ft := newRunner(t, newApp(t, nil))
-			err := r.WithLogger(funit.NewLogger(ft)).WithConfig(tc.file, 0, tc.parser).Run()
-			runError(t, err, ft, funit.ErrConfig)
-			var e *flam.Error
-			errors.As(err, &e)
-			testutil.Equal(t, "file", e.Context()[funit.ErrorFieldFile], tc.file)
-		})
-	}
+	t.Run("should fail with a configuration file that cannot be read", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, file, parser string
+		}{
+			{"missing file", filepath.Join(dir, "none.yaml"), "yaml"},
+			{"unknown parser", yamlFile, "toml"},
+			{"invalid file", badFile, "yaml"},
+			{"unparsable", yamlFile, "json"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r, ft := newRunner(t, newApp(t, nil))
+				err := r.WithLogger(funit.NewLogger(ft)).WithConfig(tc.file, 0, tc.parser).Run()
+				runError(t, err, ft, funit.ErrConfig)
+				var e *flam.Error
+				errors.As(err, &e)
+				testutil.Equal(t, "file", e.Context()[funit.ErrorFieldFile], tc.file)
+			})
+		}
+	})
 
 	t.Run("should read a file with the default parser for an empty id", func(t *testing.T) {
 		a := newApp(t, nil)
@@ -503,16 +536,24 @@ func Test_Runner_Processes(t *testing.T) {
 		testutil.Equal(t, "closes", api.closes.Load(), int32(1))
 	})
 
-	for name, active := range map[string]bool{"inactive": false, "active": true} {
-		t.Run("should leave an "+name+" process "+name, func(t *testing.T) {
-			a := processApp(t, active, newProcess("api"))
-			r, _ := newRunner(t, a)
-			testutil.NoError(t, r.WithProcess("api").Run())
-			var got bool
-			testutil.NoError(t, a.Invoke(func(k flam.IKennel) { got = k.IsActive("api") }))
-			testutil.Equal(t, "active", got, active)
-		})
-	}
+	t.Run("should leave a process as active as it was before the run", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			active bool
+		}{
+			{"inactive", false},
+			{"active", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				a := processApp(t, tc.active, newProcess("api"))
+				r, _ := newRunner(t, a)
+				testutil.NoError(t, r.WithProcess("api").Run())
+				var got bool
+				testutil.NoError(t, a.Invoke(func(k flam.IKennel) { got = k.IsActive("api") }))
+				testutil.Equal(t, "active", got, tc.active)
+			})
+		}
+	})
 
 	t.Run("should deactivate the processes when the arrange fails", func(t *testing.T) {
 		a := processApp(t, false, newProcess("api"))
@@ -522,6 +563,24 @@ func Test_Runner_Processes(t *testing.T) {
 		var got bool
 		testutil.NoError(t, a.Invoke(func(k flam.IKennel) { got = k.IsActive("api") }))
 		testutil.Equal(t, "active", got, false)
+	})
+
+	t.Run("should fail when a process activated cannot be deactivated", func(t *testing.T) {
+		// the kennel of the watchdog refuses a deactivation only while it
+		// runs, which it no longer does once the run of the application
+		// ended, so that only a kennel of the test's own can refuse it
+		k := newRefusingKennel(newProcess("api"))
+		a := newApp(t, nil, kennelBundle{k})
+		testutil.NoError(t, a.Provide(func() flam.IKennel { return k }))
+		r, ft := newRunner(t, a)
+		err := r.WithProcess("api").Run()
+		runError(t, err, ft, funit.ErrProcess)
+		if !errors.Is(err, errBoom) {
+			t.Errorf("Run() = %v, want errBoom", err)
+		}
+		var e *flam.Error
+		errors.As(err, &e)
+		testutil.Equal(t, "process", e.Context()[funit.ErrorFieldProcess], "api")
 	})
 
 	t.Run("should fail when the run of the application fails once stopped", func(t *testing.T) {
@@ -558,6 +617,48 @@ func (p *closeFailing) Run(ctx context.Context) error {
 func (p *closeFailing) Close() error {
 	_ = p.process.Close()
 	return errBoom
+}
+
+// refusingKennel is a kennel running its process until closed, and
+// refusing to deactivate it.
+type refusingKennel struct {
+	flam.IKennel
+
+	process *process
+	closed  chan struct{}
+	once    sync.Once
+}
+
+// newRefusingKennel returns the kennel of the process, already running.
+func newRefusingKennel(p *process) *refusingKennel {
+	p.running = true
+	return &refusingKennel{process: p, closed: make(chan struct{})}
+}
+
+func (k *refusingKennel) IsActive(string) bool { return false }
+
+func (k *refusingKennel) Activate(string) error { return nil }
+
+func (k *refusingKennel) Deactivate(string) error { return errBoom }
+
+func (k *refusingKennel) IsRunning() bool { return true }
+
+func (k *refusingKennel) Process(string) (flam.IWatchdogProcess, bool) { return k.process, true }
+
+func (k *refusingKennel) Close() error {
+	k.once.Do(func() { close(k.closed) })
+	return nil
+}
+
+// kennelBundle is a bundle whose run lasts until its kennel is closed.
+type kennelBundle struct{ kennel *refusingKennel }
+
+func (kennelBundle) Id() string               { return "kennel" }
+func (kennelBundle) Register(flam.IApp) error { return nil }
+func (kennelBundle) Boot(flam.IApp) error     { return nil }
+func (b kennelBundle) Run(flam.IApp) error {
+	<-b.kennel.closed
+	return nil
 }
 
 func Test_Runner_Signals(t *testing.T) {
@@ -615,7 +716,7 @@ func Test_Runner_Signals(t *testing.T) {
 		testutil.Equal(t, "failures", ft.failures(), []string{})
 	})
 
-	t.Run("should take the pub/sub", func(t *testing.T) {
+	t.Run("should take the pubsub", func(t *testing.T) {
 		r, _ := newRunner(t, newApp(t, nil))
 		testutil.NoError(t, r.WithArrangePubSub().WithAct(func(ps flam.IPubSub[string, string]) {
 			testutil.Equal(t, "PubSub()", r.PubSub(), ps)
@@ -703,23 +804,28 @@ func Test_Runner_Data(t *testing.T) {
 		testutil.Equal(t, "got", got, "v")
 	})
 
-	for name, build := range map[string]func(r *funit.Runner){
-		"unknown database": func(r *funit.Runner) { r.WithArrangeDatabase("none") },
-		"unknown redis":    func(r *funit.Runner) { r.WithArrangeRedis("none") },
-		"closed database": func(r *funit.Runner) {
-			r.WithArrange("close", func(f flam.IDatabaseConnectionFactory) error {
-				conn, _ := f.Get("main")
-				db, _ := conn.DB()
-				return db.Close()
-			}).WithArrangeDatabase("main")
-		},
-	} {
-		t.Run("should fail with an "+name, func(t *testing.T) {
-			r, ft := newRunner(t, dataApp(t))
-			build(r)
-			runError(t, r.Run(), ft, funit.ErrStage)
-		})
-	}
+	t.Run("should fail with a connection that cannot be taken", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			build func(r *funit.Runner)
+		}{
+			{"unknown database", func(r *funit.Runner) { r.WithArrangeDatabase("none") }},
+			{"unknown redis", func(r *funit.Runner) { r.WithArrangeRedis("none") }},
+			{"closed database", func(r *funit.Runner) {
+				r.WithArrange("close", func(f flam.IDatabaseConnectionFactory) error {
+					conn, _ := f.Get("main")
+					db, _ := conn.DB()
+					return db.Close()
+				}).WithArrangeDatabase("main")
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r, ft := newRunner(t, dataApp(t))
+				tc.build(r)
+				runError(t, r.Run(), ft, funit.ErrStage)
+			})
+		}
+	})
 }
 
 func Test_Runner_Asserts(t *testing.T) {
@@ -731,51 +837,73 @@ func Test_Runner_Asserts(t *testing.T) {
 		yes, no   = true, false
 		two       = int64(2)
 	)
-	for name, tc := range map[string]struct {
-		build func(r *funit.Runner)
-		fails bool
-	}{
-		"no error":                {func(r *funit.Runner) { r.WithAssertNoError(&nilErr) }, false},
-		"an error":                {func(r *funit.Runner) { r.WithAssertNoError(&boomErr) }, true},
-		"expected error":          {func(r *funit.Runner) { r.WithAssertError("e", &boomErr, errBoom) }, false},
-		"expected error and text": {func(r *funit.Runner) { r.WithAssertError("e", &boomErr, errBoom, "wrapped") }, false},
-		"missing error":           {func(r *funit.Runner) { r.WithAssertError("e", &nilErr, errBoom) }, true},
-		"other error":             {func(r *funit.Runner) { r.WithAssertError("e", &closedErr, errBoom) }, true},
-		"other text":              {func(r *funit.Runner) { r.WithAssertError("e", &boomErr, errBoom, "other") }, true},
-		"closed database":         {func(r *funit.Runner) { r.WithAssertDatabaseError(&closedErr) }, false},
-		"closed database text":    {func(r *funit.Runner) { r.WithAssertDatabaseError(&textErr) }, false},
-		"no database error":       {func(r *funit.Runner) { r.WithAssertDatabaseError(&nilErr) }, true},
-		"other database error":    {func(r *funit.Runner) { r.WithAssertDatabaseError(&boomErr) }, true},
-		"total":                   {func(r *funit.Runner) { r.WithAssertTotal(2, &two) }, false},
-		"other total":             {func(r *funit.Runner) { r.WithAssertTotal(3, &two) }, true},
-		"bool":                    {func(r *funit.Runner) { r.WithAssertBool(&yes, true) }, false},
-		"other bool":              {func(r *funit.Runner) { r.WithAssertBool(&no, true) }, true},
-	} {
-		t.Run(name, func(t *testing.T) {
+
+	t.Run("should pass when the assertion holds", func(t *testing.T) {
+		runAssertCases(t, false, []assertCase{
+			{"no error", func(r *funit.Runner) { r.WithAssertNoError(&nilErr) }},
+			{"expected error", func(r *funit.Runner) { r.WithAssertError("e", &boomErr, errBoom) }},
+			{"expected error and text", func(r *funit.Runner) { r.WithAssertError("e", &boomErr, errBoom, "wrapped") }},
+			{"closed database", func(r *funit.Runner) { r.WithAssertDatabaseError(&closedErr) }},
+			{"closed database text", func(r *funit.Runner) { r.WithAssertDatabaseError(&textErr) }},
+			{"total", func(r *funit.Runner) { r.WithAssertTotal(2, &two) }},
+			{"bool", func(r *funit.Runner) { r.WithAssertBool(&yes, true) }},
+		})
+	})
+
+	t.Run("should fail the test when the assertion does not hold", func(t *testing.T) {
+		runAssertCases(t, true, []assertCase{
+			{"an error", func(r *funit.Runner) { r.WithAssertNoError(&boomErr) }},
+			{"missing error", func(r *funit.Runner) { r.WithAssertError("e", &nilErr, errBoom) }},
+			{"other error", func(r *funit.Runner) { r.WithAssertError("e", &closedErr, errBoom) }},
+			{"other text", func(r *funit.Runner) { r.WithAssertError("e", &boomErr, errBoom, "other") }},
+			{"no database error", func(r *funit.Runner) { r.WithAssertDatabaseError(&nilErr) }},
+			{"other database error", func(r *funit.Runner) { r.WithAssertDatabaseError(&boomErr) }},
+			{"other total", func(r *funit.Runner) { r.WithAssertTotal(3, &two) }},
+			{"other bool", func(r *funit.Runner) { r.WithAssertBool(&no, true) }},
+		})
+	})
+}
+
+// assertCase is an assertion added to a runner.
+type assertCase struct {
+	name  string
+	build func(r *funit.Runner)
+}
+
+// runAssertCases runs every case in its own subtest, failing it unless the
+// run of the assertion failed the fake test as told.
+func runAssertCases(t *testing.T, fails bool, cases []assertCase) {
+	t.Helper()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			r, ft := newRunner(t, newApp(t, nil))
 			tc.build(r)
 			testutil.NoError(t, r.Run())
-			testutil.Equal(t, "failed", len(ft.failures()) == 1, tc.fails)
+			testutil.Equal(t, "failed", len(ft.failures()) == 1, fails)
 		})
 	}
 }
 
 func Test_Logger_NilTest(t *testing.T) {
-	var nilT *testing.T
-	l := funit.NewLogger(nilT)
-	l.Stage("arrange")
-	l.Step("arrange", "seed")
-	l.Error("arrange", "seed", errBoom)
+	t.Run("should log nothing without a test", func(t *testing.T) {
+		var nilT *testing.T
+		l := funit.NewLogger(nilT)
+		l.Stage("arrange")
+		l.Step("arrange", "seed")
+		l.Error("arrange", "seed", errBoom)
+	})
 }
 
 func Test_Logger(t *testing.T) {
-	ft := &fakeT{}
-	l := funit.NewLogger(ft)
-	l.Stage("arrange")
-	l.Step("arrange", "seed")
-	l.Error("arrange", "seed", errBoom)
-	l.Error("boot", "", errBoom)
-	testutil.Equal(t, "logs", ft.logs, []string{
-		"funit: arrange", "funit: arrange: seed", "funit: arrange: seed failed: boom", "funit: boot failed: boom",
+	t.Run("should log the stages, the steps and their errors", func(t *testing.T) {
+		ft := &fakeT{}
+		l := funit.NewLogger(ft)
+		l.Stage("arrange")
+		l.Step("arrange", "seed")
+		l.Error("arrange", "seed", errBoom)
+		l.Error("boot", "", errBoom)
+		testutil.Equal(t, "logs", ft.logs, []string{
+			"funit: arrange", "funit: arrange: seed", "funit: arrange: seed failed: boom", "funit: boot failed: boom",
+		})
 	})
 }

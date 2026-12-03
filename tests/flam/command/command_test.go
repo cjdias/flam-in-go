@@ -163,25 +163,36 @@ func flamError(t *testing.T, err, sentinel error, text string, ctx map[string]an
 }
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "CommandGroup", command.CommandGroup, "flam.command.commands")
-	testutil.Equal(t, "ArgsConfigPath", command.ArgsConfigPath, "flam.command.args")
-	testutil.Equal(t, "SignalsConfigPath", command.SignalsConfigPath, "flam.command.signals")
-	testutil.Equal(t, "OutputName", command.OutputName, "flam.command.output")
-	testutil.Equal(t, "HelpCommand", command.HelpCommand, "help")
-	testutil.Equal(t, "ErrorFieldCommand", command.ErrorFieldCommand, "command")
-	testutil.Equal(t, "ErrorFieldCommands", command.ErrorFieldCommands, "commands")
-	testutil.Equal(t, "ErrorFieldField", command.ErrorFieldField, "field")
-	for name, err := range map[string]error{
-		"ErrInvalidArgs":      command.ErrInvalidArgs,
-		"ErrNilCommand":       command.ErrNilCommand,
-		"ErrInvalidName":      command.ErrInvalidName,
-		"ErrDuplicateCommand": command.ErrDuplicateCommand,
-		"ErrUnknownCommand":   command.ErrUnknownCommand,
-	} {
-		if err == nil {
-			t.Errorf("%s = nil", name)
+	t.Run("should declare the group, the configuration paths and the names", func(t *testing.T) {
+		testutil.Equal(t, "CommandGroup", command.CommandGroup, "flam.command.commands")
+		testutil.Equal(t, "ArgsConfigPath", command.ArgsConfigPath, "flam.command.args")
+		testutil.Equal(t, "SignalsConfigPath", command.SignalsConfigPath, "flam.command.signals")
+		testutil.Equal(t, "OutputName", command.OutputName, "flam.command.output")
+		testutil.Equal(t, "HelpCommand", command.HelpCommand, "help")
+	})
+
+	t.Run("should declare the error fields", func(t *testing.T) {
+		testutil.Equal(t, "ErrorFieldCommand", command.ErrorFieldCommand, "command")
+		testutil.Equal(t, "ErrorFieldCommands", command.ErrorFieldCommands, "commands")
+		testutil.Equal(t, "ErrorFieldField", command.ErrorFieldField, "field")
+	})
+
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		for _, c := range []struct {
+			name string
+			err  error
+		}{
+			{"ErrInvalidArgs", command.ErrInvalidArgs},
+			{"ErrNilCommand", command.ErrNilCommand},
+			{"ErrInvalidName", command.ErrInvalidName},
+			{"ErrDuplicateCommand", command.ErrDuplicateCommand},
+			{"ErrUnknownCommand", command.ErrUnknownCommand},
+		} {
+			if c.err == nil {
+				t.Errorf("%s = nil", c.name)
+			}
 		}
-	}
+	})
 }
 
 func Test_Bundle(t *testing.T) {
@@ -260,17 +271,18 @@ func Test_Line(t *testing.T) {
 	})
 
 	t.Run("should fail with invalid arguments", func(t *testing.T) {
-		for name, value := range map[string]any{
-			"number":        5,
-			"list of other": []any{"hello", 1},
+		for _, c := range []struct {
+			name  string
+			value any
+		}{
+			{"number", 5},
+			{"list holding a non-string", []any{"hello", 1}},
 		} {
-			a, b := newApp(t, map[string]any{command.ArgsConfigPath: value}, nil)
-			ctx := map[string]any{command.ErrorFieldField: command.ArgsConfigPath}
-			text := "unable to read command line: invalid command line arguments"
-			t.Run(name+" boot", func(t *testing.T) {
+			t.Run(c.name, func(t *testing.T) {
+				a, b := newApp(t, map[string]any{command.ArgsConfigPath: c.value}, nil)
+				ctx := map[string]any{command.ErrorFieldField: command.ArgsConfigPath}
+				text := "unable to read command line: invalid command line arguments"
 				flamError(t, boot(a, b), command.ErrInvalidArgs, text, ctx)
-			})
-			t.Run(name+" run", func(t *testing.T) {
 				flamError(t, run(a, b), command.ErrInvalidArgs, text, ctx)
 			})
 		}
@@ -327,38 +339,43 @@ func Test_Run(t *testing.T) {
 	})
 
 	t.Run("should fail for an invalid command", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name     string
 			commands []flam.ICommand
 			sentinel error
 			text     string
 			ctx      map[string]any
 		}{
-			"nil": {
-				[]flam.ICommand{nil}, command.ErrNilCommand,
+			{
+				"nil command", []flam.ICommand{nil}, command.ErrNilCommand,
 				"unable to create command runner: nil command", map[string]any{},
 			},
-			"empty name": {
-				[]flam.ICommand{newCmd("")}, command.ErrInvalidName,
+			{
+				"typed nil command", []flam.ICommand{(*cmd)(nil)}, command.ErrNilCommand,
+				"unable to create command runner: nil command", map[string]any{},
+			},
+			{
+				"empty name", []flam.ICommand{newCmd("")}, command.ErrInvalidName,
 				"unable to create command runner: invalid command name", map[string]any{command.ErrorFieldCommand: ""},
 			},
-			"flag name": {
-				[]flam.ICommand{newCmd("-x")}, command.ErrInvalidName,
+			{
+				"flag name", []flam.ICommand{newCmd("-x")}, command.ErrInvalidName,
 				"unable to create command runner: invalid command name", map[string]any{command.ErrorFieldCommand: "-x"},
 			},
-			"spaced name": {
-				[]flam.ICommand{newCmd("a b")}, command.ErrInvalidName,
+			{
+				"spaced name", []flam.ICommand{newCmd("a b")}, command.ErrInvalidName,
 				"unable to create command runner: invalid command name", map[string]any{command.ErrorFieldCommand: "a b"},
 			},
-			"duplicate": {
-				[]flam.ICommand{newCmd("hello"), newCmd("hello")}, command.ErrDuplicateCommand,
+			{
+				"duplicate name", []flam.ICommand{newCmd("hello"), newCmd("hello")}, command.ErrDuplicateCommand,
 				"unable to create command runner: duplicate command name", map[string]any{command.ErrorFieldCommand: "hello"},
 			},
-			"help": {
-				[]flam.ICommand{newCmd("help")}, command.ErrDuplicateCommand,
+			{
+				"name of the help command", []flam.ICommand{newCmd("help")}, command.ErrDuplicateCommand,
 				"unable to create command runner: duplicate command name", map[string]any{command.ErrorFieldCommand: "help"},
 			},
 		} {
-			t.Run(name, func(t *testing.T) {
+			t.Run(tc.name, func(t *testing.T) {
 				a := testutil.NewApp()
 				b := command.NewBundle()
 				testutil.NoError(t, a.RegisterBundle(config.NewBundle()))
@@ -395,14 +412,20 @@ func Test_Help(t *testing.T) {
 	})
 
 	t.Run("should describe the named command", func(t *testing.T) {
-		for name, want := range map[string]string{
-			"hello": "Usage: hello [arguments]\n\nthe hello command\n",
-			"help":  "Usage: help [arguments]\n\nlist the commands, or describe the named one\n",
+		for _, c := range []struct {
+			name    string
+			command string
+			want    string
+		}{
+			{"provided command", "hello", "Usage: hello [arguments]\n\nthe hello command\n"},
+			{"help command", "help", "Usage: help [arguments]\n\nlist the commands, or describe the named one\n"},
 		} {
-			out := &bytes.Buffer{}
-			a, b := newApp(t, args("help", name, "ignored"), out, newCmd("hello"))
-			testutil.NoError(t, run(a, b))
-			testutil.Equal(t, name+" output", out.String(), want)
+			t.Run(c.name, func(t *testing.T) {
+				out := &bytes.Buffer{}
+				a, b := newApp(t, args("help", c.command, "ignored"), out, newCmd("hello"))
+				testutil.NoError(t, run(a, b))
+				testutil.Equal(t, "output", out.String(), c.want)
+			})
 		}
 	})
 
@@ -441,16 +464,24 @@ func Test_Signals(t *testing.T) {
 	}
 
 	t.Run("should cancel the context of the command on a signal", func(t *testing.T) {
-		for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
-			started := make(chan struct{}, 1)
-			a, b := newApp(t, args("wait"), nil, waiting(started, nil))
-			result := make(chan error, 1)
-			go func() { result <- run(a, b) }()
-			<-started
-			testutil.NoError(t, syscall.Kill(syscall.Getpid(), sig))
-			err := <-result
-			testutil.Error(t, err, context.Canceled, "unable to run command: context canceled",
-				map[string]any{command.ErrorFieldCommand: "wait"})
+		for _, c := range []struct {
+			name string
+			sig  syscall.Signal
+		}{
+			{"SIGINT", syscall.SIGINT},
+			{"SIGTERM", syscall.SIGTERM},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				started := make(chan struct{}, 1)
+				a, b := newApp(t, args("wait"), nil, waiting(started, nil))
+				result := make(chan error, 1)
+				go func() { result <- run(a, b) }()
+				<-started
+				testutil.NoError(t, syscall.Kill(syscall.Getpid(), c.sig))
+				err := <-result
+				testutil.Error(t, err, context.Canceled, "unable to run command: context canceled",
+					map[string]any{command.ErrorFieldCommand: "wait"})
+			})
 		}
 	})
 
@@ -478,8 +509,18 @@ func Test_Signals(t *testing.T) {
 		result := make(chan error, 1)
 		go func() { result <- run(a, b) }()
 		<-started
+		// the runner chose its signals before starting the command: a
+		// probe listening from now on tells when the signal was delivered,
+		// without making the runner listen to it.
+		probe := make(chan os.Signal, 1)
+		signal.Notify(probe, syscall.SIGTERM)
 		testutil.NoError(t, syscall.Kill(syscall.Getpid(), syscall.SIGTERM))
-		time.Sleep(50 * time.Millisecond)
+		select {
+		case <-probe:
+		case <-time.After(5 * time.Second):
+			t.Fatal("SIGTERM not delivered")
+		}
+		signal.Stop(probe)
 		close(release)
 		testutil.NoError(t, <-result)
 	})
@@ -505,23 +546,37 @@ func Test_Application(t *testing.T) {
 		return a, p, hello, out
 	}
 
-	for name, commandFirst := range map[string]bool{"command first": true, "watchdog first": false} {
-		t.Run("should run the command in place of the processes, "+name, func(t *testing.T) {
-			a, p, hello, out := newFullApp(t, args("hello", "x"), commandFirst)
-			testutil.NoError(t, a.Run())
-			testutil.Equal(t, "process runs", p.count(), 0)
-			testutil.Equal(t, "hello runs", hello.calls(), [][]string{{"x"}})
-			testutil.Equal(t, "output", out.String(), "hello ran\n")
-		})
-
-		t.Run("should run the processes without command, "+name, func(t *testing.T) {
-			a, p, hello, out := newFullApp(t, args(), commandFirst)
-			testutil.NoError(t, a.Run())
-			testutil.Equal(t, "process runs", p.count(), 1)
-			testutil.Equal(t, "hello runs", hello.calls(), [][]string(nil))
-			testutil.Equal(t, "output", out.String(), "")
-		})
+	orders := []struct {
+		name         string
+		commandFirst bool
+	}{
+		{"command bundle first", true},
+		{"watchdog bundle first", false},
 	}
+
+	t.Run("should run the command in place of the processes", func(t *testing.T) {
+		for _, o := range orders {
+			t.Run(o.name, func(t *testing.T) {
+				a, p, hello, out := newFullApp(t, args("hello", "x"), o.commandFirst)
+				testutil.NoError(t, a.Run())
+				testutil.Equal(t, "process runs", p.count(), 0)
+				testutil.Equal(t, "hello runs", hello.calls(), [][]string{{"x"}})
+				testutil.Equal(t, "output", out.String(), "hello ran\n")
+			})
+		}
+	})
+
+	t.Run("should run the processes without command", func(t *testing.T) {
+		for _, o := range orders {
+			t.Run(o.name, func(t *testing.T) {
+				a, p, hello, out := newFullApp(t, args(), o.commandFirst)
+				testutil.NoError(t, a.Run())
+				testutil.Equal(t, "process runs", p.count(), 1)
+				testutil.Equal(t, "hello runs", hello.calls(), [][]string(nil))
+				testutil.Equal(t, "output", out.String(), "")
+			})
+		}
+	})
 
 	t.Run("should fail to run an unknown command, without running the processes", func(t *testing.T) {
 		a, p, _, _ := newFullApp(t, args("nope"), true)

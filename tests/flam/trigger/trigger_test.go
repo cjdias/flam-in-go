@@ -95,13 +95,7 @@ func staysQuiet[T any](t *testing.T, name string, ch <-chan T) {
 
 func eventually(t *testing.T, name string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(patience)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s: condition never met", name)
-		}
-		runtime.Gosched()
-	}
+	testutil.Eventually(t, name, patience, cond)
 }
 
 func asFlamError(t *testing.T, err error) *flam.Error {
@@ -119,19 +113,22 @@ func asFlamError(t *testing.T, err error) *flam.Error {
 
 func Test_Declarations(t *testing.T) {
 	t.Run("should have the documented sentinel messages", func(t *testing.T) {
-		for err, text := range map[error]string{
-			trigger.ErrInvalidID:       "invalid trigger id",
-			trigger.ErrNilCallback:     "nil trigger callback",
-			trigger.ErrInvalidDelay:    "invalid trigger delay",
-			trigger.ErrInvalidSchedule: "invalid trigger schedule",
-			trigger.ErrClosed:          "trigger factory closed",
-			trigger.ErrDuplicateID:     "trigger id already in use",
-			trigger.ErrCallback:        "trigger callback failed",
-			trigger.ErrCallbackPanic:   "trigger callback panicked",
-			trigger.ErrCallbackExit:    "trigger callback exited",
+		for _, tc := range []struct {
+			err  error
+			text string
+		}{
+			{trigger.ErrInvalidID, "invalid trigger id"},
+			{trigger.ErrNilCallback, "nil trigger callback"},
+			{trigger.ErrInvalidDelay, "invalid trigger delay"},
+			{trigger.ErrInvalidSchedule, "invalid trigger schedule"},
+			{trigger.ErrClosed, "trigger factory closed"},
+			{trigger.ErrDuplicateID, "trigger id already in use"},
+			{trigger.ErrCallback, "trigger callback failed"},
+			{trigger.ErrCallbackPanic, "trigger callback panicked"},
+			{trigger.ErrCallbackExit, "trigger callback exited"},
 		} {
-			testutil.Equal(t, "sentinel", err.Error(), text)
-			testutil.Equal(t, "unwrap", errors.Unwrap(err), nil)
+			testutil.Equal(t, "sentinel", tc.err.Error(), tc.text)
+			testutil.Equal(t, "unwrap", errors.Unwrap(tc.err), nil)
 		}
 	})
 
@@ -315,14 +312,16 @@ func Test_Creation_Checks(t *testing.T) {
 
 			t.Run("should refuse the id of a running trigger of either kind", func(t *testing.T) {
 				for _, other := range creators {
-					f, _ := newFactory(t)
-					first, err := other.create(f, "a", delay, cb)
-					testutil.NoError(t, err)
+					t.Run(other.name, func(t *testing.T) {
+						f, _ := newFactory(t)
+						first, err := other.create(f, "a", delay, cb)
+						testutil.NoError(t, err)
 
-					_, err = c.create(f, "a", delay, cb)
-					testutil.Error(t, err, trigger.ErrDuplicateID, c.message+": trigger id already in use",
-						map[string]any{"id": "a"})
-					testutil.Equal(t, "IsRunning()", first.IsRunning(), true)
+						_, err = c.create(f, "a", delay, cb)
+						testutil.Error(t, err, trigger.ErrDuplicateID, c.message+": trigger id already in use",
+							map[string]any{"id": "a"})
+						testutil.Equal(t, "IsRunning()", first.IsRunning(), true)
+					})
 				}
 			})
 
@@ -501,16 +500,19 @@ func Test_Recurring(t *testing.T) {
 	})
 
 	t.Run("should keep firing after each kind of failure", func(t *testing.T) {
-		failures := map[string]func() error{
-			"error":  func() error { return errors.New("boom") },
-			"panic":  func() error { panic("boom") },
-			"goexit": func() error { runtime.Goexit(); return nil },
+		failures := []struct {
+			name string
+			fail func() error
+		}{
+			{"error", func() error { return errors.New("boom") }},
+			{"panic", func() error { panic("boom") }},
+			{"goexit", func() error { runtime.Goexit(); return nil }},
 		}
-		for name, fail := range failures {
-			t.Run(name, func(t *testing.T) {
+		for _, failure := range failures {
+			t.Run(failure.name, func(t *testing.T) {
 				f, clock := newFactory(t)
 				handler, reported := errorsTo()
-				cb, called := calls(fail)
+				cb, called := calls(failure.fail)
 				tr, err := f.NewRecurring("a", delay, cb, handler)
 				testutil.NoError(t, err)
 
@@ -824,11 +826,15 @@ func Test_Handlers(t *testing.T) {
 	})
 
 	t.Run("should skip a handler that panics or exits", func(t *testing.T) {
-		for name, bad := range map[string]flam.TriggerErrorHandler{
-			"panic":  func(error) { panic("handler") },
-			"goexit": func(error) { runtime.Goexit() },
+		for _, tc := range []struct {
+			name string
+			bad  flam.TriggerErrorHandler
+		}{
+			{"panic", func(error) { panic("handler") }},
+			{"goexit", func(error) { runtime.Goexit() }},
 		} {
-			t.Run(name, func(t *testing.T) {
+			bad := tc.bad
+			t.Run(tc.name, func(t *testing.T) {
 				f, clock := newFactory(t)
 				handler, reported := errorsTo()
 				cb, called := calls(func() error { return errors.New("boom") })

@@ -13,30 +13,65 @@ const (
 	// ConfigConfigPath is the configuration path holding one gorm
 	// configuration per configuration id, as read by the configuration
 	// factory.
-	ConfigConfigPath = "flam.database.configs"
+	ConfigConfigPath = bundleId + ".configs"
 
 	// ConfigCreatorGroup is the container group the configuration driver
 	// bundles provide their [flam.IDatabaseConfigCreator] in, collected by
 	// the configuration factory.
-	ConfigCreatorGroup = "flam.database.configs.creator"
+	ConfigCreatorGroup = bundleId + ".configs.creator"
 
 	// DialectConfigPath is the configuration path holding one dialect
 	// configuration per dialect id, as read by the dialect factory.
-	DialectConfigPath = "flam.database.dialects"
+	DialectConfigPath = bundleId + ".dialects"
+
+	// DialectDefaultsConfigPath is the configuration path holding the defaults
+	// of the fields of the dialect drivers, one entry per driver, set by their
+	// bundles.
+	DialectDefaultsConfigPath = bundleId + ".defaults.dialects"
 
 	// DialectCreatorGroup is the container group the dialect driver bundles
 	// provide their [flam.IDatabaseDialectCreator] in, collected by the
 	// dialect factory.
-	DialectCreatorGroup = "flam.database.dialects.creator"
+	DialectCreatorGroup = bundleId + ".dialects.creator"
 
 	// ConnectionConfigPath is the configuration path holding one connection
 	// configuration per connection id, as read by the connection factory.
-	ConnectionConfigPath = "flam.database.connections"
+	ConnectionConfigPath = bundleId + ".connections"
+
+	// ConnectionDefaultsConfigPath is the configuration path holding the defaults of the
+	// fields of the connections.
+	ConnectionDefaultsConfigPath = bundleId + ".defaults.connections"
 
 	// ConnectionCreatorGroup is the container group holding the
 	// [flam.IDatabaseConnectionCreator] values collected by the connection
 	// factory, among which the one of the bundle returned by [NewBundle].
-	ConnectionCreatorGroup = "flam.database.connections.creator"
+	ConnectionCreatorGroup = bundleId + ".connections.creator"
+)
+
+// Configuration paths of the values taken by the fields missing from a
+// connection configuration.
+const (
+	// DefaultDialectConfigPath is the path of the default of
+	// [ConfigFieldDialect], unset unless configured.
+	DefaultDialectConfigPath = ConnectionDefaultsConfigPath + ".dialect"
+
+	// DefaultConfigConfigPath is the path of the default of
+	// [ConfigFieldConfig], set by the bundle of
+	// [github.com/cjdias/flam-in-go/pkg/flam/database/configs/standard] to
+	// its configuration.
+	DefaultConfigConfigPath = ConnectionDefaultsConfigPath + ".config"
+
+	// DefaultPolicyConfigPath is the path of the default of
+	// [ConfigFieldPolicy], [PolicyRandom] unless configured.
+	DefaultPolicyConfigPath = ConnectionDefaultsConfigPath + ".policy"
+
+	// DefaultConnectRetriesConfigPath is the path of the default of
+	// [ConfigFieldConnectRetries], 0 unless configured.
+	DefaultConnectRetriesConfigPath = ConnectionDefaultsConfigPath + ".connect_retries"
+
+	// DefaultConnectRetryDelayConfigPath is the path of the default of
+	// [ConfigFieldConnectRetryDelay], one second unless configured.
+	DefaultConnectRetryDelayConfigPath = ConnectionDefaultsConfigPath + ".connect_retry_delay"
 )
 
 // Driver is the driver name of the connections created by the creator of
@@ -103,32 +138,6 @@ const (
 // ConnectRetryMaxDelay is the longest wait between two attempts to open a
 // connection, unless its [ConfigFieldConnectRetryDelay] is longer.
 const ConnectRetryMaxDelay = 30 * time.Second
-
-// Configuration paths of the values taken by the fields missing from a
-// connection configuration.
-const (
-	// DefaultDialectConfigPath is the path of the default of
-	// [ConfigFieldDialect], unset unless configured.
-	DefaultDialectConfigPath = "flam.database.defaults.connections.dialect"
-
-	// DefaultConfigConfigPath is the path of the default of
-	// [ConfigFieldConfig], set by the bundle of
-	// [github.com/cjdias/flam-in-go/pkg/flam/database/configs/standard] to
-	// its configuration.
-	DefaultConfigConfigPath = "flam.database.defaults.connections.config"
-
-	// DefaultPolicyConfigPath is the path of the default of
-	// [ConfigFieldPolicy], [PolicyRandom] unless configured.
-	DefaultPolicyConfigPath = "flam.database.defaults.connections.policy"
-
-	// DefaultConnectRetriesConfigPath is the path of the default of
-	// [ConfigFieldConnectRetries], 0 unless configured.
-	DefaultConnectRetriesConfigPath = "flam.database.defaults.connections.connect_retries"
-
-	// DefaultConnectRetryDelayConfigPath is the path of the default of
-	// [ConfigFieldConnectRetryDelay], one second unless configured.
-	DefaultConnectRetryDelayConfigPath = "flam.database.defaults.connections.connect_retry_delay"
-)
 
 // Defaults of the options of [Retry], taken by their zero values.
 const (

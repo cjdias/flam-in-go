@@ -24,12 +24,15 @@ func Test_Redis(t *testing.T) {
 		testutil.Equal(t, "FenceSuffix", redis.FenceSuffix, ":fence")
 		testutil.Equal(t, "ErrorFieldField", redis.ErrorFieldField, "field")
 		testutil.Equal(t, "ErrorFieldConnection", redis.ErrorFieldConnection, "connection")
-		for sentinel, text := range map[error]string{
-			redis.ErrInvalidField: "invalid redis locker field",
-			redis.ErrConnection:   "unable to get redis locker connection",
-			redis.ErrClock:        "unable to get redis locker clock",
+		for _, c := range []struct {
+			sentinel error
+			text     string
+		}{
+			{redis.ErrInvalidField, "invalid redis locker field"},
+			{redis.ErrConnection, "unable to get redis locker connection"},
+			{redis.ErrClock, "unable to get redis locker clock"},
 		} {
-			testutil.Equal(t, "sentinel", sentinel.Error(), text)
+			testutil.Equal(t, "sentinel", c.sentinel.Error(), c.text)
 		}
 	})
 
@@ -94,14 +97,20 @@ func Test_Redis(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for field, value := range map[string]any{
-			redis.ConfigFieldConnection:   "",
-			redis.ConfigFieldPrefix:       1,
-			lock.ConfigFieldRetryInterval: "x",
+		for _, c := range []struct {
+			name  string
+			field string
+			value any
+		}{
+			{"empty connection", redis.ConfigFieldConnection, ""},
+			{"non-string prefix", redis.ConfigFieldPrefix, 1},
+			{"unparsable retry interval", lock.ConfigFieldRetryInterval, "x"},
 		} {
-			_, err := newLocker(t, container.Bag{factory.ConfigFieldDriver: redis.Driver, field: value}, nil, testutil.NewClock(now), true)
-			testutil.Error(t, errors.Unwrap(err), redis.ErrInvalidField, "unable to create redis locker: invalid redis locker field",
-				map[string]any{lock.ErrorFieldID: "main", redis.ErrorFieldField: field})
+			t.Run(c.name, func(t *testing.T) {
+				_, err := newLocker(t, container.Bag{factory.ConfigFieldDriver: redis.Driver, c.field: c.value}, nil, testutil.NewClock(now), true)
+				testutil.Error(t, errors.Unwrap(err), redis.ErrInvalidField, "unable to create redis locker: invalid redis locker field",
+					map[string]any{lock.ErrorFieldID: "main", redis.ErrorFieldField: c.field})
+			})
 		}
 	})
 
@@ -160,6 +169,19 @@ func Test_Redis(t *testing.T) {
 			t.Fatal("the lock is lost before its ttl elapsed")
 		}
 		h.clock.Advance(time.Second)
+		waitLost(t, held)
+	})
+
+	t.Run("should lose a lock once its deadline passes while its automatic refresh hangs", func(t *testing.T) {
+		h := newHarness(t, redis.Driver, autoRefresh)
+		const short = 300 * time.Millisecond // a third of it refreshes, the rest bounding the hung refresh
+		held, ok, err := h.first.TryAcquire(context.Background(), "job", short)
+		testutil.NoError(t, err)
+		testutil.Equal(t, "acquired", ok, true)
+		waitTimers(t, h.clock, 1)
+		h.server.Lock() // the server no longer answers
+		defer h.server.Unlock()
+		h.clock.Advance(short / 3)
 		waitLost(t, held)
 	})
 

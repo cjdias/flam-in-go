@@ -2,10 +2,28 @@ package standard
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/client"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.client.breakers.standard"
+
+// Configuration paths of the values taken by the fields missing from a
+// circuit breaker configuration.
+const (
+	// DefaultFailureThresholdConfigPath is the path of the default of
+	// [ConfigFieldFailureThreshold], 5 unless set.
+	DefaultFailureThresholdConfigPath = client.BreakerDefaultsConfigPath + ".standard.failure_threshold"
+
+	// DefaultOpenTimeoutConfigPath is the path of the default of
+	// [ConfigFieldOpenTimeout], "30s" unless set.
+	DefaultOpenTimeoutConfigPath = client.BreakerDefaultsConfigPath + ".standard.open_timeout"
+
+	// DefaultHalfOpenRequestsConfigPath is the path of the default of
+	// [ConfigFieldHalfOpenRequests], 10 unless set.
+	DefaultHalfOpenRequestsConfigPath = client.BreakerDefaultsConfigPath + ".standard.half_open_requests"
+)
 
 const (
 	// Id is the id of the default circuit breaker configured by the bundle
@@ -33,22 +51,6 @@ const (
 	// requests let through by a half open circuit, all of which must
 	// succeed to close it, a positive whole number.
 	ConfigFieldHalfOpenRequests = "half_open_requests"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// circuit breaker configuration.
-const (
-	// DefaultFailureThresholdConfigPath is the path of the default of
-	// [ConfigFieldFailureThreshold], 5 unless set.
-	DefaultFailureThresholdConfigPath = "flam.client.defaults.breakers.standard.failure_threshold"
-
-	// DefaultOpenTimeoutConfigPath is the path of the default of
-	// [ConfigFieldOpenTimeout], "30s" unless set.
-	DefaultOpenTimeoutConfigPath = "flam.client.defaults.breakers.standard.open_timeout"
-
-	// DefaultHalfOpenRequestsConfigPath is the path of the default of
-	// [ConfigFieldHalfOpenRequests], 10 unless set.
-	DefaultHalfOpenRequestsConfigPath = "flam.client.defaults.breakers.standard.half_open_requests"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.

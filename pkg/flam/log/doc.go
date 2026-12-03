@@ -13,8 +13,9 @@
 // container, adds to the entries given with a context the fields the
 // extractors of the [ContextExtractorGroup] group extract from it, such
 // as the ids of its OpenTelemetry trace and span, extracted by the
-// extractor the bundle provides. It keeps its entries until flushed, then
-// writes them to the streams stored in the stream factory. When the application boots, the
+// extractor the bundle provides. It keeps its entries until flushed, up
+// to [MaxEntriesConfigPath], then writes them to the streams stored in
+// the stream factory. When the application boots, the
 // bundle creates the streams configured at [StreamConfigPath], unless
 // [BootConfigPath] holds false, and flushes the logger at the period
 // stored at [FlusherPeriodConfigPath], and a last time when the

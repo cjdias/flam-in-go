@@ -3,6 +3,7 @@ package converters
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"testing"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
@@ -78,26 +79,34 @@ func statuses(env flamenvelope.Envelope) []int {
 }
 
 func Test_Declarations(t *testing.T) {
-	for name, tc := range map[string][2]string{
-		"Id":                      {envelope.Id, "envelope"},
-		"Driver":                  {envelope.Driver, "flam.validator.converters.driver.envelope"},
-		"ConfigFieldStatus":       {envelope.ConfigFieldStatus, "status"},
-		"DefaultStatusConfigPath": {envelope.DefaultStatusConfigPath, "flam.validator.defaults.converters.envelope.status"},
-		"ContextFieldParam":       {envelope.ContextFieldParam, "param"},
-		"ErrorFieldID":            {envelope.ErrorFieldID, "id"},
-		"ErrorFieldField":         {envelope.ErrorFieldField, "field"},
-		"ErrorFieldStatus":        {envelope.ErrorFieldStatus, "status"},
-	} {
-		testutil.Equal(t, name, tc[0], tc[1])
-	}
-	for name, err := range map[string]error{
-		"ErrInvalidField":  envelope.ErrInvalidField,
-		"ErrInvalidStatus": envelope.ErrInvalidStatus,
-	} {
-		if err == nil {
-			t.Errorf("%s = nil", name)
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, c := range []struct{ name, got, want string }{
+			{"Id", envelope.Id, "envelope"},
+			{"Driver", envelope.Driver, "flam.validator.converters.driver.envelope"},
+			{"ConfigFieldStatus", envelope.ConfigFieldStatus, "status"},
+			{"DefaultStatusConfigPath", envelope.DefaultStatusConfigPath, "flam.validator.defaults.converters.envelope.status"},
+			{"ContextFieldParam", envelope.ContextFieldParam, "param"},
+			{"ErrorFieldID", envelope.ErrorFieldID, "id"},
+			{"ErrorFieldField", envelope.ErrorFieldField, "field"},
+			{"ErrorFieldStatus", envelope.ErrorFieldStatus, "status"},
+		} {
+			testutil.Equal(t, c.name, c.got, c.want)
 		}
-	}
+	})
+
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			err  error
+		}{
+			{"ErrInvalidField", envelope.ErrInvalidField},
+			{"ErrInvalidStatus", envelope.ErrInvalidStatus},
+		} {
+			if tc.err == nil {
+				t.Errorf("%s = nil", tc.name)
+			}
+		}
+	})
 }
 
 func Test_Bundles(t *testing.T) {
@@ -143,22 +152,26 @@ func Test_Bundles(t *testing.T) {
 func Test_NewConverter(t *testing.T) {
 	t.Run("should fail on a status out of the error range", func(t *testing.T) {
 		for _, status := range []int{0, 200, 399, 600} {
-			c, err := envelope.NewConverter("main", status)
-			testutil.Error(t, err, envelope.ErrInvalidStatus,
-				"unable to create envelope validation converter: invalid envelope validation converter status",
-				map[string]any{envelope.ErrorFieldID: "main", envelope.ErrorFieldStatus: status})
-			if c != nil {
-				t.Fatalf("NewConverter(%d) = %v, want nil", status, c)
-			}
+			t.Run(strconv.Itoa(status), func(t *testing.T) {
+				c, err := envelope.NewConverter("main", status)
+				testutil.Error(t, err, envelope.ErrInvalidStatus,
+					"unable to create envelope validation converter: invalid envelope validation converter status",
+					map[string]any{envelope.ErrorFieldID: "main", envelope.ErrorFieldStatus: status})
+				if c != nil {
+					t.Fatalf("NewConverter(%d) = %v, want nil", status, c)
+				}
+			})
 		}
 	})
 
 	t.Run("should convert with the status", func(t *testing.T) {
 		for _, status := range []int{400, 422, 599} {
-			c, err := envelope.NewConverter("main", status)
-			testutil.NoError(t, err)
-			testutil.Equal(t, "Id()", c.Id(), "main")
-			testutil.Equal(t, "Convert()", c.Convert(failures), any(envelope.Convert(status, failures)))
+			t.Run(strconv.Itoa(status), func(t *testing.T) {
+				c, err := envelope.NewConverter("main", status)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "Id()", c.Id(), "main")
+				testutil.Equal(t, "Convert()", c.Convert(failures), any(envelope.Convert(status, failures)))
+			})
 		}
 	})
 }
@@ -237,24 +250,29 @@ func Test_Creator(t *testing.T) {
 		testutil.Equal(t, "statuses", statuses(c.Convert(failures).(flamenvelope.Envelope)), []int{409, 409})
 	})
 
-	for name, values := range map[string]map[string]any{
-		"a status that is not an int": {
-			validator.ConverterConfigPath + ".envelope." + envelope.ConfigFieldStatus: "400",
-		},
-		"a default status that is not an int": {
-			envelope.DefaultStatusConfigPath: 400.0,
-		},
-	} {
-		t.Run("should fail on "+name, func(t *testing.T) {
-			_, err := newDriverConverter(t, envelope.Id, values)
-			var e *flam.Error
-			if !errors.Is(err, envelope.ErrInvalidField) || !errors.As(errors.Unwrap(err), &e) {
-				t.Fatalf("Get() = %v, want it to wrap ErrInvalidField", err)
-			}
-			testutil.Equal(t, "Error()", e.Error(), "unable to create envelope validation converter: invalid envelope validation converter field")
-			testutil.Context(t, e, map[string]any{envelope.ErrorFieldID: envelope.Id, envelope.ErrorFieldField: envelope.ConfigFieldStatus})
-		})
-	}
+	t.Run("should fail on a status that is not an int", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			values map[string]any
+		}{
+			{"configured status", map[string]any{
+				validator.ConverterConfigPath + ".envelope." + envelope.ConfigFieldStatus: "400",
+			}},
+			{"default status", map[string]any{
+				envelope.DefaultStatusConfigPath: 400.0,
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := newDriverConverter(t, envelope.Id, tc.values)
+				var e *flam.Error
+				if !errors.Is(err, envelope.ErrInvalidField) || !errors.As(errors.Unwrap(err), &e) {
+					t.Fatalf("Get() = %v, want it to wrap ErrInvalidField", err)
+				}
+				testutil.Equal(t, "Error()", e.Error(), "unable to create envelope validation converter: invalid envelope validation converter field")
+				testutil.Context(t, e, map[string]any{envelope.ErrorFieldID: envelope.Id, envelope.ErrorFieldField: envelope.ConfigFieldStatus})
+			})
+		}
+	})
 
 	t.Run("should fail on a status out of the error range", func(t *testing.T) {
 		_, err := newDriverConverter(t, envelope.Id, map[string]any{envelope.DefaultStatusConfigPath: 302})

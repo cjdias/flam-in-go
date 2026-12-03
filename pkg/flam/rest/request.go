@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -64,7 +65,7 @@ func DecodeQuery(
 // DecodeJSON decodes the JSON body of the request into the value. It fails
 // with ErrDecode, with [SourceBody] in its context, when the body, read
 // whole, is not a single JSON value of the type of the value, such as when
-// it is empty. A request body of no limit should be bounded beforehand,
+// it is empty, or holds anything but white space after the value. A request body of no limit should be bounded beforehand,
 // such as with [http.MaxBytesReader].
 func DecodeJSON(
 	req *http.Request,
@@ -76,14 +77,33 @@ func DecodeJSON(
 	}
 	decoder := json.NewDecoder(body)
 	if err := decoder.Decode(v); err != nil {
-		return newErrJoined(ErrDecode, decodeMessage, err).
-			With(ErrorFieldSource, SourceBody)
+		return newErrDecode(decodeMessage, SourceBody, err)
 	}
-	if decoder.More() {
-		return newErrJoined(ErrDecode, decodeMessage, errTrailingData).
-			With(ErrorFieldSource, SourceBody)
+	// anything but white space after the value, even a stray closing
+	// delimiter, which More does not tell, is trailing data, while a
+	// failure of the body, such as one exceeding its limit, is kept
+	_, err := decoder.Token()
+	var syntax *json.SyntaxError
+	switch {
+	case errors.Is(err, io.EOF):
+		return nil
+	case err == nil || errors.As(err, &syntax):
+		return newErrDecode(decodeMessage, SourceBody, errTrailingData)
 	}
-	return nil
+	return newErrDecode(decodeMessage, SourceBody, err)
+}
+
+// RequestBodyStatus returns the status of the answer to a request whose
+// body failed to be read or decoded with the error: 413 when the error
+// wraps an [*http.MaxBytesError], the body being longer than its limit,
+// such as the one of the bodylimit middleware, or 400 otherwise.
+func RequestBodyStatus(
+	err error,
+) int {
+	if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
+		return http.StatusRequestEntityTooLarge
+	}
+	return http.StatusBadRequest
 }
 
 // decodeMessage is the message of the errors returned by the decoding
@@ -103,8 +123,7 @@ func decode(
 	source string,
 ) error {
 	if err := decoder.Decode(v, values); err != nil {
-		return newErrJoined(ErrDecode, decodeMessage, err).
-			With(ErrorFieldSource, source)
+		return newErrDecode(decodeMessage, source, err)
 	}
 	return nil
 }

@@ -71,6 +71,25 @@ func WithNegativeTTL(
 	}
 }
 
+// WithLoadTimeout bounds the loading of an object, shared by the
+// concurrent Get calls missing its key, to the timeout, which must be
+// positive, from its start, the context given to the load function being
+// done once it elapsed. Once done, the key is forgotten, so that the next
+// Get calls load it again, even when the load function does not return.
+// Without it, the loading is bounded by the deadline of the context of the
+// Get call starting it, if any.
+func WithLoadTimeout(
+	timeout time.Duration,
+) LoaderOption {
+	return func(o *loaderOptions) {
+		if timeout <= 0 {
+			o.invalid(loaderOptionLoadTimeout)
+			return
+		}
+		o.loadTimeout = timeout
+	}
+}
+
 // WithFailClosed makes Get fail with the errors of the adaptor, instead of
 // loading the objects it fails to get, and returning the objects it fails
 // to store.
@@ -134,9 +153,9 @@ func NewLoader[T any](
 ) (*Loader[T], error) {
 	switch {
 	case value.IsNil(adaptor):
-		return nil, flam.NewWrappedError(ErrNilAdaptor, loaderNewMessage)
+		return nil, newErrNilAdaptor(loaderNewMessage)
 	case load == nil:
-		return nil, newErrLoader(ErrNilLoad, loaderNewMessage, adaptor.Id(), "")
+		return nil, newErrNilLoad(loaderNewMessage, adaptor.Id())
 	}
 	o := loaderOptions{now: time.Now}
 	for _, opt := range opts {
@@ -162,7 +181,7 @@ func NewLoader[T any](
 			return keys[0], nil
 		}
 	default:
-		return nil, newErrLoader(ErrNotKeyed, loaderNewMessage, adaptor.Id(), "")
+		return nil, newErrNotKeyed(loaderNewMessage, adaptor.Id())
 	}
 	return l, nil
 }
@@ -174,12 +193,21 @@ func NewLoader[T any](
 //
 // The concurrent Get calls of a loader missing the same key share one
 // call of the load function: the first one loads the object, in a
-// goroutine of its own, with its context, without its cancellation, and
-// the others wait for it, each until its own context is done. Before
-// loading, it gets the object from the cache again, so that a Get call
-// missing the key just before an other one stored it does not load it
-// again. Share one loader per adaptor and type, as the loaders do not
-// share their calls.
+// goroutine of its own, with its context, without its cancellation but
+// with its deadline, if any, bounded by [WithLoadTimeout], and the others
+// wait for it, each until its own context is done. Before loading, it
+// gets the object from the cache again, so that a Get call missing the
+// key just before an other one stored it does not load it again. Share
+// one loader per adaptor and type, as the loaders do not share their
+// calls.
+//
+// A loading runs as a cache fill, its context being marked by
+// [NewFillContext], so that an adaptor invalidating its values across
+// processes, such as those of
+// [github.com/cjdias/flam-in-go/pkg/flam/cache/adaptors/invalidating],
+// skips storing an object loaded before an invalidation of its key. As an
+// adaptor tracking no invalidation may still store such a stale object
+// for good, [WithTTL] is recommended along with any invalidation.
 //
 // By default, a loader fails open: an error of the adaptor getting an
 // object makes it load the object, and an error storing it makes it
@@ -221,17 +249,17 @@ func (l *Loader[T]) Get(
 ) error {
 	id := l.adaptor.Id()
 	if obj == nil {
-		return newErrLoader(ErrNilObject, loaderGetMessage, id, "")
+		return newErrNilObject(loaderGetMessage, id)
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	key, err := l.key(obj)
 	if err != nil {
-		return newErrLoader(err, loaderGetMessage, id, "")
+		return newErrWrapped(loaderGetMessage, id, "", err)
 	}
 	if l.isMissing(key) {
-		return newErrLoader(ErrNotFound, loaderGetMessage, id, key)
+		return newErrNotFound(loaderGetMessage, id, key)
 	}
 
 	found, err := l.adaptor.Get(ctx, obj)
@@ -246,11 +274,15 @@ func (l *Loader[T]) Get(
 
 	seed := *obj // copied here, as obj may change once Get returns
 	flight := l.flights.DoChan(key, func() (any, error) {
-		return l.fetch(context.WithoutCancel(ctx), key, &seed)
+		ctx, cancel := l.flightContext(ctx)
+		defer cancel()
+		stop := context.AfterFunc(ctx, func() { l.flights.Forget(key) }) // a load ignoring its context no longer holds the key
+		defer stop()
+		return l.fetch(NewFillContext(ctx), key, &seed)
 	})
 	select {
 	case <-ctx.Done():
-		return newErrLoader(ctx.Err(), loaderGetMessage, id, key)
+		return newErrWrapped(loaderGetMessage, id, key, ctx.Err())
 	case result := <-flight:
 		if result.Err != nil {
 			return result.Err
@@ -265,6 +297,7 @@ type loaderOptions struct {
 	ttl          time.Duration
 	jitter       time.Duration
 	negativeTTL  time.Duration
+	loadTimeout  time.Duration
 	failClosed   bool
 	onError      func(ctx context.Context, err error)
 	now          func() time.Time
@@ -288,6 +321,7 @@ const (
 	loaderOptionTTL          = "ttl"
 	loaderOptionJitter       = "jitter"
 	loaderOptionNegativeTTL  = "negative_ttl"
+	loaderOptionLoadTimeout  = "load_timeout"
 	loaderOptionClock        = "clock"
 	loaderOptionKeyGenerator = "key_generator"
 )
@@ -298,6 +332,25 @@ const (
 	loaderGetMessage   = "unable to get from cache loader"
 	loaderPanicMessage = "unable to load cache object"
 )
+
+// flightContext returns the context of the loading started by a Get call
+// of the context: the context without its cancellation, but with its
+// deadline, if any, or the load timeout from now, when sooner.
+func (l *Loader[T]) flightContext(
+	ctx context.Context,
+) (context.Context, context.CancelFunc) {
+	deadline, ok := ctx.Deadline()
+	if l.opts.loadTimeout > 0 {
+		if timeout := time.Now().Add(l.opts.loadTimeout); !ok || timeout.Before(deadline) {
+			deadline, ok = timeout, true
+		}
+	}
+	flight := context.WithoutCancel(ctx)
+	if !ok {
+		return flight, func() {}
+	}
+	return context.WithDeadline(flight, deadline)
+}
 
 // fetch gets the object of the key from the cache again, or else loads it
 // and stores it, returning it, or the error of the load function,
@@ -310,8 +363,7 @@ func (l *Loader[T]) fetch(
 	defer func() {
 		if r := recover(); r != nil {
 			result = nil
-			err = newErrLoader(ErrLoadPanic, loaderPanicMessage, l.adaptor.Id(), key).
-				With(ErrorFieldPanic, r)
+			err = newErrLoadPanic(loaderPanicMessage, l.adaptor.Id(), key, r)
 		}
 	}()
 

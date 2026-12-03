@@ -107,7 +107,7 @@ func Test_Tracing(t *testing.T) {
 		e := telemetryEnv(t, tel, container.Bag{standard.ConfigFieldBaseURL: base + "/v1/"})
 
 		ctx, parent := tel.provider.Tracer("test").Start(context.Background(), "parent")
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "items?q=1", nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "items?q=1&X-Amz-Signature=abc&api_key=k", nil)
 		testutil.NoError(t, err)
 		resp, err := e.client.Do(req)
 		testutil.NoError(t, err)
@@ -127,7 +127,7 @@ func Test_Tracing(t *testing.T) {
 		attrs := attributesOf(span)
 		testutil.Equal(t, "method", attrs["http.request.method"].AsString(), "GET")
 		testutil.Equal(t, "url", attrs["url.full"].AsString(),
-			strings.Replace(s.URL, "http://", "http://REDACTED:REDACTED@", 1)+"/v1/items?q=1")
+			strings.Replace(s.URL, "http://", "http://REDACTED:REDACTED@", 1)+"/v1/items?q=1&X-Amz-Signature=REDACTED&api_key=REDACTED")
 		testutil.Equal(t, "address", attrs["server.address"].AsString(), host)
 		wantPort, err := strconv.Atoi(port)
 		testutil.NoError(t, err)
@@ -220,11 +220,14 @@ func Test_Tracing(t *testing.T) {
 
 	t.Run("should record the errors of the attempts", func(t *testing.T) {
 		tel := newTelemetry()
-		release := make(chan struct{})
+		release, trial := make(chan struct{}), make(chan struct{}, 1)
 		s := newServer(t, nil, http.StatusInternalServerError)
 		s.handle = func(_ http.ResponseWriter, req *http.Request, n int) bool {
 			if n <= 2 {
 				return false
+			}
+			if n == 3 {
+				trial <- struct{}{}
 			}
 			select {
 			case <-release:
@@ -247,9 +250,7 @@ func Test_Tracing(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(context.Background())
 		go func() {
-			for len(s.recorded()) < 3 {
-				time.Sleep(50 * time.Microsecond)
-			}
+			<-trial
 			cancel()
 		}()
 		_, err = e.client.Request(ctx, http.MethodGet, "/x", nil)
@@ -375,6 +376,57 @@ flam_client_requests_total{client="main",code="502",method="DELETE"} 1
 app_client_requests_total{client="main",code="200",method="POST"} 1
 app_client_requests_total{client="other",code="200",method="POST"} 1
 `, "app_client_requests_total")
+	})
+
+	t.Run("should take the buckets of the configuration, then their default", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+			values map[string]any
+			want   []float64
+		}{
+			{"built-in default", container.Bag{}, nil, []float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10}},
+			{"field", container.Bag{standard.ConfigFieldBuckets: []any{1, uint8(2), 3.5}}, nil, []float64{1, 2, 3.5}},
+			{"default", container.Bag{}, map[string]any{standard.DefaultBucketsConfigPath: []float64{0.5, 1}}, []float64{0.5, 1}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				tel := newTelemetry()
+				s := newServer(t, nil)
+				e, err := create(t, tc.fields, tc.values, tel.setup)
+				testutil.NoError(t, err)
+				resp, err := e.client.Request(context.Background(), http.MethodGet, s.URL, nil)
+				testutil.NoError(t, err)
+				_ = read(t, resp)
+				families, err := tel.registry.Gather()
+				testutil.NoError(t, err)
+				var bounds []float64
+				for _, family := range families {
+					if family.GetName() == "flam_client_request_duration_seconds" {
+						for _, bucket := range family.GetMetric()[0].GetHistogram().GetBucket() {
+							bounds = append(bounds, bucket.GetUpperBound())
+						}
+					}
+				}
+				testutil.Equal(t, "buckets", bounds, tc.want)
+			})
+		}
+	})
+
+	t.Run("should fail when the histogram of the namespace has other buckets", func(t *testing.T) {
+		tel := newTelemetry()
+		var app *testutil.App
+		_, err := create(t, container.Bag{standard.ConfigFieldBuckets: []any{1, 2}}, map[string]any{
+			client.ClientConfigPath + ".other": container.Bag{factory.ConfigFieldDriver: standard.Driver, standard.ConfigFieldBuckets: []any{1, 3}},
+		}, tel.setup, func(a *testutil.App) { app = a })
+		testutil.NoError(t, err)
+		testutil.NoError(t, app.Invoke(func(f flam.IClientFactory) {
+			_, err = f.Get("other")
+		}))
+		e := innermost(t, err)
+		testutil.Error(t, e, standard.ErrRegister,
+			"unable to create standard client: unable to register standard client metrics: "+
+				"histogram registered already with other buckets: [1 2], not [1 3]",
+			map[string]any{standard.ErrorFieldID: "other"})
 	})
 
 	t.Run("should not measure when disabled or without registerer", func(t *testing.T) {

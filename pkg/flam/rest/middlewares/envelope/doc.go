@@ -22,6 +22,11 @@
 // stack in its context, at [ContextFieldEndpoint], [ContextFieldPattern],
 // [ContextFieldPanic] and [ContextFieldStack].
 //
+// The headers the handler set before panicking to describe the body it
+// meant to write, Content-Length, Content-Encoding, ETag, Last-Modified
+// and Content-Disposition, are removed before the envelope is written, as
+// they would not describe it.
+//
 // A panic with [net/http.ErrAbortHandler], or wrapping it, is panicked
 // again, unreported, to abort the response as intended, and so is any
 // panic raised once the response was written, after being reported, as a

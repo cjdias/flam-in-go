@@ -12,16 +12,20 @@ import (
 // [github.com/cjdias/flam-in-go/pkg/flam.IRestResponseWriter], buffering
 // the response until the handler returns, then sent, or the context of
 // the request is done, after which its writes fail with
-// [http.ErrHandlerTimeout]. Its header starts as a copy of the one of the
-// response, so that the handler sees the headers set by the middlewares
-// listed before. It implements neither [http.Flusher] nor an Unwrap
-// method, as the response is only sent once the handler returns.
+// [http.ErrHandlerTimeout]. It also holds the value the handler panicked
+// with before the request was answered. Its header starts as a copy of
+// the one of the response, so that the handler sees the headers set by
+// the middlewares listed before. It implements neither [http.Flusher] nor
+// an Unwrap method, as the response is only sent once the handler
+// returns.
 type writer struct {
-	mu      sync.Mutex
-	header  http.Header
-	body    bytes.Buffer
-	status  int
-	expired bool
+	mu       sync.Mutex
+	header   http.Header
+	body     bytes.Buffer
+	status   int
+	expired  bool
+	panicked any
+	handed   bool
 }
 
 // compile time check that *writer implements ResponseWriter
@@ -62,12 +66,29 @@ func (w *writer) Write(
 	return w.body.Write(data)
 }
 
-// expire records that the context is done, failing the writes from then
-// on.
-func (w *writer) expire() {
+// expire records that the request is answered, failing the writes, and
+// refusing the panics handed over, from then on, returning the value the
+// handler panicked with, handed over before, and whether one was.
+func (w *writer) expire() (any, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.expired = true
+	return w.panicked, w.handed
+}
+
+// hand hands over the value the handler panicked with, unless the
+// context is done, reporting whether it did, so that the panic goes on in
+// the goroutine serving the request, as returned by expire.
+func (w *writer) hand(
+	recovered any,
+) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.expired {
+		return false
+	}
+	w.panicked, w.handed = recovered, true
+	return true
 }
 
 // send writes the response buffered to dst, its header in place of the one

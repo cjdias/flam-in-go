@@ -24,15 +24,32 @@ var (
 	ErrConnection = errors.New("unable to get metrics redis connection")
 )
 
-// newErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message.
-func newErr(
-	sentinel error,
+// newErrInvalidConnections returns the error wrapping
+// ErrInvalidConnections with the message and the ErrorFieldPath context
+// field.
+func newErrInvalidConnections(
 	message string,
+	path string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidConnections, message).
+		With(ErrorFieldPath, path)
+}
+
+// newErrMissingFactory returns the error wrapping ErrMissingFactory with
+// the message.
+func newErrMissingFactory(
+	message string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrMissingFactory, message)
+}
+
+// newErrConnection returns the error wrapping ErrConnection, joined with
+// the cause, with the message and the ErrorFieldID context field.
+func newErrConnection(
+	message string,
+	id string,
 	cause error,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message)
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrConnection, cause), message).
+		With(ErrorFieldID, id)
 }

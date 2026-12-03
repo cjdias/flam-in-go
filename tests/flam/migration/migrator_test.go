@@ -125,27 +125,29 @@ func Test_NewMigrator(t *testing.T) {
 		{"foreign group", []flam.IMigration{migration.NewMigration("1", "", "other", nil, nil, nil)}, true, clock,
 			migration.ErrForeignGroup, "migration of another group",
 			map[string]any{"id": "mig", "group": "main", "migration": "1"}},
-		{"duplicate", []flam.IMigration{table("1"), table("1")}, true, clock,
+		{"duplicate migration id", []flam.IMigration{table("1"), table("1")}, true, clock,
 			migration.ErrDuplicateMigration, "duplicate migration id",
 			map[string]any{"id": "mig", "group": "main", "migration": "1"}},
 		{"unknown dependency", []flam.IMigration{table("1", "0")}, true, clock,
 			migration.ErrUnknownDependency, "unknown migration dependency",
 			map[string]any{"id": "mig", "group": "main", "migration": "1", "dependency": "0"}},
-		{"cycle", []flam.IMigration{table("1"), table("2", "3"), table("3", "2"), table("4", "3"), table("5", "5")}, true, clock,
+		{"dependency cycle", []flam.IMigration{table("1"), table("2", "3"), table("3", "2"), table("4", "3"), table("5", "5")}, true, clock,
 			migration.ErrDependencyCycle, "migration dependency cycle",
 			map[string]any{"id": "mig", "group": "main", "migrations": []string{"2", "3", "4", "5"}}},
 	}
-	for _, c := range cases {
-		t.Run("should fail with a "+c.name, func(t *testing.T) {
-			var conn flam.IDatabaseConnection
-			if c.conn {
-				conn = openConnection(t)
-			}
-			m, err := migration.NewMigrator("mig", "main", c.migrations, conn, nil, c.clock)
-			testutil.Equal(t, "migrator", m, flam.IMigrator(nil))
-			testutil.Error(t, err, c.sentinel, "unable to create migrator: "+c.text, c.ctx)
-		})
-	}
+	t.Run("should fail with an invalid argument or migration set", func(t *testing.T) {
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				var conn flam.IDatabaseConnection
+				if c.conn {
+					conn = openConnection(t)
+				}
+				m, err := migration.NewMigrator("mig", "main", c.migrations, conn, nil, c.clock)
+				testutil.Equal(t, "migrator", m, flam.IMigrator(nil))
+				testutil.Error(t, err, c.sentinel, "unable to create migrator: "+c.text, c.ctx)
+			})
+		}
+	})
 
 	t.Run("should fail when the records table cannot be created", func(t *testing.T) {
 		conn := openConnection(t)

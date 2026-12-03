@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
-	"github.com/cjdias/flam-in-go/pkg/flam/lock"
 )
 
 // heldLock is the [flam.ILock] acquired by a locker, watched by a
@@ -54,19 +53,19 @@ func (h *heldLock) Refresh(
 ) error {
 	switch {
 	case ttl < time.Millisecond:
-		return h.err(lock.ErrInvalidTTL, lockRefreshMessage, nil)
+		return newErrInvalidTTL(lockRefreshMessage, h.locker.id, h.key)
 	case h.ended():
-		return h.err(lock.ErrNotHeld, lockRefreshMessage, nil)
+		return newErrNotHeld(lockRefreshMessage, h.locker.id, h.key)
 	}
 
 	start := h.locker.clock.Now()
 	ok, err := h.locker.backend.Refresh(orBackground(ctx), h.key, h.token, ttl)
 	switch {
 	case err != nil:
-		return h.err(lock.ErrStorage, lockRefreshMessage, err)
+		return newErrStorage(lockRefreshMessage, h.locker.id, h.key, err)
 	case !ok:
 		h.end()
-		return h.err(lock.ErrNotHeld, lockRefreshMessage, nil)
+		return newErrNotHeld(lockRefreshMessage, h.locker.id, h.key)
 	}
 	h.prolong(start, ttl)
 	select {
@@ -82,10 +81,10 @@ func (h *heldLock) Release(
 	ok, err := h.locker.backend.Release(orBackground(ctx), h.key, h.token)
 	h.end() // even on a failure, the key then expiring by its ttl
 	if err != nil {
-		return h.err(lock.ErrStorage, lockReleaseMessage, err)
+		return newErrStorage(lockReleaseMessage, h.locker.id, h.key, err)
 	}
 	if !ok {
-		return h.err(lock.ErrNotHeld, lockReleaseMessage, nil)
+		return newErrNotHeld(lockReleaseMessage, h.locker.id, h.key)
 	}
 	return nil
 }
@@ -160,23 +159,44 @@ func (h *heldLock) step() bool {
 // autoRefresh refreshes the lock for its ttl, as last set, ending it when
 // the backend no longer holds it, and reports whether it may still be
 // held. A refresh failing on an error of the backend is tried again at the
-// next step.
+// next step. The refresh runs until the deadline of the lock at most: once
+// reached, the lock ends, even when the backend did not answer, as the key
+// may then be held by another.
 func (h *heldLock) autoRefresh() bool {
 	h.mu.Lock()
-	ttl := h.ttl
+	ttl, deadline := h.ttl, h.deadline
 	h.mu.Unlock()
 
 	start := h.locker.clock.Now()
-	ok, err := h.locker.backend.Refresh(h.ctx, h.key, h.token, ttl)
+	ctx, cancel := context.WithTimeout(h.ctx, h.locker.clock.Until(deadline))
+	defer cancel()
+	done := make(chan refreshResult, 1) // never blocks a refresh answering late
+	go func() {
+		ok, err := h.locker.backend.Refresh(ctx, h.key, h.token, ttl)
+		done <- refreshResult{ok: ok, err: err}
+	}()
+
+	var result refreshResult
+	select {
+	case result = <-done:
+	case <-ctx.Done(): // the deadline is reached, or the lock ended
+		result.err = ctx.Err()
+	}
 	switch {
-	case err != nil:
+	case result.err == nil && result.ok:
+		h.prolong(start, ttl)
 		return true
-	case !ok:
+	case result.err == nil || ctx.Err() != nil:
 		h.end()
 		return false
 	}
-	h.prolong(start, ttl)
 	return true
+}
+
+// refreshResult is the answer of the backend to a refresh.
+type refreshResult struct {
+	ok  bool
+	err error
 }
 
 // expire ends the lock when its deadline is reached, as a refresh may have
@@ -220,14 +240,4 @@ func (h *heldLock) ended() bool {
 	default:
 		return false
 	}
-}
-
-// err returns the error wrapping the sentinel, joined with the cause when
-// not nil, with the message and the id and key context fields.
-func (h *heldLock) err(
-	sentinel error,
-	message string,
-	cause error,
-) *flam.Error {
-	return newErrKey(sentinel, message, h.locker.id, h.key, cause)
 }

@@ -35,10 +35,10 @@ func newRegistry(
 	}
 	for _, collector := range args.Collectors {
 		if value.IsNil(collector) {
-			return nil, newErrCollector(ErrNilCollector, registryNewMessage, collector, nil)
+			return nil, newErrNilCollector(registryNewMessage, collector)
 		}
 		if err := registry.Register(collector); err != nil {
-			return nil, newErrCollector(ErrRegister, registryNewMessage, collector, err)
+			return nil, newErrRegister(registryNewMessage, collector, err)
 		}
 	}
 	return registry, nil

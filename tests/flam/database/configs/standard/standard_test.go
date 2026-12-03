@@ -57,11 +57,13 @@ func loggerOf(t *testing.T, l logger.Interface) (logger.Config, io.Writer) {
 }
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "Id", standard.Id, "standard")
-	testutil.Equal(t, "Driver", standard.Driver, "flam.database.configs.driver.standard")
-	testutil.Equal(t, "LoggerDefault", standard.LoggerDefault, "default")
-	testutil.Equal(t, "LoggerDiscard", standard.LoggerDiscard, "discard")
-	testutil.Equal(t, "ConfigFieldLoggerLevel", standard.ConfigFieldLoggerLevel, "logger.level")
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "Id", standard.Id, "standard")
+		testutil.Equal(t, "Driver", standard.Driver, "flam.database.configs.driver.standard")
+		testutil.Equal(t, "LoggerDefault", standard.LoggerDefault, "default")
+		testutil.Equal(t, "LoggerDiscard", standard.LoggerDiscard, "discard")
+		testutil.Equal(t, "ConfigFieldLoggerLevel", standard.ConfigFieldLoggerLevel, "logger.level")
+	})
 }
 
 func Test_Bundle(t *testing.T) {
@@ -133,15 +135,24 @@ func Test_Creator(t *testing.T) {
 		testutil.NoError(t, err)
 
 		c := cfg.Config
-		for name, got := range map[string]bool{
-			"SkipDefaultTransaction": c.SkipDefaultTransaction, "FullSaveAssociations": c.FullSaveAssociations,
-			"DryRun": c.DryRun, "PrepareStmt": c.PrepareStmt, "DisableAutomaticPing": c.DisableAutomaticPing,
-			"DisableForeignKeyConstraintWhenMigrating": c.DisableForeignKeyConstraintWhenMigrating,
-			"IgnoreRelationshipsWhenMigrating":         c.IgnoreRelationshipsWhenMigrating,
-			"DisableNestedTransaction":                 c.DisableNestedTransaction, "AllowGlobalUpdate": c.AllowGlobalUpdate,
-			"QueryFields": c.QueryFields, "TranslateError": c.TranslateError, "PropagateUnscoped": c.PropagateUnscoped,
+		for _, flag := range []struct {
+			name string
+			got  bool
+		}{
+			{"SkipDefaultTransaction", c.SkipDefaultTransaction},
+			{"FullSaveAssociations", c.FullSaveAssociations},
+			{"DryRun", c.DryRun},
+			{"PrepareStmt", c.PrepareStmt},
+			{"DisableAutomaticPing", c.DisableAutomaticPing},
+			{"DisableForeignKeyConstraintWhenMigrating", c.DisableForeignKeyConstraintWhenMigrating},
+			{"IgnoreRelationshipsWhenMigrating", c.IgnoreRelationshipsWhenMigrating},
+			{"DisableNestedTransaction", c.DisableNestedTransaction},
+			{"AllowGlobalUpdate", c.AllowGlobalUpdate},
+			{"QueryFields", c.QueryFields},
+			{"TranslateError", c.TranslateError},
+			{"PropagateUnscoped", c.PropagateUnscoped},
 		} {
-			testutil.Equal(t, name, got, true)
+			testutil.Equal(t, flag.name, flag.got, true)
 		}
 		testutil.Equal(t, "PrepareStmtMaxSize", c.PrepareStmtMaxSize, 7)
 		testutil.Equal(t, "PrepareStmtTTL", c.PrepareStmtTTL, time.Minute)
@@ -155,42 +166,65 @@ func Test_Creator(t *testing.T) {
 	})
 
 	t.Run("should read the whole numbers of every kind", func(t *testing.T) {
-		for _, val := range []any{int64(9), uint(9), float32(9), 9} {
-			cfg, err := create(t, container.Bag{standard.ConfigFieldCreateBatchSize: val})
-			testutil.NoError(t, err)
-			testutil.Equal(t, "CreateBatchSize", cfg.CreateBatchSize, 9)
+		for _, tc := range []struct {
+			name string
+			val  any
+		}{
+			{name: "int64", val: int64(9)},
+			{name: "uint", val: uint(9)},
+			{name: "float32", val: float32(9)},
+			{name: "int", val: 9},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				cfg, err := create(t, container.Bag{standard.ConfigFieldCreateBatchSize: tc.val})
+				testutil.NoError(t, err)
+				testutil.Equal(t, "CreateBatchSize", cfg.CreateBatchSize, 9)
+			})
 		}
 	})
 
 	t.Run("should read every logger level", func(t *testing.T) {
-		for name, level := range map[string]logger.LogLevel{
-			"silent": logger.Silent, "error": logger.Error, "warn": logger.Warn, "info": logger.Info,
+		for _, tc := range []struct {
+			name  string
+			level logger.LogLevel
+		}{
+			{name: "silent", level: logger.Silent},
+			{name: "error", level: logger.Error},
+			{name: "warn", level: logger.Warn},
+			{name: "info", level: logger.Info},
 		} {
-			cfg, err := create(t, container.Bag{standard.ConfigFieldLogger: container.Bag{"level": name, "type": "default"}})
-			testutil.NoError(t, err)
-			lc, _ := loggerOf(t, cfg.Logger)
-			testutil.Equal(t, name, lc.LogLevel, level)
+			t.Run(tc.name, func(t *testing.T) {
+				cfg, err := create(t, container.Bag{standard.ConfigFieldLogger: container.Bag{"level": tc.name, "type": "default"}})
+				testutil.NoError(t, err)
+				lc, _ := loggerOf(t, cfg.Logger)
+				testutil.Equal(t, "LogLevel", lc.LogLevel, tc.level)
+			})
 		}
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for field, val := range map[string]any{
-			standard.ConfigFieldDryRun:              "yes",
-			standard.ConfigFieldCreateBatchSize:     1.5,
-			standard.ConfigFieldPrepareStmtMaxSize:  uint64(1 << 63),
-			standard.ConfigFieldPrepareStmtTTL:      "soon",
-			standard.ConfigFieldLoggerSlowThreshold: -time.Second,
-			standard.ConfigFieldLoggerLevel:         "loud",
-			standard.ConfigFieldLoggerType:          "file",
+		for _, tc := range []struct {
+			field string
+			val   any
+		}{
+			{field: standard.ConfigFieldDryRun, val: "yes"},
+			{field: standard.ConfigFieldCreateBatchSize, val: 1.5},
+			{field: standard.ConfigFieldPrepareStmtMaxSize, val: uint64(1 << 63)},
+			{field: standard.ConfigFieldPrepareStmtTTL, val: "soon"},
+			{field: standard.ConfigFieldLoggerSlowThreshold, val: -time.Second},
+			{field: standard.ConfigFieldLoggerLevel, val: "loud"},
+			{field: standard.ConfigFieldLoggerType, val: "file"},
 		} {
-			bag := container.Bag{}
-			testutil.NoError(t, bag.Set(field, val))
-			_, err := create(t, bag)
-			var e *flam.Error
-			if !errors.Is(err, standard.ErrInvalidField) || !errors.As(errors.Unwrap(err), &e) {
-				t.Fatalf("%s: Get() = %v, want ErrInvalidField", field, err)
-			}
-			testutil.Context(t, e, map[string]any{standard.ErrorFieldID: "cfg", standard.ErrorFieldField: field})
+			t.Run(tc.field, func(t *testing.T) {
+				bag := container.Bag{}
+				testutil.NoError(t, bag.Set(tc.field, tc.val))
+				_, err := create(t, bag)
+				var e *flam.Error
+				if !errors.Is(err, standard.ErrInvalidField) || !errors.As(errors.Unwrap(err), &e) {
+					t.Fatalf("Get() = %v, want ErrInvalidField", err)
+				}
+				testutil.Context(t, e, map[string]any{standard.ErrorFieldID: "cfg", standard.ErrorFieldField: tc.field})
+			})
 		}
 	})
 

@@ -7,7 +7,7 @@ const bundleId = "flam.metrics.collectors.redis"
 // of the Redis connections whose statistics are collected, a []string or
 // a []any of strings, every connection configured in the
 // [flam.IRedisConnectionFactory] unless set.
-const ConnectionsConfigPath = "flam.metrics.collectors.redis.connections"
+const ConnectionsConfigPath = bundleId + ".connections"
 
 // LabelConnection is the label of the metrics holding the id of their
 // connection, named as the label of the go_sql_* metrics.

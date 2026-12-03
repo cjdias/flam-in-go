@@ -1,7 +1,21 @@
 package etag
 
+import "github.com/cjdias/flam-in-go/pkg/flam/rest"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.rest.middlewares.etag"
+
+// Configuration paths of the values taken by the fields missing from a
+// middleware configuration.
+const (
+	// DefaultMaxSizeConfigPath is the path of the default of
+	// [ConfigFieldMaxSize], 1048576, a MiB, unless changed.
+	DefaultMaxSizeConfigPath = rest.MiddlewareDefaultsConfigPath + ".etag.max_size"
+
+	// DefaultStrongConfigPath is the path of the default of
+	// [ConfigFieldStrong], false unless changed.
+	DefaultStrongConfigPath = rest.MiddlewareDefaultsConfigPath + ".etag.strong"
+)
 
 const (
 	// Id is the id of the middleware configured by the bundle returned
@@ -28,18 +42,6 @@ const (
 	// uncompressed one: set it only when the middleware sees the body as
 	// sent, listed before the compress middleware.
 	ConfigFieldStrong = "strong"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// middleware configuration.
-const (
-	// DefaultMaxSizeConfigPath is the path of the default of
-	// [ConfigFieldMaxSize], 1048576, a MiB, unless changed.
-	DefaultMaxSizeConfigPath = "flam.rest.defaults.middlewares.etag.max_size"
-
-	// DefaultStrongConfigPath is the path of the default of
-	// [ConfigFieldStrong], false unless changed.
-	DefaultStrongConfigPath = "flam.rest.defaults.middlewares.etag.strong"
 )
 
 // TagLength is the number of bytes of the SHA-256 hash of a body kept in

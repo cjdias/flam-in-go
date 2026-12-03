@@ -2,10 +2,27 @@ package log
 
 import (
 	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/grpc"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.grpc.interceptors.log"
+
+// Configuration paths of the values taken by the fields missing from an
+// interceptor configuration.
+const (
+	// DefaultChannelConfigPath is the path of the default of
+	// [ConfigFieldChannel], "flam.grpc" unless changed.
+	DefaultChannelConfigPath = grpc.InterceptorDefaultsConfigPath + ".log.channel"
+
+	// DefaultLevelConfigPath is the path of the default of
+	// [ConfigFieldLevel], "info" unless changed.
+	DefaultLevelConfigPath = grpc.InterceptorDefaultsConfigPath + ".log.level"
+
+	// DefaultLevelErrorConfigPath is the path of the default of
+	// [ConfigFieldLevelError], "error" unless changed.
+	DefaultLevelErrorConfigPath = grpc.InterceptorDefaultsConfigPath + ".log.level_error"
+)
 
 const (
 	// Id is the id of the interceptor configured by the bundle returned
@@ -39,22 +56,6 @@ const (
 	// [github.com/cjdias/flam-in-go/pkg/flam/grpc.IsServerError] tells,
 	// and of the handlers that panicked, read as [ConfigFieldLevel].
 	ConfigFieldLevelError = "level_error"
-)
-
-// Configuration paths of the values taken by the fields missing from an
-// interceptor configuration.
-const (
-	// DefaultChannelConfigPath is the path of the default of
-	// [ConfigFieldChannel], "flam.grpc" unless changed.
-	DefaultChannelConfigPath = "flam.grpc.defaults.interceptors.log.channel"
-
-	// DefaultLevelConfigPath is the path of the default of
-	// [ConfigFieldLevel], "info" unless changed.
-	DefaultLevelConfigPath = "flam.grpc.defaults.interceptors.log.level"
-
-	// DefaultLevelErrorConfigPath is the path of the default of
-	// [ConfigFieldLevelError], "error" unless changed.
-	DefaultLevelErrorConfigPath = "flam.grpc.defaults.interceptors.log.level_error"
 )
 
 // Context fields of the log entries.

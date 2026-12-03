@@ -13,8 +13,10 @@
 // group, in the order of its partition: a message whose handler fails is
 // handled again, after the retry_backoff field, until its handler
 // succeeds, holding back the messages after it in its partition, and its
-// offset is committed only then. A message handled but not committed, as
-// its subscription stopped first, is delivered again to the group.
+// offset is committed only then, even when its subscription stops while
+// its handler runs. A message not handled successfully before its
+// subscription stopped, or whose commit failed, is delivered again to the
+// group.
 //
 // The [HeaderKey] header carries the key of the messages. The brokers use
 // the [github.com/cjdias/flam-in-go/pkg/flam.IBrokerKafkaClient] of the

@@ -32,11 +32,11 @@ func NewAdaptor(
 ) (flam.ICacheAdaptor, error) {
 	switch {
 	case value.IsNil(keyGenerator):
-		return nil, newErrNil(ErrNilKeyGenerator, adaptorNewMessage, id)
+		return nil, newErrNilKeyGenerator(adaptorNewMessage, id)
 	case value.IsNil(serializer):
-		return nil, newErrNil(ErrNilSerializer, adaptorNewMessage, id)
+		return nil, newErrNilSerializer(adaptorNewMessage, id)
 	case value.IsNil(connection):
-		return nil, newErrNil(ErrNilConnection, adaptorNewMessage, id)
+		return nil, newErrNilConnection(adaptorNewMessage, id)
 	}
 	return &adaptor{
 		id:           id,
@@ -152,7 +152,7 @@ func (a *adaptor) SetEphemeral(
 	objects ...any,
 ) error {
 	if ttl <= 0 {
-		return newErrNil(ErrInvalidTTL, adaptorSetEphemeralMessage, a.id)
+		return newErrInvalidTTL(adaptorSetEphemeralMessage, a.id)
 	}
 	pairs, err := a.pairs(adaptorSetEphemeralMessage, objects)
 	if err != nil || len(pairs) == 0 {

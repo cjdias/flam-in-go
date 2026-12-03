@@ -21,6 +21,11 @@ import (
 // timeout bounds the waits of the tests.
 const timeout = 5 * time.Second
 
+// quiet is how long the tests wait to prove that something does not
+// happen, such as a message that must not be delivered: no signal tells
+// that it never will, so a short fixed wait stands for "never".
+const quiet = 50 * time.Millisecond
+
 // newApp returns a testutil.App with the config, redis, mini connection,
 // broker and broker drivers bundles, the redis connection "default" of
 // the mini driver, the broker "main" of the driver and the fields, and
@@ -151,6 +156,15 @@ func assertInvalid(t *testing.T, err, sentinel error, field string) {
 	testutil.Context(t, e, map[string]any{"id": "main", "field": field})
 }
 
+// assertBroadcasts asserts whether the broker tells it broadcasts its
+// messages.
+func assertBroadcasts(t *testing.T, b flam.IBroker, want bool) {
+	t.Helper()
+	broadcaster, ok := b.(flam.IBrokerBroadcaster)
+	testutil.Equal(t, "IBrokerBroadcaster", ok, true)
+	testutil.Equal(t, "Broadcasts()", broadcaster.Broadcasts(), want)
+}
+
 // assertCommon asserts the behaviour every driver shares: the checks of
 // the topic and of the handler, and the refusal of a closed broker.
 func assertCommon(t *testing.T, b flam.IBroker, driver string) {
@@ -167,6 +181,9 @@ func assertCommon(t *testing.T, b flam.IBroker, driver string) {
 	_, err = b.Subscribe(ctx, "a", nil)
 	testutil.Error(t, err, broker.ErrNilHandler,
 		subscribeText+"nil broker handler", map[string]any{"id": "main", "topic": "a"})
+
+	//lint:ignore SA1012 a nil context, untraced, is what is tested
+	testutil.NoError(t, b.Publish(nil, "a", nil, nil)) //nolint:staticcheck // as above
 
 	//lint:ignore SA1012 a nil context, never done, is what is tested
 	sub, err := b.Subscribe(nil, "a", func(context.Context, flam.IBrokerMessage) error { return nil }) //nolint:staticcheck // as above
@@ -185,21 +202,27 @@ func assertCommon(t *testing.T, b flam.IBroker, driver string) {
 }
 
 func Test_AggregateBundle(t *testing.T) {
-	b := brokers.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.broker.brokers")
-	a := testutil.NewApp()
-	testutil.NoError(t, a.RegisterBundle(b))
-	testutil.Equal(t, "calls", a.Calls(), []string{
-		"bundle:flam.broker.brokers",
-		"bundle:flam.broker.brokers.redis", "provider/1",
-		"bundle:flam.broker.brokers.nats", "provider/1",
-		"bundle:flam.broker.brokers.kafka", "provider/1",
+	t.Run("should have its id", func(t *testing.T) {
+		testutil.Equal(t, "Id()", brokers.NewBundle().Id(), "flam.broker.brokers")
+	})
+
+	t.Run("should register the bundle of every driver", func(t *testing.T) {
+		a := testutil.NewApp()
+		testutil.NoError(t, a.RegisterBundle(brokers.NewBundle()))
+		testutil.Equal(t, "calls", a.Calls(), []string{
+			"bundle:flam.broker.brokers",
+			"bundle:flam.broker.brokers.redis", "provider/1",
+			"bundle:flam.broker.brokers.nats", "provider/1",
+			"bundle:flam.broker.brokers.kafka", "provider/1",
+		})
 	})
 }
 
 func Test_OtherDriver(t *testing.T) {
-	_, err := create(t, "other", container.Bag{}, nil)
-	if !errors.Is(err, factory.ErrNoCreator) {
-		t.Fatalf("Get() = %v, want factory.ErrNoCreator", err)
-	}
+	t.Run("should fail to create a broker of a driver without a creator", func(t *testing.T) {
+		_, err := create(t, "other", container.Bag{}, nil)
+		if !errors.Is(err, factory.ErrNoCreator) {
+			t.Fatalf("Get() = %v, want factory.ErrNoCreator", err)
+		}
+	})
 }

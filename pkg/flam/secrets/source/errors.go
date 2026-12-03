@@ -38,21 +38,6 @@ var (
 	ErrSecret = errors.New("unable to read secrets config source secret")
 )
 
-// newErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message and the ErrorFieldID context field.
-func newErr(
-	sentinel error,
-	message string,
-	id string,
-	cause error,
-) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message).
-		With(ErrorFieldID, id)
-}
-
 // newErrInvalidField returns the error wrapping ErrInvalidField with the
 // message and the ErrorFieldID and ErrorFieldField context fields.
 func newErrInvalidField(
@@ -60,7 +45,8 @@ func newErrInvalidField(
 	id string,
 	field string,
 ) *flam.Error {
-	return newErr(ErrInvalidField, message, id, nil).
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
 		With(ErrorFieldField, field)
 }
 
@@ -71,8 +57,35 @@ func newErrInvalidValue(
 	id string,
 	path string,
 ) *flam.Error {
-	return newErr(ErrInvalidValue, message, id, nil).
+	return flam.NewWrappedError(ErrInvalidValue, message).
+		With(ErrorFieldID, id).
 		With(ErrorFieldPath, path)
+}
+
+// newErrMissingFactory returns the error wrapping ErrMissingFactory, joined
+// with the error of the container, with the message and the ErrorFieldID
+// context field.
+func newErrMissingFactory(
+	message string,
+	id string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrMissingFactory, cause), message).
+		With(ErrorFieldID, id)
+}
+
+// newErrStore returns the error wrapping ErrStore, joined with the error of
+// the factory, with the message and the ErrorFieldID and ErrorFieldStore
+// context fields.
+func newErrStore(
+	message string,
+	id string,
+	store string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrStore, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldStore, store)
 }
 
 // newErrSecret returns the error wrapping ErrSecret, joined with the error
@@ -85,7 +98,8 @@ func newErrSecret(
 	key string,
 	cause error,
 ) *flam.Error {
-	return newErr(ErrSecret, message, id, cause).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrSecret, cause), message).
+		With(ErrorFieldID, id).
 		With(ErrorFieldPath, path).
 		With(ErrorFieldKey, key)
 }

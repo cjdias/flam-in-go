@@ -51,7 +51,7 @@ func (c *creator) Create(
 
 	header, ok := settings.Field(c.config, bag, ConfigFieldHeader, DefaultHeaderConfigPath, defaultHeader).(string)
 	if !ok || header == "" {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldHeader)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldHeader)
 	}
 
 	return &middleware{

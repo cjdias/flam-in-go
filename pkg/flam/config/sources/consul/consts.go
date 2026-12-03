@@ -2,10 +2,60 @@ package consul
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/config"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.config.sources.consul"
+
+// Configuration paths of the values taken by the fields missing from a
+// source configuration.
+const (
+	// DefaultPriorityConfigPath is the path of the default of
+	// [ConfigFieldPriority], 0 unless changed.
+	DefaultPriorityConfigPath = config.SourceDefaultsConfigPath + ".consul.priority"
+
+	// DefaultReloadConfigPath is the path of the default of
+	// [ConfigFieldReload], true unless changed.
+	DefaultReloadConfigPath = config.SourceDefaultsConfigPath + ".consul.reload"
+
+	// DefaultAddressConfigPath is the path of the default of
+	// [ConfigFieldAddress], "http://127.0.0.1:8500" unless changed.
+	DefaultAddressConfigPath = config.SourceDefaultsConfigPath + ".consul.address"
+
+	// DefaultTokenConfigPath is the path of the default of
+	// [ConfigFieldToken], empty unless changed.
+	DefaultTokenConfigPath = config.SourceDefaultsConfigPath + ".consul.token"
+
+	// DefaultDatacenterConfigPath is the path of the default of
+	// [ConfigFieldDatacenter], empty unless changed.
+	DefaultDatacenterConfigPath = config.SourceDefaultsConfigPath + ".consul.datacenter"
+
+	// DefaultParserConfigPath is the path of the default of
+	// [ConfigFieldParser], "json" unless changed.
+	DefaultParserConfigPath = config.SourceDefaultsConfigPath + ".consul.parser"
+
+	// DefaultTimeoutConfigPath is the path of the default of
+	// [ConfigFieldTimeout], 10 seconds unless changed.
+	DefaultTimeoutConfigPath = config.SourceDefaultsConfigPath + ".consul.timeout"
+
+	// DefaultCAFileConfigPath is the path of the default of
+	// [ConfigFieldCAFile], empty unless changed.
+	DefaultCAFileConfigPath = config.SourceDefaultsConfigPath + ".consul.ca_file"
+
+	// DefaultCertFileConfigPath is the path of the default of
+	// [ConfigFieldCertFile], empty unless changed.
+	DefaultCertFileConfigPath = config.SourceDefaultsConfigPath + ".consul.cert_file"
+
+	// DefaultKeyFileConfigPath is the path of the default of
+	// [ConfigFieldKeyFile], empty unless changed.
+	DefaultKeyFileConfigPath = config.SourceDefaultsConfigPath + ".consul.key_file"
+
+	// DefaultSkipVerifyConfigPath is the path of the default of
+	// [ConfigFieldSkipVerify], false unless changed.
+	DefaultSkipVerifyConfigPath = config.SourceDefaultsConfigPath + ".consul.skip_verify"
+)
 
 // Driver is the driver name of the consul sources, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -72,54 +122,6 @@ const (
 	// ConfigFieldSkipVerify is the field holding the bool telling whether
 	// the certificate of the agent is not verified.
 	ConfigFieldSkipVerify = "skip_verify"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// source configuration.
-const (
-	// DefaultPriorityConfigPath is the path of the default of
-	// [ConfigFieldPriority], 0 unless changed.
-	DefaultPriorityConfigPath = "flam.config.defaults.sources.consul.priority"
-
-	// DefaultReloadConfigPath is the path of the default of
-	// [ConfigFieldReload], true unless changed.
-	DefaultReloadConfigPath = "flam.config.defaults.sources.consul.reload"
-
-	// DefaultAddressConfigPath is the path of the default of
-	// [ConfigFieldAddress], "http://127.0.0.1:8500" unless changed.
-	DefaultAddressConfigPath = "flam.config.defaults.sources.consul.address"
-
-	// DefaultTokenConfigPath is the path of the default of
-	// [ConfigFieldToken], empty unless changed.
-	DefaultTokenConfigPath = "flam.config.defaults.sources.consul.token"
-
-	// DefaultDatacenterConfigPath is the path of the default of
-	// [ConfigFieldDatacenter], empty unless changed.
-	DefaultDatacenterConfigPath = "flam.config.defaults.sources.consul.datacenter"
-
-	// DefaultParserConfigPath is the path of the default of
-	// [ConfigFieldParser], "json" unless changed.
-	DefaultParserConfigPath = "flam.config.defaults.sources.consul.parser"
-
-	// DefaultTimeoutConfigPath is the path of the default of
-	// [ConfigFieldTimeout], 10 seconds unless changed.
-	DefaultTimeoutConfigPath = "flam.config.defaults.sources.consul.timeout"
-
-	// DefaultCAFileConfigPath is the path of the default of
-	// [ConfigFieldCAFile], empty unless changed.
-	DefaultCAFileConfigPath = "flam.config.defaults.sources.consul.ca_file"
-
-	// DefaultCertFileConfigPath is the path of the default of
-	// [ConfigFieldCertFile], empty unless changed.
-	DefaultCertFileConfigPath = "flam.config.defaults.sources.consul.cert_file"
-
-	// DefaultKeyFileConfigPath is the path of the default of
-	// [ConfigFieldKeyFile], empty unless changed.
-	DefaultKeyFileConfigPath = "flam.config.defaults.sources.consul.key_file"
-
-	// DefaultSkipVerifyConfigPath is the path of the default of
-	// [ConfigFieldSkipVerify], false unless changed.
-	DefaultSkipVerifyConfigPath = "flam.config.defaults.sources.consul.skip_verify"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator and

@@ -167,27 +167,51 @@ func Test_Field(t *testing.T) {
 			Id: 1, Text: "t", Signed: -3, Ptr: &n, PtrPtr: &ps, Label: 2,
 			At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Addr: netip.MustParseAddr("10.0.0.1"),
 		}
-		for name, want := range map[string]string{
-			"Id": "1", "Text": "t", "Signed": "-3", "Ptr": "42", "PtrPtr": "deep", "Label": "label-2",
-			"At": "2026-01-02T03:04:05Z", "Addr": "10.0.0.1",
+		for _, tc := range []struct {
+			name  string
+			field string
+			want  string
+		}{
+			{"unsigned integer", "Id", "1"},
+			{"string", "Text", "t"},
+			{"signed integer", "Signed", "-3"},
+			{"pointer", "Ptr", "42"},
+			{"pointer to a pointer", "PtrPtr", "deep"},
+			{"fmt.Stringer", "Label", "label-2"},
+			{"time", "At", "2026-01-02T03:04:05Z"},
+			{"encoding.TextMarshaler", "Addr", "10.0.0.1"},
 		} {
-			key, err := generate(t, container.Bag{field.ConfigFieldField: name, field.ConfigFieldType: false}, obj)
-			testutil.NoError(t, err)
-			testutil.Equal(t, name, key, want)
+			t.Run(tc.name, func(t *testing.T) {
+				key, err := generate(t, container.Bag{field.ConfigFieldField: tc.field, field.ConfigFieldType: false}, obj)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "key", key, tc.want)
+			})
 		}
 	})
 
 	t.Run("should format through pointer receivers and interfaces", func(t *testing.T) {
 		n := 8
 		obj := &keys{Pid: 5, Any: 7, AnyPtr: &n, hidden: 1}
-		for name, want := range map[string]string{"Pid": "pid-5", "Any": "7", "AnyPtr": "8"} {
-			key, err := generate(t, container.Bag{field.ConfigFieldField: name, field.ConfigFieldType: false}, obj)
-			testutil.NoError(t, err)
-			testutil.Equal(t, name, key, want)
+		for _, tc := range []struct {
+			name  string
+			field string
+			want  string
+		}{
+			{"pointer receiver", "Pid", "pid-5"},
+			{"interface", "Any", "7"},
+			{"interface holding a pointer", "AnyPtr", "8"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				key, err := generate(t, container.Bag{field.ConfigFieldField: tc.field, field.ConfigFieldType: false}, obj)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "key", key, tc.want)
+			})
 		}
-		_, err := generate(t, container.Bag{field.ConfigFieldField: "NilAny"}, obj)
-		testutil.Error(t, err, cache.ErrKey, "unable to generate field cache key: unable to generate cache key: field value is not a string, an integer, a fmt.Stringer nor an encoding.TextMarshaler",
-			map[string]any{cache.ErrorFieldID: "main", cache.ErrorFieldType: "*key_generators.keys"})
+		t.Run("nil interface", func(t *testing.T) {
+			_, err := generate(t, container.Bag{field.ConfigFieldField: "NilAny"}, obj)
+			testutil.Error(t, err, cache.ErrKey, "unable to generate field cache key: unable to generate cache key: field value is not a string, an integer, a fmt.Stringer nor an encoding.TextMarshaler",
+				map[string]any{cache.ErrorFieldID: "main", cache.ErrorFieldType: "*key_generators.keys"})
+		})
 	})
 
 	t.Run("should key the objects of an unnamed type only untyped", func(t *testing.T) {
@@ -203,19 +227,25 @@ func Test_Field(t *testing.T) {
 	t.Run("should fail for the values it cannot key", func(t *testing.T) {
 		var nilPtr *string
 		obj := &keys{NilPtr: &nilPtr}
-		for name, cause := range map[string]string{
-			"Missing": "no such field", "hidden": "no such field", "Name": "field value is not a string, an integer, a fmt.Stringer nor an encoding.TextMarshaler",
-			"Bad":    "field value is not a string, an integer, a fmt.Stringer nor an encoding.TextMarshaler",
-			"Float":  "field value is not a string, an integer, a fmt.Stringer nor an encoding.TextMarshaler",
-			"Nil":    "field value is not a string, an integer, a fmt.Stringer nor an encoding.TextMarshaler",
-			"NilPtr": "field value is not a string, an integer, a fmt.Stringer nor an encoding.TextMarshaler",
+		const notKeyable = "field value is not a string, an integer, a fmt.Stringer nor an encoding.TextMarshaler"
+		for _, tc := range []struct {
+			name  string
+			field string
+			cause string
+		}{
+			{"missing field", "Missing", "no such field"},
+			{"unexported field", "hidden", "no such field"},
+			{"field promoted through a nil embedded pointer", "Name", "nil object"},
+			{"failing encoding.TextMarshaler", "Bad", notKeyable},
+			{"float", "Float", notKeyable},
+			{"nil pointer", "Nil", notKeyable},
+			{"pointer to a nil pointer", "NilPtr", notKeyable},
 		} {
-			_, err := generate(t, container.Bag{field.ConfigFieldField: name}, obj)
-			if name == "Name" { // promoted through the nil *user
-				cause = "nil object"
-			}
-			testutil.Error(t, err, cache.ErrKey, "unable to generate field cache key: unable to generate cache key: "+cause,
-				map[string]any{cache.ErrorFieldID: "main", cache.ErrorFieldType: "*key_generators.keys"})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := generate(t, container.Bag{field.ConfigFieldField: tc.field}, obj)
+				testutil.Error(t, err, cache.ErrKey, "unable to generate field cache key: unable to generate cache key: "+tc.cause,
+					map[string]any{cache.ErrorFieldID: "main", cache.ErrorFieldType: "*key_generators.keys"})
+			})
 		}
 	})
 
@@ -223,35 +253,44 @@ func Test_Field(t *testing.T) {
 		g, err := newGenerator(t, container.Bag{})
 		testutil.NoError(t, err)
 		var nilUser *user
-		for _, c := range []struct {
+		for _, tc := range []struct {
+			name  string
 			obj   any
 			typ   string
 			cause string
 		}{
-			{nil, "<nil>", "nil object"},
-			{nilUser, "*key_generators.user", "nil object"},
-			{&nilUser, "**key_generators.user", "nil object"},
-			{7, "int", "not a struct"},
-			{map[string]int{}, "map[string]int", "not a struct"},
+			{"nil", nil, "<nil>", "nil object"},
+			{"nil pointer", nilUser, "*key_generators.user", "nil object"},
+			{"pointer to a nil pointer", &nilUser, "**key_generators.user", "nil object"},
+			{"integer", 7, "int", "not a struct"},
+			{"map", map[string]int{}, "map[string]int", "not a struct"},
 		} {
-			_, err := g.Generate(c.obj)
-			testutil.Error(t, err, cache.ErrKey, "unable to generate field cache key: unable to generate cache key: "+c.cause,
-				map[string]any{cache.ErrorFieldID: "main", cache.ErrorFieldType: c.typ})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := g.Generate(tc.obj)
+				testutil.Error(t, err, cache.ErrKey, "unable to generate field cache key: unable to generate cache key: "+tc.cause,
+					map[string]any{cache.ErrorFieldID: "main", cache.ErrorFieldType: tc.typ})
+			})
 		}
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for name, val := range map[string]any{
-			field.ConfigFieldField:  "",
-			field.ConfigFieldPrefix: 3,
-			field.ConfigFieldType:   "yes",
+		for _, tc := range []struct {
+			name  string
+			field string
+			val   any
+		}{
+			{"empty field", field.ConfigFieldField, ""},
+			{"non-string prefix", field.ConfigFieldPrefix, 3},
+			{"non-bool type", field.ConfigFieldType, "yes"},
 		} {
-			_, err := newGenerator(t, container.Bag{name: val})
-			var e *flam.Error
-			if !errors.Is(err, field.ErrInvalidField) || !errors.As(errors.Unwrap(err), &e) {
-				t.Fatalf("%s: Get() = %v, want field.ErrInvalidField", name, err)
-			}
-			testutil.Context(t, e, map[string]any{field.ErrorFieldID: "main", field.ErrorFieldField: name})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := newGenerator(t, container.Bag{tc.field: tc.val})
+				var e *flam.Error
+				if !errors.Is(err, field.ErrInvalidField) || !errors.As(errors.Unwrap(err), &e) {
+					t.Fatalf("Get() = %v, want field.ErrInvalidField", err)
+				}
+				testutil.Context(t, e, map[string]any{field.ErrorFieldID: "main", field.ErrorFieldField: tc.field})
+			})
 		}
 	})
 }

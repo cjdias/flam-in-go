@@ -3,7 +3,6 @@ package pubsub
 import (
 	"context"
 	"errors"
-	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -150,13 +149,9 @@ func Test_Bundle(t *testing.T) {
 
 		closed := make(chan error, 1)
 		go func() { closed <- b.(flam.IClosableBundle).Close(app) }()
-		deadline := time.Now().Add(2 * time.Second)
-		for !errors.Is(p.Publish(context.Background(), "probe", ""), pubsub.ErrClosed) {
-			if time.Now().After(deadline) {
-				t.Fatal("timed out waiting for Close to start")
-			}
-			runtime.Gosched()
-		}
+		testutil.Eventually(t, "Close to start", 2*time.Second, func() bool {
+			return errors.Is(p.Publish(context.Background(), "probe", ""), pubsub.ErrClosed)
+		})
 		select {
 		case err := <-closed:
 			t.Fatalf("Close() = %v before the queued messages were handled", err)

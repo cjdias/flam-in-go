@@ -3,10 +3,37 @@ package rest
 import (
 	"net/http"
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/config"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.config.sources.rest"
+
+// Configuration paths of the values taken by the fields missing from a
+// source configuration.
+const (
+	// DefaultPriorityConfigPath is the path of the default of
+	// [ConfigFieldPriority], 0 unless changed.
+	DefaultPriorityConfigPath = config.SourceDefaultsConfigPath + ".rest.priority"
+
+	// DefaultReloadConfigPath is the path of the default of
+	// [ConfigFieldReload], true unless changed.
+	DefaultReloadConfigPath = config.SourceDefaultsConfigPath + ".rest.reload"
+
+	// DefaultTimeoutConfigPath is the path of the default of
+	// [ConfigFieldTimeout], 30 seconds unless changed.
+	DefaultTimeoutConfigPath = config.SourceDefaultsConfigPath + ".rest.timeout"
+
+	// DefaultMaxSizeConfigPath is the path of the default of
+	// [ConfigFieldMaxSize], 10 MiB unless changed.
+	DefaultMaxSizeConfigPath = config.SourceDefaultsConfigPath + ".rest.max_size"
+
+	// DefaultParserConfigPath is the path of the default of
+	// [ConfigFieldParser], empty, so named after the media types, unless
+	// changed.
+	DefaultParserConfigPath = config.SourceDefaultsConfigPath + ".rest.parser"
+)
 
 // Driver is the driver name of the rest sources, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -65,31 +92,6 @@ const (
 	ConfigFieldParser = "parser"
 )
 
-// Configuration paths of the values taken by the fields missing from a
-// source configuration.
-const (
-	// DefaultPriorityConfigPath is the path of the default of
-	// [ConfigFieldPriority], 0 unless changed.
-	DefaultPriorityConfigPath = "flam.config.defaults.sources.rest.priority"
-
-	// DefaultReloadConfigPath is the path of the default of
-	// [ConfigFieldReload], true unless changed.
-	DefaultReloadConfigPath = "flam.config.defaults.sources.rest.reload"
-
-	// DefaultTimeoutConfigPath is the path of the default of
-	// [ConfigFieldTimeout], 30 seconds unless changed.
-	DefaultTimeoutConfigPath = "flam.config.defaults.sources.rest.timeout"
-
-	// DefaultMaxSizeConfigPath is the path of the default of
-	// [ConfigFieldMaxSize], 10 MiB unless changed.
-	DefaultMaxSizeConfigPath = "flam.config.defaults.sources.rest.max_size"
-
-	// DefaultParserConfigPath is the path of the default of
-	// [ConfigFieldParser], empty, so named after the media types, unless
-	// changed.
-	DefaultParserConfigPath = "flam.config.defaults.sources.rest.parser"
-)
-
 // Context fields of the [*flam.Error] values returned by the creator and
 // the sources.
 const (
@@ -102,7 +104,11 @@ const (
 	// ErrorFieldMethod holds the HTTP method of the request.
 	ErrorFieldMethod = "method"
 
-	// ErrorFieldURI holds the URI of the request.
+	// ErrorFieldURI holds the URI of the request, redacted: its password,
+	// as [net/url.URL.Redacted] replaces it, and its query values are
+	// replaced with "xxxxx", so that the errors hold no credential. The
+	// error of the client given in the errors holds it redacted too, when
+	// a [*net/url.Error], as those of an [net/http.Client].
 	ErrorFieldURI = "uri"
 
 	// ErrorFieldStatus holds the HTTP status code of the response.

@@ -122,20 +122,20 @@ type Telemetry struct {
 // runs within a producer span, a child of the span of the context, named
 // "publish" followed by the topic, whose context is injected into a copy
 // of the headers given to publish, the headers given being left as is,
-// and the context given to publish holds the span. A nil context is then
-// taken as the background one. With metrics, the publication is counted,
-// by its result.
+// and the context given to publish holds the span. A nil context is taken
+// as the background one, traced or not. With metrics, the publication is
+// counted, by its result.
 func (t *Telemetry) Publish(
 	ctx context.Context,
 	topic string,
 	headers map[string]string,
 	publish func(ctx context.Context, headers map[string]string) error,
 ) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	span := trace.SpanFromContext(context.Background())
 	if t.tracer != nil {
-		if ctx == nil {
-			ctx = context.Background()
-		}
 		ctx, span = t.tracer.Start(ctx, broker.OperationPublish+" "+topic,
 			trace.WithSpanKind(trace.SpanKindProducer),
 			trace.WithAttributes(

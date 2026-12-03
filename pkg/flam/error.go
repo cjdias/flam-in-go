@@ -2,7 +2,6 @@ package flam
 
 import (
 	"maps"
-	"reflect"
 
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/value"
 )
@@ -60,13 +59,12 @@ type Error struct {
 //
 // The context is copied, so changing the given maps after the call does not
 // affect the returned error. The copy is deep, at any depth, for the maps
-// with string keys and interface values, such as map[string]any or a type
-// based on it (a container.Bag), and for the slices of interface or string
-// elements, such as []any and []string; each copy keeps the dynamic type
-// and the nil-ness of its original. Any other value, such as a pointer, a
-// struct or a slice of another element type, is stored as is and remains
-// shared with the caller. The values must not contain themselves, which
-// would make the copy endless.
+// and slices of any type, such as map[string]any, a container.Bag, []any,
+// []string or map[string]int, through the interfaces they hold; each copy
+// keeps the dynamic type and the nil-ness of its original. Any other
+// value, such as a pointer, an array or a struct, is stored as is and
+// remains shared with the caller, along with the containers it holds. The
+// values must not contain themselves, which would make the copy endless.
 //
 // Every call returns a new, distinct *Error.
 //
@@ -196,7 +194,7 @@ func (e *Error) Context() map[string]any {
 }
 
 // With returns a new [Error] with the same message and cause as the
-// receiver and a copy of its context in which field is set to value. When
+// receiver and a copy of its context in which field is set to val. When
 // the field is already present, its value is replaced in the new error.
 //
 // The receiver is never modified, so a base error can be shared and
@@ -225,7 +223,7 @@ func (e *Error) Context() map[string]any {
 //	}
 func (e *Error) With(
 	field string,
-	value any,
+	val any,
 ) *Error {
 	if e == nil {
 		return nil
@@ -236,7 +234,7 @@ func (e *Error) With(
 	// new error; only the new value needs copying.
 	context := make(map[string]any, len(e.context)+1)
 	maps.Copy(context, e.context)
-	context[field] = copyValue(value)
+	context[field] = value.Copy(val)
 
 	return &Error{
 		message: e.message,
@@ -246,7 +244,7 @@ func (e *Error) With(
 }
 
 // copyContext merges the given maps, in order, into a new non-nil map,
-// deep copying the values with copyValue so the result shares no
+// deep copying the values with value.Copy so the result shares no
 // containers with its inputs.
 func copyContext(
 	ctx ...map[string]any,
@@ -254,62 +252,9 @@ func copyContext(
 	result := map[string]any{}
 	for _, c := range ctx {
 		for k, v := range c {
-			result[k] = copyValue(v)
+			result[k] = value.Copy(v)
 		}
 	}
 
 	return result
-}
-
-// copyValue returns a deep copy of v when it is a map with string keys and
-// interface values, or a slice of interface or string elements, keeping
-// its dynamic type and nil-ness, and v itself otherwise. Reflection lets it
-// copy the types based on map[string]any, such as container.Bag, which
-// this package cannot import. v must not contain itself.
-func copyValue(
-	v any,
-) any {
-	rv := reflect.ValueOf(v)
-	switch {
-	case !rv.IsValid() || !copyable(rv.Type()) || rv.IsNil():
-		return v
-	case rv.Kind() == reflect.Map:
-		result := reflect.MakeMapWithSize(rv.Type(), rv.Len())
-		for key, elem := range rv.Seq2() {
-			result.SetMapIndex(key, copyElem(elem.Interface(), rv.Type().Elem()))
-		}
-		return result.Interface()
-	default: // a slice
-		result := reflect.MakeSlice(rv.Type(), rv.Len(), rv.Len())
-		for i := range rv.Len() {
-			result.Index(i).Set(copyElem(rv.Index(i).Interface(), rv.Type().Elem()))
-		}
-		return result.Interface()
-	}
-}
-
-// copyable reports whether copyValue copies the values of type t.
-func copyable(
-	t reflect.Type,
-) bool {
-	switch t.Kind() {
-	case reflect.Map:
-		return t.Key().Kind() == reflect.String && t.Elem().Kind() == reflect.Interface
-	case reflect.Slice:
-		return t.Elem().Kind() == reflect.Interface || t.Elem().Kind() == reflect.String
-	}
-	return false
-}
-
-// copyElem returns a copy of an element of a map or slice, as a value of
-// the element type, a nil interface element staying a nil interface.
-func copyElem(
-	v any,
-	elemType reflect.Type,
-) reflect.Value {
-	copied := reflect.ValueOf(copyValue(v))
-	if !copied.IsValid() {
-		return reflect.Zero(elemType)
-	}
-	return copied
 }

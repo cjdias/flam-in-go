@@ -150,16 +150,21 @@ func Test_Bundle(t *testing.T) {
 
 func Test_Creator(t *testing.T) {
 	t.Run("should fail without tracer provider or propagator", func(t *testing.T) {
-		for _, d := range []deps{
-			{},
-			{provider: sdktrace.NewTracerProvider()},
-			{propagator: propagation.TraceContext{}},
+		for _, tc := range []struct {
+			name string
+			deps deps
+		}{
+			{"neither", deps{}},
+			{"no propagator", deps{provider: sdktrace.NewTracerProvider()}},
+			{"no tracer provider", deps{propagator: propagation.TraceContext{}}},
 		} {
-			_, err := create(t, d)
-			err = errors.Unwrap(err) // the error of the creator, wrapped by the factory
-			testutil.Error(t, err, middleware.ErrMissingTracing,
-				"unable to create tracing rest middleware: tracer provider or propagator not provided by the container",
-				map[string]any{middleware.ErrorFieldID: middleware.Id})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, tc.deps)
+				err = errors.Unwrap(err) // the error of the creator, wrapped by the factory
+				testutil.Error(t, err, middleware.ErrMissingTracing,
+					"unable to create tracing rest middleware: tracer provider or propagator not provided by the container",
+					map[string]any{middleware.ErrorFieldID: middleware.Id})
+			})
 		}
 	})
 }
@@ -280,19 +285,25 @@ func Test_Middleware(t *testing.T) {
 	})
 
 	t.Run("should route by the path of the pattern", func(t *testing.T) {
-		for pattern, want := range map[string]string{
-			"/items/{id}":                "/items/{id}",
-			"POST  /items":               "/items",
-			"GET example.com/items/{id}": "/items/{id}",
-			"example.com/items/{id...}":  "/items/{id...}",
-			"api.example.com":            "api.example.com",
+		for _, tc := range []struct {
+			name    string
+			pattern string
+			want    string
+		}{
+			{"path only", "/items/{id}", "/items/{id}"},
+			{"method and path", "POST  /items", "/items"},
+			{"method, host and path", "GET example.com/items/{id}", "/items/{id}"},
+			{"host and path", "example.com/items/{id...}", "/items/{id...}"},
+			{"host only", "api.example.com", "api.example.com"},
 		} {
-			m, recorder := traced(t)
-			m.Wrap(flam.RestEndpoint{Id: 7, Pattern: pattern}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).
-				ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
-			span := only(t, recorder)
-			testutil.Equal(t, pattern+" name", span.Name(), pattern)
-			testutil.Equal(t, pattern+" route", attributes(span)["http.route"], attribute.StringValue(want))
+			t.Run(tc.name, func(t *testing.T) {
+				m, recorder := traced(t)
+				m.Wrap(flam.RestEndpoint{Id: 7, Pattern: tc.pattern}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).
+					ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+				span := only(t, recorder)
+				testutil.Equal(t, "name", span.Name(), tc.pattern)
+				testutil.Equal(t, "route", attributes(span)["http.route"], attribute.StringValue(tc.want))
+			})
 		}
 	})
 }

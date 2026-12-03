@@ -50,7 +50,8 @@ func (m *middleware) Wrap(
 // handlePanic handles the value a handler of the endpoint panicked with:
 // panicking again with an [http.ErrAbortHandler] panic, or, after
 // reporting it, when the response was written, or answering with the
-// envelope it stands for otherwise.
+// envelope it stands for otherwise, without the headers describing the
+// body the handler meant to write.
 func (m *middleware) handlePanic(
 	endpoint flam.RestEndpoint,
 	w flam.IRestResponseWriter,
@@ -63,6 +64,13 @@ func (m *middleware) handlePanic(
 	if w.Written() {
 		m.signal(endpoint, recovered)
 		panic(recovered)
+	}
+	// the headers the handler set to describe the body it meant to write
+	// would describe the envelope wrongly, such as with a length it does
+	// not have, the client then waiting for the rest of it
+	header := w.Header()
+	for _, name := range middlewareRepresentationHeaders {
+		header.Del(name)
 	}
 	_ = rest.WriteEnvelope(w, req, m.envelope(endpoint, recovered))
 }
@@ -108,4 +116,11 @@ func (m *middleware) signal(
 		ContextFieldPanic:    recovered,
 		ContextFieldStack:    string(debug.Stack()),
 	})
+}
+
+// middlewareRepresentationHeaders are the headers describing the body of
+// a response removed before answering a panic with an envelope, as they
+// would not describe it.
+var middlewareRepresentationHeaders = []string{
+	"Content-Length", "Content-Encoding", "ETag", "Last-Modified", "Content-Disposition",
 }

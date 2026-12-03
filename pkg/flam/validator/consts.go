@@ -8,30 +8,58 @@ const bundleId = "flam.validator"
 const (
 	// ParserConfigPath is the configuration path holding one parser
 	// configuration per parser id, as read by the parser factory.
-	ParserConfigPath = "flam.validator.parsers"
+	ParserConfigPath = bundleId + ".parsers"
+
+	// ParserDefaultsConfigPath is the configuration path holding the defaults
+	// of the fields of the parser drivers, one entry per driver, set by their
+	// bundles.
+	ParserDefaultsConfigPath = bundleId + ".defaults.parsers"
 
 	// ParserCreatorGroup is the container group the parser driver bundles
 	// provide their [flam.IValidationParserCreator] in, collected by the
 	// parser factory.
-	ParserCreatorGroup = "flam.validator.parsers.creator"
+	ParserCreatorGroup = bundleId + ".parsers.creator"
 
 	// ConverterConfigPath is the configuration path holding one converter
 	// configuration per converter id, as read by the converter factory.
-	ConverterConfigPath = "flam.validator.converters"
+	ConverterConfigPath = bundleId + ".converters"
+
+	// ConverterDefaultsConfigPath is the configuration path holding the
+	// defaults of the fields of the converter drivers, one entry per driver,
+	// set by their bundles.
+	ConverterDefaultsConfigPath = bundleId + ".defaults.converters"
 
 	// ConverterCreatorGroup is the container group the converter driver
 	// bundles provide their [flam.IValidationErrorConverterCreator] in,
 	// collected by the converter factory.
-	ConverterCreatorGroup = "flam.validator.converters.creator"
+	ConverterCreatorGroup = bundleId + ".converters.creator"
 
 	// ValidatorConfigPath is the configuration path holding one validator
 	// configuration per validator id, as read by the validator factory.
-	ValidatorConfigPath = "flam.validator.validators"
+	ValidatorConfigPath = bundleId + ".validators"
+
+	// ValidatorDefaultsConfigPath is the configuration path holding the defaults of the
+	// fields of the validators.
+	ValidatorDefaultsConfigPath = bundleId + ".defaults.validators"
 
 	// ValidatorCreatorGroup is the container group the validator driver
 	// bundles provide their [flam.IValidatorCreator] in, collected by the
 	// validator factory.
-	ValidatorCreatorGroup = "flam.validator.validators.creator"
+	ValidatorCreatorGroup = bundleId + ".validators.creator"
+)
+
+// Configuration paths of the values taken by the shared fields missing
+// from a validator configuration.
+const (
+	// DefaultParserConfigPath is the path of the default of
+	// [ConfigFieldParser], set by the bundle of
+	// [github.com/cjdias/flam-in-go/pkg/flam/validator/parsers/standard] to
+	// its parser.
+	DefaultParserConfigPath = ValidatorDefaultsConfigPath + ".parser"
+
+	// DefaultConverterConfigPath is the path of the default of
+	// [ConfigFieldConverter], unset unless configured.
+	DefaultConverterConfigPath = ValidatorDefaultsConfigPath + ".converter"
 )
 
 // Fields of a validator configuration shared by the validator drivers.
@@ -43,20 +71,6 @@ const (
 	// ConfigFieldConverter is the field holding the id of the converter of
 	// the validator, in the converter factory, an empty id meaning none.
 	ConfigFieldConverter = "converter"
-)
-
-// Configuration paths of the values taken by the shared fields missing
-// from a validator configuration.
-const (
-	// DefaultParserConfigPath is the path of the default of
-	// [ConfigFieldParser], set by the bundle of
-	// [github.com/cjdias/flam-in-go/pkg/flam/validator/parsers/standard] to
-	// its parser.
-	DefaultParserConfigPath = "flam.validator.defaults.validators.parser"
-
-	// DefaultConverterConfigPath is the path of the default of
-	// [ConfigFieldConverter], unset unless configured.
-	DefaultConverterConfigPath = "flam.validator.defaults.validators.converter"
 )
 
 // Context fields of the [*flam.Error] values returned by the validators.

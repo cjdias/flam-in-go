@@ -67,6 +67,7 @@ type server struct {
 	payloads map[string]*secretmanagerpb.SecretPayload
 	code     codes.Code // answered instead of the payloads, unless OK
 	delay    time.Duration
+	gate     chan struct{} // held until closed, unless nil
 	requests []request
 }
 
@@ -96,12 +97,19 @@ func (s *server) AccessSecretVersion(
 	s.mu.Lock()
 	s.requests = append(s.requests, request{name: req.GetName(), authorization: md.Get("authorization")})
 	payload, found := s.payloads[req.GetName()]
-	code, delay := s.code, s.delay
+	code, delay, gate := s.code, s.delay, s.gate
 	s.mu.Unlock()
 
 	if delay > 0 {
 		select {
 		case <-time.After(delay):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if gate != nil {
+		select {
+		case <-gate:
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
@@ -133,6 +141,15 @@ func (s *server) fail(code codes.Code, delay time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.code, s.delay = code, delay
+}
+
+// hold holds the responses of the server until the returned release is
+// called.
+func (s *server) hold() (release func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.gate = make(chan struct{})
+	return sync.OnceFunc(func() { close(s.gate) })
 }
 
 // received returns a copy of the requests received.
@@ -365,46 +382,73 @@ func Test_Bundle(t *testing.T) {
 func Test_Creator(t *testing.T) {
 	t.Run("should accept its driver only", func(t *testing.T) {
 		c := creators(t, container.Bag{}, testutil.NewClock(time.Unix(0, 0)))[0]
-		for driver, want := range map[string]bool{
-			gcpsm.Driver:                       true,
-			"":                                 false,
-			"gcpsm":                            false,
-			"flam.secrets.stores.driver.awssm": false,
+		for _, tc := range []struct {
+			name   string
+			driver string
+			want   bool
+		}{
+			{"its driver", gcpsm.Driver, true},
+			{"no driver", "", false},
+			{"its id", "gcpsm", false},
+			{"another driver", "flam.secrets.stores.driver.awssm", false},
 		} {
-			testutil.Equal(t, driver, c.Accept(container.Bag{factory.ConfigFieldDriver: driver}), want)
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Accept()", c.Accept(container.Bag{factory.ConfigFieldDriver: tc.driver}), tc.want)
+			})
 		}
 	})
 
 	t.Run("should refuse the invalid fields", func(t *testing.T) {
-		for field, values := range map[string][]any{
-			gcpsm.ConfigFieldProject:         {1, "", "a/b"},
-			gcpsm.ConfigFieldVersion:         {1, "", "1/2"},
-			gcpsm.ConfigFieldEndpoint:        {1},
-			gcpsm.ConfigFieldCredentialsFile: {1},
-			gcpsm.ConfigFieldCredentialsJSON: {1},
-			gcpsm.ConfigFieldCredentialsType: {1, "", "api_key"},
-			gcpsm.ConfigFieldInsecure:        {"yes"},
-			gcpsm.ConfigFieldTimeout:         {"soon", "-1s", 10},
-			gcpsm.ConfigFieldCacheTTL:        {"soon", -time.Second},
+		for _, tc := range []struct {
+			name  string
+			field string
+			value any
+		}{
+			{"numeric project", gcpsm.ConfigFieldProject, 1},
+			{"empty project", gcpsm.ConfigFieldProject, ""},
+			{"project with a slash", gcpsm.ConfigFieldProject, "a/b"},
+			{"numeric version", gcpsm.ConfigFieldVersion, 1},
+			{"empty version", gcpsm.ConfigFieldVersion, ""},
+			{"version with a slash", gcpsm.ConfigFieldVersion, "1/2"},
+			{"numeric endpoint", gcpsm.ConfigFieldEndpoint, 1},
+			{"numeric credentials file", gcpsm.ConfigFieldCredentialsFile, 1},
+			{"numeric credentials JSON", gcpsm.ConfigFieldCredentialsJSON, 1},
+			{"numeric credentials type", gcpsm.ConfigFieldCredentialsType, 1},
+			{"empty credentials type", gcpsm.ConfigFieldCredentialsType, ""},
+			{"unknown credentials type", gcpsm.ConfigFieldCredentialsType, "api_key"},
+			{"text insecure", gcpsm.ConfigFieldInsecure, "yes"},
+			{"unparsable timeout", gcpsm.ConfigFieldTimeout, "soon"},
+			{"negative timeout", gcpsm.ConfigFieldTimeout, "-1s"},
+			{"zero timeout", gcpsm.ConfigFieldTimeout, "0s"},
+			{"numeric timeout", gcpsm.ConfigFieldTimeout, 10},
+			{"unparsable cache ttl", gcpsm.ConfigFieldCacheTTL, "soon"},
+			{"negative cache ttl", gcpsm.ConfigFieldCacheTTL, -time.Second},
 		} {
-			for _, value := range values {
-				_, err := create(t, container.Bag{gcpsm.ConfigFieldProject: project, field: value})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, container.Bag{gcpsm.ConfigFieldProject: project, tc.field: tc.value})
 				testutil.Error(t, err, gcpsm.ErrInvalidField,
 					"unable to create gcpsm secret store: invalid gcpsm secret store field",
-					map[string]any{gcpsm.ErrorFieldID: "gcpsm", gcpsm.ErrorFieldField: field})
-			}
+					map[string]any{gcpsm.ErrorFieldID: "gcpsm", gcpsm.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
 	t.Run("should refuse both credentials, and insecure without endpoint", func(t *testing.T) {
-		for field, fields := range map[string]container.Bag{
-			gcpsm.ConfigFieldCredentialsJSON: {gcpsm.ConfigFieldCredentialsFile: "creds.json", gcpsm.ConfigFieldCredentialsJSON: "{}"},
-			gcpsm.ConfigFieldEndpoint:        {gcpsm.ConfigFieldInsecure: true},
+		for _, tc := range []struct {
+			name   string
+			field  string
+			fields container.Bag
+		}{
+			{"both credentials", gcpsm.ConfigFieldCredentialsJSON,
+				container.Bag{gcpsm.ConfigFieldCredentialsFile: "creds.json", gcpsm.ConfigFieldCredentialsJSON: "{}"}},
+			{"insecure without endpoint", gcpsm.ConfigFieldEndpoint, container.Bag{gcpsm.ConfigFieldInsecure: true}},
 		} {
-			fields[gcpsm.ConfigFieldProject] = project
-			_, err := create(t, fields)
-			checkError(t, err, gcpsm.ErrInvalidField, map[string]any{
-				gcpsm.ErrorFieldID: "gcpsm", gcpsm.ErrorFieldField: field,
+			t.Run(tc.name, func(t *testing.T) {
+				tc.fields[gcpsm.ConfigFieldProject] = project
+				_, err := create(t, tc.fields)
+				checkError(t, err, gcpsm.ErrInvalidField, map[string]any{
+					gcpsm.ErrorFieldID: "gcpsm", gcpsm.ErrorFieldField: tc.field,
+				})
 			})
 		}
 	})
@@ -448,14 +492,19 @@ func Test_Creator(t *testing.T) {
 		credentials := serviceAccount(t)
 		file := filepath.Join(t.TempDir(), "credentials.json")
 		testutil.NoError(t, os.WriteFile(file, []byte(credentials), 0o600))
-		for _, fields := range []container.Bag{
-			{gcpsm.ConfigFieldCredentialsFile: file},
-			{gcpsm.ConfigFieldCredentialsJSON: credentials},
-			{gcpsm.ConfigFieldCredentialsJSON: credentials, gcpsm.ConfigFieldEndpoint: "localhost:1"},
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+		}{
+			{"file", container.Bag{gcpsm.ConfigFieldCredentialsFile: file}},
+			{"JSON", container.Bag{gcpsm.ConfigFieldCredentialsJSON: credentials}},
+			{"JSON with an endpoint", container.Bag{gcpsm.ConfigFieldCredentialsJSON: credentials, gcpsm.ConfigFieldEndpoint: "localhost:1"}},
 		} {
-			fields[gcpsm.ConfigFieldProject] = project
-			_, err := create(t, fields)
-			testutil.NoError(t, err)
+			t.Run(tc.name, func(t *testing.T) {
+				tc.fields[gcpsm.ConfigFieldProject] = project
+				_, err := create(t, tc.fields)
+				testutil.NoError(t, err)
+			})
 		}
 	})
 
@@ -505,15 +554,21 @@ func Test_Store_Get(t *testing.T) {
 			"db_credentials": `{"username": "app", "password": "s3cret", "port": 5432, "tls": true, "opts": {"a": [1, 2.5]}}`,
 		})
 		s := mustCreate(t, srv, nil)
-		for key, want := range map[string]string{
-			"db_credentials#password": "s3cret",
-			"db_credentials#port":     "5432",
-			"db_credentials#tls":      "true",
-			"db_credentials#opts":     `{"a":[1,2.5]}`,
+		for _, tc := range []struct {
+			name string
+			key  string
+			want string
+		}{
+			{"string field", "db_credentials#password", "s3cret"},
+			{"number field", "db_credentials#port", "5432"},
+			{"boolean field", "db_credentials#tls", "true"},
+			{"object field", "db_credentials#opts", `{"a":[1,2.5]}`},
 		} {
-			value, err := s.Get(ctx, key)
-			testutil.NoError(t, err)
-			testutil.Equal(t, key, value, want)
+			t.Run(tc.name, func(t *testing.T) {
+				value, err := s.Get(ctx, tc.key)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "value", value, tc.want)
+			})
 		}
 	})
 
@@ -547,10 +602,19 @@ func Test_Store_Get(t *testing.T) {
 	t.Run("should refuse the invalid keys", func(t *testing.T) {
 		srv := newServer(t, nil)
 		s := mustCreate(t, srv, nil)
-		for _, key := range []string{"", "#field", "db#", "a/b", "a.b", strings.Repeat("a", 256)} {
-			_, err := s.Get(ctx, key)
-			testutil.Error(t, err, secrets.ErrInvalidKey,
-				"unable to get gcpsm secret: invalid secret key", keyContext(key))
+		for _, tc := range []struct{ name, key string }{
+			{"empty key", ""},
+			{"field without name", "#field"},
+			{"name with an empty field", "db#"},
+			{"name with a slash", "a/b"},
+			{"name with a dot", "a.b"},
+			{"name too long", strings.Repeat("a", 256)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := s.Get(ctx, tc.key)
+				testutil.Error(t, err, secrets.ErrInvalidKey,
+					"unable to get gcpsm secret: invalid secret key", keyContext(tc.key))
+			})
 		}
 		testutil.Equal(t, "requests", len(srv.received()), 0)
 	})
@@ -558,9 +622,15 @@ func Test_Store_Get(t *testing.T) {
 	t.Run("should fail for a missing secret or field", func(t *testing.T) {
 		srv := newServer(t, map[string]string{"db": `{"user": "app"}`})
 		s := mustCreate(t, srv, nil)
-		for _, key := range []string{"missing", "missing#password", "db#password"} {
-			_, err := s.Get(ctx, key)
-			testutil.Error(t, err, secrets.ErrNotFound, "unable to get gcpsm secret: secret not found", keyContext(key))
+		for _, tc := range []struct{ name, key string }{
+			{"missing secret", "missing"},
+			{"field of a missing secret", "missing#password"},
+			{"missing field", "db#password"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := s.Get(ctx, tc.key)
+				testutil.Error(t, err, secrets.ErrNotFound, "unable to get gcpsm secret: secret not found", keyContext(tc.key))
+			})
 		}
 	})
 
@@ -569,10 +639,17 @@ func Test_Store_Get(t *testing.T) {
 			"plain": "s3cret", "array": `["s3cret"]`, "null": "null", "trailing": `{"a": "s3cret"} {}`,
 		})
 		s := mustCreate(t, srv, nil)
-		for _, name := range []string{"plain", "array", "null", "trailing"} {
-			_, err := s.Get(ctx, name+"#a")
-			testutil.Error(t, err, gcpsm.ErrFormat,
-				"unable to get gcpsm secret: gcpsm secret is not a JSON object", keyContext(name+"#a"))
+		for _, tc := range []struct{ name, secret string }{
+			{"plain text", "plain"},
+			{"JSON array", "array"},
+			{"JSON null", "null"},
+			{"object with trailing data", "trailing"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := s.Get(ctx, tc.secret+"#a")
+				testutil.Error(t, err, gcpsm.ErrFormat,
+					"unable to get gcpsm secret: gcpsm secret is not a JSON object", keyContext(tc.secret+"#a"))
+			})
 		}
 	})
 
@@ -595,10 +672,38 @@ func Test_Store_Get(t *testing.T) {
 		checkError(t, err, gcpsm.ErrRequest, keyContext("db"))
 	})
 
-	t.Run("should not bound the read with a zero timeout, and accept a nil context", func(t *testing.T) {
+	t.Run("should share the request of a secret being read, waiting within the context", func(t *testing.T) {
+		srv := newServer(t, map[string]string{"db": `{"password": "s3cret"}`})
+		release := srv.hold()
+		t.Cleanup(release)
+		s := mustCreate(t, srv, container.Bag{gcpsm.ConfigFieldCacheTTL: "0s"})
+		type result struct {
+			value string
+			err   error
+		}
+		first := make(chan result, 1)
+		go func() {
+			value, err := s.Get(context.Background(), "db#password")
+			first <- result{value, err}
+		}()
+		testutil.Eventually(t, "request", time.Second, func() bool { return len(srv.received()) == 1 })
+
+		canceled, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err := s.GetMap(canceled, "db")
+		checkError(t, err, gcpsm.ErrRequest, keyContext("db"))
+		testutil.Equal(t, "canceled", errors.Is(err, context.Canceled), true)
+
+		release()
+		got := <-first
+		testutil.NoError(t, got.err)
+		testutil.Equal(t, "Get()", got.value, "s3cret")
+		testutil.Equal(t, "requests", len(srv.received()), 1)
+	})
+
+	t.Run("should accept a nil context", func(t *testing.T) {
 		srv := newServer(t, map[string]string{"db": "s3cret"})
-		srv.fail(codes.OK, 50*time.Millisecond)
-		s := mustCreate(t, srv, container.Bag{gcpsm.ConfigFieldTimeout: "0s"})
+		s := mustCreate(t, srv, nil)
 		var nilCtx context.Context
 		value, err := s.Get(nilCtx, "db")
 		testutil.NoError(t, err)
@@ -632,10 +737,16 @@ func Test_Store_GetMap(t *testing.T) {
 
 	t.Run("should refuse the invalid ids", func(t *testing.T) {
 		s := mustCreate(t, newServer(t, nil), nil)
-		for _, name := range []string{"", "db#password", "a/b"} {
-			_, err := s.GetMap(ctx, name)
-			testutil.Error(t, err, secrets.ErrInvalidKey,
-				"unable to get gcpsm secrets: invalid secret key", keyContext(name))
+		for _, tc := range []struct{ name, key string }{
+			{"empty id", ""},
+			{"id with a field", "db#password"},
+			{"id with a slash", "a/b"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := s.GetMap(ctx, tc.key)
+				testutil.Error(t, err, secrets.ErrInvalidKey,
+					"unable to get gcpsm secrets: invalid secret key", keyContext(tc.key))
+			})
 		}
 	})
 

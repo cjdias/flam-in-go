@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -124,9 +125,19 @@ func (c *cluster) remove(t *testing.T, key string) {
 	testutil.NoError(t, err)
 }
 
-// namespace returns a key prefix of its own for the test.
+// namespaces holds the prefix given by namespace to each test, and
+// counted counts them.
+var (
+	namespaces sync.Map
+	counted    atomic.Int64
+)
+
+// namespace returns a key prefix of its own for the test, the same on each
+// call of the test, but distinct for each run of it, as -count runs the
+// tests again against the same server.
 func namespace(t *testing.T) string {
-	return "/" + strings.ReplaceAll(t.Name(), "/", "_") + "/"
+	ns, _ := namespaces.LoadOrStore(t, fmt.Sprintf("/%s_%d/", strings.ReplaceAll(t.Name(), "/", "_"), counted.Add(1)))
+	return ns.(string)
 }
 
 // ---------------------------------------------------------------------------
@@ -437,80 +448,105 @@ func Test_Bundle(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func Test_Creator_Accept(t *testing.T) {
-	c := creator(t, newApp(t, nil, etcd.NewBundle()))
-	for driver, want := range map[string]bool{
-		etcd.Driver:                         true,
-		"":                                  false,
-		"etcd":                              false,
-		"flam.config.sources.driver.consul": false,
-	} {
-		testutil.Equal(t, driver, c.Accept(container.Bag{factory.ConfigFieldDriver: driver}), want)
-	}
+	t.Run("should accept only its own driver", func(t *testing.T) {
+		c := creator(t, newApp(t, nil, etcd.NewBundle()))
+		for _, tc := range []struct {
+			name   string
+			driver string
+			want   bool
+		}{
+			{"its driver", etcd.Driver, true},
+			{"empty driver", "", false},
+			{"bare driver name", "etcd", false},
+			{"another driver", "flam.config.sources.driver.consul", false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Accept()", c.Accept(container.Bag{factory.ConfigFieldDriver: tc.driver}), tc.want)
+			})
+		}
+	})
 }
 
 func Test_Creator_InvalidFields(t *testing.T) {
 	t.Run("should refuse the invalid fields", func(t *testing.T) {
-		for field, values := range map[string][]any{
-			etcd.ConfigFieldPriority:   {"1", 1.5},
-			etcd.ConfigFieldReload:     {"yes"},
-			etcd.ConfigFieldEndpoints:  {"127.0.0.1:2379", []any{}, []string{}, []any{1}, []any{""}, []string{"a", ""}},
-			etcd.ConfigFieldUsername:   {1},
-			etcd.ConfigFieldPassword:   {1},
-			etcd.ConfigFieldKey:        {nil, 1, ""},
-			etcd.ConfigFieldRecursive:  {"yes"},
-			etcd.ConfigFieldParser:     {1, ""},
-			etcd.ConfigFieldTimeout:    {"soon", "-1s", 10},
-			etcd.ConfigFieldCAFile:     {1},
-			etcd.ConfigFieldCertFile:   {1},
-			etcd.ConfigFieldKeyFile:    {1},
-			etcd.ConfigFieldSkipVerify: {"yes"},
+		for _, tc := range []struct {
+			field  string
+			values []any
+		}{
+			{etcd.ConfigFieldPriority, []any{"1", 1.5}},
+			{etcd.ConfigFieldReload, []any{"yes"}},
+			{etcd.ConfigFieldEndpoints, []any{"127.0.0.1:2379", []any{}, []string{}, []any{1}, []any{""}, []string{"a", ""}}},
+			{etcd.ConfigFieldUsername, []any{1}},
+			{etcd.ConfigFieldPassword, []any{1}},
+			{etcd.ConfigFieldKey, []any{nil, 1, ""}},
+			{etcd.ConfigFieldRecursive, []any{"yes"}},
+			{etcd.ConfigFieldParser, []any{1, ""}},
+			{etcd.ConfigFieldTimeout, []any{"soon", "-1s", 10}},
+			{etcd.ConfigFieldCAFile, []any{1}},
+			{etcd.ConfigFieldCertFile, []any{1}},
+			{etcd.ConfigFieldKeyFile, []any{1}},
+			{etcd.ConfigFieldSkipVerify, []any{"yes"}},
 		} {
-			for _, value := range values {
-				fields := container.Bag{etcd.ConfigFieldKey: "config", field: value}
-				if value == nil {
-					delete(fields, field)
+			t.Run(tc.field, func(t *testing.T) {
+				for _, value := range tc.values {
+					name := fmt.Sprintf("%#v", value)
+					fields := container.Bag{etcd.ConfigFieldKey: "config", tc.field: value}
+					if value == nil {
+						name = "missing"
+						delete(fields, tc.field)
+					}
+					t.Run(name, func(t *testing.T) {
+						_, err := create(t, newApp(t, nil, allBundles()...), fields)
+						testutil.Error(t, err, etcd.ErrInvalidField,
+							"unable to create etcd config source: invalid etcd config source field",
+							map[string]any{etcd.ErrorFieldID: "etcd", etcd.ErrorFieldField: tc.field})
+					})
 				}
-				_, err := create(t, newApp(t, nil, allBundles()...), fields)
-				testutil.Error(t, err, etcd.ErrInvalidField,
-					"unable to create etcd config source: invalid etcd config source field",
-					map[string]any{etcd.ErrorFieldID: "etcd", etcd.ErrorFieldField: field})
-			}
+			})
 		}
 	})
 
 	t.Run("should refuse a certificate file without key file, and the reverse", func(t *testing.T) {
-		for field, other := range map[string]string{
-			etcd.ConfigFieldKeyFile:  etcd.ConfigFieldCertFile,
-			etcd.ConfigFieldCertFile: etcd.ConfigFieldKeyFile,
+		for _, tc := range []struct {
+			name  string
+			given string
+			field string
+		}{
+			{"certificate file without key file", etcd.ConfigFieldCertFile, etcd.ConfigFieldKeyFile},
+			{"key file without certificate file", etcd.ConfigFieldKeyFile, etcd.ConfigFieldCertFile},
 		} {
-			_, err := create(t, newApp(t, nil, allBundles()...), container.Bag{
-				etcd.ConfigFieldKey: "config", other: "file.pem",
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, newApp(t, nil, allBundles()...), container.Bag{
+					etcd.ConfigFieldKey: "config", tc.given: "file.pem",
+				})
+				testutil.Error(t, err, etcd.ErrInvalidField,
+					"unable to create etcd config source: invalid etcd config source field",
+					map[string]any{etcd.ErrorFieldID: "etcd", etcd.ErrorFieldField: tc.field})
 			})
-			testutil.Error(t, err, etcd.ErrInvalidField,
-				"unable to create etcd config source: invalid etcd config source field",
-				map[string]any{etcd.ErrorFieldID: "etcd", etcd.ErrorFieldField: field})
 		}
 	})
 
 	t.Run("should refuse the invalid defaults", func(t *testing.T) {
-		for path, field := range map[string]string{
-			etcd.DefaultPriorityConfigPath:   etcd.ConfigFieldPriority,
-			etcd.DefaultReloadConfigPath:     etcd.ConfigFieldReload,
-			etcd.DefaultEndpointsConfigPath:  etcd.ConfigFieldEndpoints,
-			etcd.DefaultUsernameConfigPath:   etcd.ConfigFieldUsername,
-			etcd.DefaultPasswordConfigPath:   etcd.ConfigFieldPassword,
-			etcd.DefaultParserConfigPath:     etcd.ConfigFieldParser,
-			etcd.DefaultTimeoutConfigPath:    etcd.ConfigFieldTimeout,
-			etcd.DefaultCAFileConfigPath:     etcd.ConfigFieldCAFile,
-			etcd.DefaultCertFileConfigPath:   etcd.ConfigFieldCertFile,
-			etcd.DefaultKeyFileConfigPath:    etcd.ConfigFieldKeyFile,
-			etcd.DefaultSkipVerifyConfigPath: etcd.ConfigFieldSkipVerify,
+		for _, tc := range []struct{ path, field string }{
+			{etcd.DefaultPriorityConfigPath, etcd.ConfigFieldPriority},
+			{etcd.DefaultReloadConfigPath, etcd.ConfigFieldReload},
+			{etcd.DefaultEndpointsConfigPath, etcd.ConfigFieldEndpoints},
+			{etcd.DefaultUsernameConfigPath, etcd.ConfigFieldUsername},
+			{etcd.DefaultPasswordConfigPath, etcd.ConfigFieldPassword},
+			{etcd.DefaultParserConfigPath, etcd.ConfigFieldParser},
+			{etcd.DefaultTimeoutConfigPath, etcd.ConfigFieldTimeout},
+			{etcd.DefaultCAFileConfigPath, etcd.ConfigFieldCAFile},
+			{etcd.DefaultCertFileConfigPath, etcd.ConfigFieldCertFile},
+			{etcd.DefaultKeyFileConfigPath, etcd.ConfigFieldKeyFile},
+			{etcd.DefaultSkipVerifyConfigPath, etcd.ConfigFieldSkipVerify},
 		} {
-			app := newApp(t, container.Bag{path: container.Bag{}}, etcd.NewBundle())
-			_, err := create(t, app, container.Bag{etcd.ConfigFieldKey: "config"})
-			testutil.Error(t, err, etcd.ErrInvalidField,
-				"unable to create etcd config source: invalid etcd config source field",
-				map[string]any{etcd.ErrorFieldID: "etcd", etcd.ErrorFieldField: field})
+			t.Run(tc.field, func(t *testing.T) {
+				app := newApp(t, container.Bag{tc.path: container.Bag{}}, etcd.NewBundle())
+				_, err := create(t, app, container.Bag{etcd.ConfigFieldKey: "config"})
+				testutil.Error(t, err, etcd.ErrInvalidField,
+					"unable to create etcd config source: invalid etcd config source field",
+					map[string]any{etcd.ErrorFieldID: "etcd", etcd.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
@@ -556,17 +592,22 @@ func Test_Creator_Dependencies(t *testing.T) {
 		dir := t.TempDir()
 		notPEM := filepath.Join(dir, "not.pem")
 		testutil.NoError(t, os.WriteFile(notPEM, []byte("not a certificate"), 0o600))
-		for name, fields := range map[string]container.Bag{
-			"missing ca":   {etcd.ConfigFieldCAFile: filepath.Join(dir, "missing.pem")},
-			"invalid ca":   {etcd.ConfigFieldCAFile: notPEM},
-			"invalid cert": {etcd.ConfigFieldCertFile: notPEM, etcd.ConfigFieldKeyFile: notPEM},
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+		}{
+			{"missing ca", container.Bag{etcd.ConfigFieldCAFile: filepath.Join(dir, "missing.pem")}},
+			{"invalid ca", container.Bag{etcd.ConfigFieldCAFile: notPEM}},
+			{"invalid cert", container.Bag{etcd.ConfigFieldCertFile: notPEM, etcd.ConfigFieldKeyFile: notPEM}},
 		} {
-			fields[etcd.ConfigFieldKey] = "config"
-			_, err := create(t, newApp(t, nil, allBundles()...), fields)
-			checkError(t, err, etcd.ErrTLS, map[string]any{etcd.ErrorFieldID: "etcd"})
-			if !strings.HasPrefix(err.Error(), "unable to create etcd config source: unable to load etcd config source certificates: ") {
-				t.Fatalf("%s: Error() = %q", name, err.Error())
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				tc.fields[etcd.ConfigFieldKey] = "config"
+				_, err := create(t, newApp(t, nil, allBundles()...), tc.fields)
+				checkError(t, err, etcd.ErrTLS, map[string]any{etcd.ErrorFieldID: "etcd"})
+				if !strings.HasPrefix(err.Error(), "unable to create etcd config source: unable to load etcd config source certificates: ") {
+					t.Fatalf("Error() = %q", err.Error())
+				}
+			})
 		}
 	})
 }
@@ -765,20 +806,29 @@ func Test_Source_Tree(t *testing.T) {
 	})
 
 	t.Run("should fail for a key that cannot be stored", func(t *testing.T) {
-		for i, keys := range [][]string{{"a//b"}, {"a", "a/b"}} {
-			ns := namespace(t) + strconv.Itoa(i) + "/"
-			for _, key := range keys {
-				c.put(t, ns+key, "1")
-			}
-			_, err := create(t, newApp(t, nil, allBundles()...), container.Bag{
-				etcd.ConfigFieldEndpoints: []any{c.endpoint}, etcd.ConfigFieldKey: ns,
-				etcd.ConfigFieldRecursive: true, etcd.ConfigFieldParser: "",
+		for _, tc := range []struct {
+			name string
+			keys []string
+		}{
+			{"empty path segment", []string{"a//b"}},
+			{"key under a value", []string{"a", "a/b"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				ns := namespace(t)
+				for _, key := range tc.keys {
+					c.put(t, ns+key, "1")
+				}
+				_, err := create(t, newApp(t, nil, allBundles()...), container.Bag{
+					etcd.ConfigFieldEndpoints: []any{c.endpoint}, etcd.ConfigFieldKey: ns,
+					etcd.ConfigFieldRecursive: true, etcd.ConfigFieldParser: "",
+				})
+				checkError(t, err, etcd.ErrTree, keyContext(ns+tc.keys[len(tc.keys)-1]))
+				if !errors.Is(err, container.ErrInvalidPath) && !errors.Is(err, container.ErrPathConflict) {
+					t.Fatalf("error = %v, want the error of the bag", err)
+				}
 			})
-			checkError(t, err, etcd.ErrTree, keyContext(ns+keys[len(keys)-1]))
-			if !errors.Is(err, container.ErrInvalidPath) && !errors.Is(err, container.ErrPathConflict) {
-				t.Fatalf("error = %v, want the error of the bag", err)
-			}
 		}
+
 	})
 
 	t.Run("should fail for a parsed value conflicting with a string", func(t *testing.T) {

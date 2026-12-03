@@ -9,19 +9,19 @@ const (
 	// CommandGroup is the container group the application provides its
 	// [flam.ICommand] values in, run by the bundle returned from
 	// [NewBundle].
-	CommandGroup = "flam.command.commands"
+	CommandGroup = bundleId + ".commands"
 
 	// ArgsConfigPath is the configuration path of the arguments of the
 	// command line, a list of strings, the first one naming the command to
 	// run. When unset, they are the arguments of the program, os.Args
 	// without the program name. An empty list runs no command.
-	ArgsConfigPath = "flam.command.args"
+	ArgsConfigPath = bundleId + ".args"
 
 	// SignalsConfigPath is the configuration path of a bool telling
 	// whether the context given to the command is cancelled on an
 	// interrupt or a SIGTERM signal, a second signal ending the program as
 	// usual. It defaults to true.
-	SignalsConfigPath = "flam.command.signals"
+	SignalsConfigPath = bundleId + ".signals"
 
 	// OutputName is the name of the optional io.Writer value of the
 	// container the commands write their output to, the standard output

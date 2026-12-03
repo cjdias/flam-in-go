@@ -12,6 +12,7 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam/config/sources/internal/static"
 	"github.com/cjdias/flam-in-go/pkg/flam/container"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/settings"
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/value"
 )
 
@@ -68,7 +69,11 @@ func (c *creator) Create(
 		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldReload)
 	}
 	uri, ok := bag.Get(ConfigFieldURI).(string)
-	if !ok || !creatorValidURI(uri) {
+	var parsed *url.URL
+	if ok {
+		parsed, ok = creatorParseURI(uri)
+	}
+	if !ok {
 		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldURI)
 	}
 	method, ok := bag.Get(ConfigFieldMethod, defaultMethod).(string)
@@ -124,6 +129,7 @@ func (c *creator) Create(
 		client:        client,
 		method:        method,
 		uri:           uri,
+		redactedURI:   creatorRedactURI(parsed),
 		headers:       headers,
 		timeout:       timeout,
 		maxSize:       maxSize,
@@ -156,7 +162,7 @@ func (c *creator) field(
 	defaultPath string,
 	builtIn any,
 ) any {
-	return base.Field(c.config, bag, field, defaultPath, builtIn)
+	return settings.Field(c.config, bag, field, defaultPath, builtIn)
 }
 
 // creatorDuration returns the duration of a time.Duration, or of a string
@@ -174,12 +180,36 @@ func creatorDuration(
 	return duration, ok && duration >= 0
 }
 
-// creatorValidURI reports whether the URI is absolute, with a host.
-func creatorValidURI(
+// creatorParseURI returns the URI parsed, or false when it is not
+// absolute, with a host.
+func creatorParseURI(
 	uri string,
-) bool {
+) (*url.URL, bool) {
 	parsed, err := url.Parse(uri)
-	return err == nil && parsed.IsAbs() && parsed.Host != ""
+	return parsed, err == nil && parsed.IsAbs() && parsed.Host != ""
+}
+
+// creatorRedactedValue replaces the password and the query values of the
+// URIs the errors hold.
+const creatorRedactedValue = "xxxxx"
+
+// creatorRedactURI returns the URI to give in the errors, without the
+// credentials it may hold: its password, as [url.URL.Redacted] replaces
+// it, and its query values are replaced with creatorRedactedValue.
+func creatorRedactURI(
+	parsed *url.URL,
+) string {
+	redacted := *parsed
+	if redacted.RawQuery != "" {
+		query := redacted.Query()
+		for _, values := range query {
+			for i := range values {
+				values[i] = creatorRedactedValue
+			}
+		}
+		redacted.RawQuery = query.Encode()
+	}
+	return redacted.Redacted()
 }
 
 // creatorValidMethod reports whether a request with the method can be

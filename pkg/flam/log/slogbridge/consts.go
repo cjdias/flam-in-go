@@ -12,24 +12,24 @@ const bundleId = "flam.log.slog"
 const (
 	// ChannelConfigPath is the configuration path of the channel the
 	// records are signaled on, [DefaultChannel] by default.
-	ChannelConfigPath = "flam.log.slog.channel"
+	ChannelConfigPath = bundleId + ".channel"
 
 	// LevelConfigPath is the configuration path of the minimum level of
 	// the records handled, a flam level as
 	// [github.com/cjdias/flam-in-go/pkg/flam.LogLevel] From reads it, such
 	// as "info", the default, also taken for a value that is not a level.
 	// The level "none" disables the logger.
-	LevelConfigPath = "flam.log.slog.level"
+	LevelConfigPath = bundleId + ".level"
 
 	// TimeFieldConfigPath is the configuration path of the context field
 	// the time of the records is stored at, none, leaving it out, by
 	// default.
-	TimeFieldConfigPath = "flam.log.slog.time_field"
+	TimeFieldConfigPath = bundleId + ".time_field"
 
 	// SetDefaultConfigPath is the configuration path of a bool telling
 	// whether the bundle makes its logger the default logger of
 	// [log/slog] when the application boots. It defaults to false.
-	SetDefaultConfigPath = "flam.log.slog.set_default"
+	SetDefaultConfigPath = bundleId + ".set_default"
 )
 
 // DefaultChannel is the channel the records are signaled on when the

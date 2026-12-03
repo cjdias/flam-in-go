@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
-	"github.com/cjdias/flam-in-go/pkg/flam/log/streams/internal/base"
 )
 
 var (
@@ -29,10 +28,30 @@ var (
 	ErrDial = errors.New("unable to connect to syslog")
 )
 
-// sentinels are the sentinel errors of the driver, for the base helpers.
-var sentinels = base.Sentinels{
-	InvalidField: ErrInvalidField,
-	Serializer:   ErrSerializer,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
+	message string,
+	id string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrSerializer returns the error wrapping ErrSerializer, joined with
+// the error of the factory, with the message and the ErrorFieldID and
+// ErrorFieldSerializer context fields.
+func newErrSerializer(
+	message string,
+	id string,
+	serializer string,
+	err error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrSerializer, err), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldSerializer, serializer)
 }
 
 // newErrDial returns the error wrapping ErrDial, joined with the error of

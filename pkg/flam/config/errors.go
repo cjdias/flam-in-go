@@ -74,15 +74,6 @@ func newErrMissingPath(
 		With(ErrorFieldPath, path)
 }
 
-// newErrDecode returns the error wrapping the error of encoding/json with
-// the message.
-func newErrDecode(
-	message string,
-	err error,
-) *flam.Error {
-	return flam.NewWrappedError(err, message)
-}
-
 // newErrNilObserver returns the error wrapping ErrNilObserver with the
 // message and the ErrorFieldID and ErrorFieldPath context fields.
 func newErrNilObserver(
@@ -95,10 +86,10 @@ func newErrNilObserver(
 		With(ErrorFieldPath, path)
 }
 
-// newErrObserverPath returns the error wrapping
-// [container.ErrInvalidPath] with the message and the ErrorFieldID and
+// newErrInvalidPath returns the error wrapping [container.ErrInvalidPath]
+// with the message and the ErrorFieldID and
 // ErrorFieldPath context fields.
-func newErrObserverPath(
+func newErrInvalidPath(
 	message string,
 	id string,
 	path string,
@@ -155,41 +146,6 @@ func newErrUnknownSource(
 		With(ErrorFieldID, id)
 }
 
-// newErrSourceValues returns the error wrapping the error of the bag merge
-// of the values of a source with the message and the ErrorFieldID context
-// field.
-func newErrSourceValues(
-	message string,
-	id string,
-	err error,
-) *flam.Error {
-	return flam.NewWrappedError(err, message).
-		With(ErrorFieldID, id)
-}
-
-// newErrReload returns the error wrapping the error of the Reload method
-// of a source with the message and the ErrorFieldID context field.
-func newErrReload(
-	message string,
-	id string,
-	err error,
-) *flam.Error {
-	return flam.NewWrappedError(err, message).
-		With(ErrorFieldID, id)
-}
-
-// newErrBoot returns the error wrapping the error of the creation or the
-// addition of a source when the application boots, with the message and
-// the ErrorFieldID context field.
-func newErrBoot(
-	message string,
-	id string,
-	err error,
-) *flam.Error {
-	return flam.NewWrappedError(err, message).
-		With(ErrorFieldID, id)
-}
-
 // newErrMissingTriggerFactory returns the error wrapping
 // ErrMissingTriggerFactory with the message and the ErrorFieldPeriod
 // context field.
@@ -201,12 +157,25 @@ func newErrMissingTriggerFactory(
 		With(ErrorFieldPeriod, period)
 }
 
-// newErrReloader returns the error wrapping the error of the observer
-// registration or of the trigger creation of the reloader with the
-// message.
-func newErrReloader(
+// newErrWrapped returns the error wrapping err with the message: the error
+// of encoding/json decoding the values, or of the observer registration or
+// the trigger creation of the reloader.
+func newErrWrapped(
 	message string,
 	err error,
 ) *flam.Error {
 	return flam.NewWrappedError(err, message)
+}
+
+// newErrSource returns the error wrapping the error of a source with the
+// message and the ErrorFieldID context field: the error of the bag merge of
+// its values, of its Reload method, or of its creation or addition when the
+// application boots.
+func newErrSource(
+	message string,
+	id string,
+	err error,
+) *flam.Error {
+	return flam.NewWrappedError(err, message).
+		With(ErrorFieldID, id)
 }

@@ -3,6 +3,7 @@ package log
 import (
 	"context"
 	"errors"
+	"maps"
 	"sync"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 type loggerArgs struct {
 	dig.In
 
+	Config     flam.IConfig
 	Clock      flam.IClock
 	Streams    flam.ILogStreamFactory
 	Extractors []flam.ILogContextExtractor `group:"flam.log.context.extractors"`
@@ -26,8 +28,9 @@ type loggerArgs struct {
 
 // newLogger returns the logger stamping its entries with the clock,
 // adding to the entries given with a context the fields the extractors
-// extract from it, and writing them, when flushed, to the streams stored
-// in the stream factory. It is a provider registered by the bundle
+// extract from it, keeping at most the number of entries read from
+// [MaxEntriesConfigPath], and writing them, when flushed, to the streams
+// stored in the stream factory. It is a provider registered by the bundle
 // returned from [NewBundle], as both the [flam.ILogger] and the
 // [flam.IContextLogger] of the container.
 func newLogger(
@@ -37,19 +40,25 @@ func newLogger(
 		clock:      args.Clock,
 		streams:    args.Streams,
 		extractors: args.Extractors,
+		maxEntries: args.Config.Int(MaxEntriesConfigPath, defaultMaxEntries),
 	}
 }
 
 // logger is the [flam.IContextLogger] provided by the bundle: it keeps its
 // entries until flushed, then writes each of them to every stream stored
-// in the stream factory, in stream id order.
+// in the stream factory, in stream id order. Once it keeps maxEntries
+// entries, when positive, it drops the oldest one for each entry added,
+// counting them, and the next flush writes after the entries a warning
+// broadcast of the number dropped.
 type logger struct {
 	clock      flam.IClock
 	streams    flam.ILogStreamFactory
 	extractors []flam.ILogContextExtractor
+	maxEntries int
 
-	mu      sync.Mutex // guards entries
+	mu      sync.Mutex // guards entries and dropped
 	entries []logEntry
+	dropped int // the entries dropped since the last flush
 
 	flushMu sync.Mutex // serializes the flushes, keeping the entries in order
 }
@@ -203,8 +212,17 @@ func (l *logger) Flush() error {
 	defer l.flushMu.Unlock()
 
 	l.mu.Lock()
-	entries := l.entries
-	l.entries = nil
+	entries, dropped := l.entries, l.dropped
+	l.entries, l.dropped = nil, 0
+	if dropped > 0 {
+		entries = append(entries, logEntry{
+			timestamp: l.clock.Now(),
+			level:     flam.LogWarning,
+			broadcast: true,
+			message:   loggerDroppedMessage,
+			ctx:       []flam.IBag{container.Bag{ContextFieldDropped: dropped}},
+		})
+	}
 	l.mu.Unlock()
 	if len(entries) == 0 {
 		return nil
@@ -233,33 +251,55 @@ func (l *logger) Flush() error {
 	return errors.Join(errs...)
 }
 
-// loggerFlushMessage is the message of the errors returned by Flush.
-const loggerFlushMessage = "unable to flush log entries to stream"
+// Messages of the errors returned by Flush, and of the warning it writes
+// when entries were dropped.
+const (
+	loggerFlushMessage   = "unable to flush log entries to stream"
+	loggerDroppedMessage = "log entries dropped, the logger keeping too many"
+)
 
 // add stamps the entry with the time of the clock and keeps it until the
 // next flush, along with a copy of its non-nil contexts merged, the later
 // ones winning, once for every stream, so that changing them afterwards
 // does not change the entry. It stamps the entry while holding the lock,
-// so that the entries are kept, and so flushed, in time order.
+// so that the entries are kept, and so flushed, in time order. Keeping
+// maxEntries entries already, when positive, it drops the oldest one.
 func (l *logger) add(
 	entry logEntry,
 ) {
 	merged := container.Bag{}
 	for _, c := range entry.ctx {
-		if !value.IsNil(c) {
-			for key, val := range c.All() {
-				merged[key] = val
+		switch bag := c.(type) {
+		case container.Bag: // the common case, copied without sorting
+			maps.Copy(merged, bag)
+		default:
+			if !value.IsNil(c) {
+				for key, val := range c.All() {
+					merged[key] = val
+				}
 			}
 		}
 	}
 	entry.ctx = nil
 	if len(merged) > 0 {
-		entry.ctx = []flam.IBag{merged.Clone()}
+		// only the values winning the merge are copied
+		for key, val := range merged {
+			merged[key] = value.Copy(val)
+		}
+		entry.ctx = []flam.IBag{merged}
 	}
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	entry.timestamp = l.clock.Now()
+	if l.maxEntries > 0 && len(l.entries) >= l.maxEntries {
+		// the slot is cleared so that the context of the entry dropped is
+		// released, and the slice, shrunk from the front, is reallocated
+		// by a later append, which keeps the drop amortized constant
+		l.entries[0] = logEntry{}
+		l.entries = l.entries[1:]
+		l.dropped++
+	}
 	l.entries = append(l.entries, entry)
 }
 

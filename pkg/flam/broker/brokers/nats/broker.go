@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,28 +21,39 @@ import (
 // natsBroker is the [flam.IBroker] of the NATS driver, owning its
 // connection.
 type natsBroker struct {
-	id         string
-	conn       *natsgo.Conn
-	js         jetstream.JetStream
-	queue      string
-	jetStream  bool
-	stream     string
-	durable    string
-	ackWait    time.Duration
-	maxDeliver int
-	registry   *base.Registry
-	telemetry  *base.Telemetry
+	id           string
+	conn         *natsgo.Conn
+	js           jetstream.JetStream
+	queue        string
+	jetStream    bool
+	stream       string
+	durable      string
+	ackWait      time.Duration
+	maxDeliver   int
+	retryBackoff time.Duration
+	registry     *base.Registry
+	telemetry    *base.Telemetry
+	closed       chan struct{} // closed once the connection is closed for good
 }
 
-// compile time checks that *natsBroker implements IBroker and
-// IHealthPinger
+// compile time checks that *natsBroker implements IBroker,
+// IBrokerBroadcaster and IHealthPinger
 var (
-	_ flam.IBroker       = (*natsBroker)(nil)
-	_ flam.IHealthPinger = (*natsBroker)(nil)
+	_ flam.IBroker            = (*natsBroker)(nil)
+	_ flam.IBrokerBroadcaster = (*natsBroker)(nil)
+	_ flam.IHealthPinger      = (*natsBroker)(nil)
 )
 
 func (b *natsBroker) Id() string {
 	return b.id
+}
+
+// Broadcasts reports whether every subscription receives every message,
+// as with core NATS without a queue group, while a queue group, or the
+// durable consumers of JetStream, hand each message to one of their
+// subscriptions.
+func (b *natsBroker) Broadcasts() bool {
+	return !b.jetStream && b.queue == ""
 }
 
 // Publish publishes the message on the subject of the topic, returning
@@ -68,7 +80,7 @@ func (b *natsBroker) Publish(
 			err = b.conn.PublishMsg(msg)
 		}
 		if err != nil {
-			return base.NewErrTopic(broker.ErrPublish, brokerPublishMessage, b.id, topic, err)
+			return base.NewErrPublish(brokerPublishMessage, b.id, topic, err)
 		}
 		return nil
 	})
@@ -125,6 +137,7 @@ func (b *natsBroker) Close() error {
 const (
 	brokerPublishMessage   = "unable to publish nats broker message"
 	brokerSubscribeMessage = "unable to subscribe to nats broker topic"
+	brokerReceiveMessage   = "unable to receive nats broker message"
 )
 
 // subscribe subscribes to the subject of the topic with core NATS,
@@ -157,7 +170,7 @@ func (b *natsBroker) subscribe(
 	}
 	if err != nil {
 		_ = unsubscribe(ns)
-		return nil, base.NewErrTopic(broker.ErrSubscribe, brokerSubscribeMessage, b.id, sub.Topic(), err)
+		return nil, base.NewErrSubscribe(brokerSubscribeMessage, b.id, sub.Topic(), err)
 	}
 	return b.start(sub, func() error {
 		err := unsubscribe(ns)
@@ -180,7 +193,7 @@ func unsubscribe(
 // consume creates or updates the durable consumer of the topic on the
 // stream, acknowledging explicitly, delivering the messages published
 // from then on, and consumes it, acknowledging the messages handled, and
-// asking for the others to be delivered again.
+// asking for the others to be delivered again after the retry backoff.
 func (b *natsBroker) consume(
 	sub *base.Subscription,
 	handler flam.BrokerHandler,
@@ -195,7 +208,7 @@ func (b *natsBroker) consume(
 			_ = m.Ack() // unacknowledged, it is delivered again after the ack wait
 			return
 		}
-		_ = m.Nak()
+		_ = m.NakWithDelay(b.retryBackoff)
 	}
 
 	var consumeCtx jetstream.ConsumeContext
@@ -211,7 +224,7 @@ func (b *natsBroker) consume(
 		consumeCtx, err = consumer.Consume(callback)
 	}
 	if err != nil {
-		return nil, base.NewErrTopic(broker.ErrSubscribe, brokerSubscribeMessage, b.id, sub.Topic(), err)
+		return nil, base.NewErrSubscribe(brokerSubscribeMessage, b.id, sub.Topic(), err)
 	}
 	return b.start(sub, func() error {
 		consumeCtx.Stop()
@@ -220,18 +233,28 @@ func (b *natsBroker) consume(
 	})
 }
 
-// start runs the subscription until its context is done, then releases
-// it.
+// start runs the subscription until its context is done, or until the
+// connection is closed for good, ending it with the error wrapping
+// broker.ErrReceive, then releases it.
 func (b *natsBroker) start(
 	sub *base.Subscription,
 	release func() error,
 ) (flam.IBrokerSubscription, error) {
 	run := func(ctx context.Context) error {
-		<-ctx.Done()
-		return nil
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-b.closed:
+			return base.ReceiveErr(ctx, brokerReceiveMessage, b.id, sub.Topic(), errConnectionClosed)
+		}
 	}
 	return b.registry.Start(brokerSubscribeMessage, sub, run, release)
 }
+
+// errConnectionClosed is the cause of the error ending a subscription
+// once the connection of its broker is closed for good, as when it runs
+// out of reconnections.
+var errConnectionClosed = errors.New("nats broker connection closed")
 
 // message returns the message of the NATS message, taking the first value
 // of each header.

@@ -13,25 +13,28 @@ import (
 )
 
 func Test_Page_Declarations(t *testing.T) {
-	testutil.Equal(t, "DefaultPageCount", rest.DefaultPageCount, 20)
-	testutil.Equal(t, "MaxPageCount", rest.MaxPageCount, 100)
+	t.Run("should declare the page counts", func(t *testing.T) {
+		testutil.Equal(t, "DefaultPageCount", rest.DefaultPageCount, 20)
+		testutil.Equal(t, "MaxPageCount", rest.MaxPageCount, 100)
+	})
 }
 
 func Test_DecodePage(t *testing.T) {
-	for name, tc := range map[string]struct {
+	for _, tc := range []struct {
+		name  string
 		query string
 		want  rest.Page
 	}{
-		"no query":          {"", rest.Page{Count: rest.DefaultPageCount}},
-		"a page":            {"?search=jo&start=40&count=10", rest.Page{Search: "jo", Start: 40, Count: 10}},
-		"a negative start":  {"?start=-5&count=5", rest.Page{Start: 0, Count: 5}},
-		"a count of zero":   {"?count=0", rest.Page{Count: rest.DefaultPageCount}},
-		"a negative count":  {"?count=-3", rest.Page{Count: rest.DefaultPageCount}},
-		"too large a count": {"?count=1000", rest.Page{Count: rest.MaxPageCount}},
-		"the largest count": {"?count=100", rest.Page{Count: rest.MaxPageCount}},
-		"an encoded search": {"?search=50%25+off&other=1", rest.Page{Search: "50% off", Count: rest.DefaultPageCount}},
+		{"no query", "", rest.Page{Count: rest.DefaultPageCount}},
+		{"a page", "?search=jo&start=40&count=10", rest.Page{Search: "jo", Start: 40, Count: 10}},
+		{"a negative start", "?start=-5&count=5", rest.Page{Start: 0, Count: 5}},
+		{"a count of zero", "?count=0", rest.Page{Count: rest.DefaultPageCount}},
+		{"a negative count", "?count=-3", rest.Page{Count: rest.DefaultPageCount}},
+		{"too large a count", "?count=1000", rest.Page{Count: rest.MaxPageCount}},
+		{"the largest count", "?count=100", rest.Page{Count: rest.MaxPageCount}},
+		{"an encoded search", "?search=50%25+off&other=1", rest.Page{Search: "50% off", Count: rest.DefaultPageCount}},
 	} {
-		t.Run("should decode "+name, func(t *testing.T) {
+		t.Run("should decode "+tc.name, func(t *testing.T) {
 			page, err := rest.DecodePage(rest.NewDecoder(), httptest.NewRequest(http.MethodGet, "/users"+tc.query, nil))
 			testutil.NoError(t, err)
 			testutil.Equal(t, "page", page, tc.want)
@@ -50,19 +53,20 @@ func Test_DecodePage(t *testing.T) {
 }
 
 func Test_Page_Bound(t *testing.T) {
-	for name, tc := range map[string]struct {
+	for _, tc := range []struct {
+		name                   string
 		page                   rest.Page
 		defaultCount, maxCount int
 		want                   rest.Page
 	}{
-		"a page within the bounds": {rest.Page{Search: "a", Start: 3, Count: 5}, 10, 50, rest.Page{Search: "a", Start: 3, Count: 5}},
-		"a negative start":         {rest.Page{Start: -1, Count: 5}, 10, 50, rest.Page{Count: 5}},
-		"no count":                 {rest.Page{}, 10, 50, rest.Page{Count: 10}},
-		"too large a count":        {rest.Page{Count: 51}, 10, 50, rest.Page{Count: 50}},
-		"too large a default":      {rest.Page{}, 80, 50, rest.Page{Count: 50}},
-		"no max":                   {rest.Page{Count: 5000}, 10, 0, rest.Page{Count: 5000}},
+		{"a page within the bounds", rest.Page{Search: "a", Start: 3, Count: 5}, 10, 50, rest.Page{Search: "a", Start: 3, Count: 5}},
+		{"a negative start", rest.Page{Start: -1, Count: 5}, 10, 50, rest.Page{Count: 5}},
+		{"no count", rest.Page{}, 10, 50, rest.Page{Count: 10}},
+		{"too large a count", rest.Page{Count: 51}, 10, 50, rest.Page{Count: 50}},
+		{"too large a default", rest.Page{}, 80, 50, rest.Page{Count: 50}},
+		{"no max", rest.Page{Count: 5000}, 10, 0, rest.Page{Count: 5000}},
 	} {
-		t.Run("should bound "+name, func(t *testing.T) {
+		t.Run("should bound "+tc.name, func(t *testing.T) {
 			testutil.Equal(t, "Bound()", tc.page.Bound(tc.defaultCount, tc.maxCount), tc.want)
 		})
 	}

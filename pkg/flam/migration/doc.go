@@ -25,6 +25,9 @@
 //
 // A migrator records the migrations it applied in the table
 // [RecordTable], by group and id, so that several migrators may share a
-// database. The logger adaptor drivers live in the sub packages of
+// database. On PostgreSQL and MySQL, a migrator applying or reverting
+// migrations holds an advisory lock of its group, so that the instances of
+// an application booting at once apply each migration once. The logger
+// adaptor drivers live in the sub packages of
 // [github.com/cjdias/flam-in-go/pkg/flam/migration/loggers].
 package migration

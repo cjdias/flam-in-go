@@ -201,13 +201,19 @@ func Test_Bundle(t *testing.T) {
 func Test_Creator(t *testing.T) {
 	t.Run("should accept its driver only", func(t *testing.T) {
 		c := creators(t, container.Bag{})[0]
-		for driver, want := range map[string]bool{
-			file.Driver:                      true,
-			"":                               false,
-			"file":                           false,
-			"flam.secrets.stores.driver.env": false,
+		for _, tc := range []struct {
+			name   string
+			driver string
+			want   bool
+		}{
+			{"its driver", file.Driver, true},
+			{"no driver", "", false},
+			{"its id", "file", false},
+			{"another driver", "flam.secrets.stores.driver.env", false},
 		} {
-			testutil.Equal(t, driver, c.Accept(container.Bag{factory.ConfigFieldDriver: driver}), want)
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Accept()", c.Accept(container.Bag{factory.ConfigFieldDriver: tc.driver}), tc.want)
+			})
 		}
 	})
 
@@ -217,7 +223,7 @@ func Test_Creator(t *testing.T) {
 		testutil.NoError(t, defaults.Set(file.DefaultDirConfigPath, dir))
 		testutil.NoError(t, defaults.Set(file.DefaultTrimConfigPath, false))
 
-		for _, c := range []struct {
+		for _, tc := range []struct {
 			name   string
 			bag    container.Bag
 			fields container.Bag
@@ -226,12 +232,14 @@ func Test_Creator(t *testing.T) {
 			{"fields", defaults, container.Bag{file.ConfigFieldDir: dir, file.ConfigFieldTrim: true}, "tok"},
 			{"defaults", defaults, container.Bag{}, "tok\n"},
 		} {
-			s, err := create(t, c.bag, c.fields)
-			testutil.NoError(t, err)
-			testutil.Equal(t, c.name+" Id()", s.Id(), "file")
-			got, err := s.Get(context.Background(), "api_token")
-			testutil.NoError(t, err)
-			testutil.Equal(t, c.name, got, c.want)
+			t.Run(tc.name, func(t *testing.T) {
+				s, err := create(t, tc.bag, tc.fields)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "Id()", s.Id(), "file")
+				got, err := s.Get(context.Background(), "api_token")
+				testutil.NoError(t, err)
+				testutil.Equal(t, "Get()", got, tc.want)
+			})
 		}
 	})
 
@@ -248,16 +256,21 @@ func Test_Creator(t *testing.T) {
 	})
 
 	t.Run("should refuse the invalid fields", func(t *testing.T) {
-		for field, values := range map[string][]any{
-			file.ConfigFieldDir:  {1, ""},
-			file.ConfigFieldTrim: {"yes"},
+		for _, tc := range []struct {
+			name  string
+			field string
+			value any
+		}{
+			{"numeric dir", file.ConfigFieldDir, 1},
+			{"empty dir", file.ConfigFieldDir, ""},
+			{"text trim", file.ConfigFieldTrim, "yes"},
 		} {
-			for _, value := range values {
-				_, err := create(t, container.Bag{}, container.Bag{field: value})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, container.Bag{}, container.Bag{tc.field: tc.value})
 				testutil.Error(t, err, file.ErrInvalidField,
 					"unable to create file secret store: invalid file secret store field",
-					map[string]any{file.ErrorFieldID: "file", file.ErrorFieldField: field})
-			}
+					map[string]any{file.ErrorFieldID: "file", file.ErrorFieldField: tc.field})
+			})
 		}
 	})
 }
@@ -271,18 +284,20 @@ func Test_Store_Get(t *testing.T) {
 	s := mustCreate(t, dir)
 
 	t.Run("should read the file of the key, without its trailing newline", func(t *testing.T) {
-		for key, want := range map[string]string{
-			"api_token":   "tok",
-			"raw":         "raw\n",
-			"db#password": "pw",
-			"db/password": "pw",
-			"db#user":     "admin",
-			"db#link":     "pw",
-			"db#.hidden":  "hidden",
+		for _, tc := range []struct{ name, key, want string }{
+			{"file of the directory", "api_token", "tok"},
+			{"file of two trailing newlines, trimming one", "raw", "raw\n"},
+			{"field of a directory", "db#password", "pw"},
+			{"path of a directory", "db/password", "pw"},
+			{"another field of a directory", "db#user", "admin"},
+			{"link", "db#link", "pw"},
+			{"hidden file", "db#.hidden", "hidden"},
 		} {
-			got, err := s.Get(context.Background(), key)
-			testutil.NoError(t, err)
-			testutil.Equal(t, key, got, want)
+			t.Run(tc.name, func(t *testing.T) {
+				got, err := s.Get(context.Background(), tc.key)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "Get()", got, tc.want)
+			})
 		}
 	})
 
@@ -295,10 +310,23 @@ func Test_Store_Get(t *testing.T) {
 	})
 
 	t.Run("should refuse the keys naming no file of the directory", func(t *testing.T) {
-		for _, key := range []string{"", ".", "..", "../outside", "db/../../outside", "/etc/passwd", "db//user", "db#", "#user", "./api_token"} {
-			_, err := s.Get(context.Background(), key)
-			fileError(t, err, secrets.ErrInvalidKey, key)
-			testutil.Equal(t, key+" text", err.Error(), "unable to get file secret: invalid secret key")
+		for _, tc := range []struct{ name, key string }{
+			{"empty key", ""},
+			{"current directory", "."},
+			{"parent directory", ".."},
+			{"file of the parent directory", "../outside"},
+			{"path climbing out", "db/../../outside"},
+			{"absolute path", "/etc/passwd"},
+			{"path with an empty segment", "db//user"},
+			{"directory with an empty field", "db#"},
+			{"field without directory", "#user"},
+			{"path with a current segment", "./api_token"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := s.Get(context.Background(), tc.key)
+				fileError(t, err, secrets.ErrInvalidKey, tc.key)
+				testutil.Equal(t, "text", err.Error(), "unable to get file secret: invalid secret key")
+			})
 		}
 	})
 
@@ -311,13 +339,22 @@ func Test_Store_Get(t *testing.T) {
 	})
 
 	t.Run("should not find a missing file or directory", func(t *testing.T) {
-		for _, key := range []string{"missing", "db#missing", "db#dangling"} {
-			_, err := s.Get(context.Background(), key)
-			fileError(t, err, secrets.ErrNotFound, key)
-			testutil.Equal(t, key+" text", err.Error(), "unable to get file secret: secret not found")
+		for _, tc := range []struct{ name, key string }{
+			{"missing file", "missing"},
+			{"missing file of a directory", "db#missing"},
+			{"dangling link", "db#dangling"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := s.Get(context.Background(), tc.key)
+				fileError(t, err, secrets.ErrNotFound, tc.key)
+				testutil.Equal(t, "text", err.Error(), "unable to get file secret: secret not found")
+			})
 		}
-		_, err := mustCreate(t, filepath.Join(dir, "missing")).Get(context.Background(), "x")
-		fileError(t, err, secrets.ErrNotFound, "x")
+
+		t.Run("missing directory of the store", func(t *testing.T) {
+			_, err := mustCreate(t, filepath.Join(dir, "missing")).Get(context.Background(), "x")
+			fileError(t, err, secrets.ErrNotFound, "x")
+		})
 	})
 
 	t.Run("should fail to read a directory", func(t *testing.T) {
@@ -355,10 +392,19 @@ func Test_Store_GetMap(t *testing.T) {
 	})
 
 	t.Run("should refuse the paths naming no directory of the directory", func(t *testing.T) {
-		for _, path := range []string{".", "..", "../", "/tmp", "db/", "a//b"} {
-			_, err := s.GetMap(context.Background(), path)
-			fileError(t, err, secrets.ErrInvalidKey, path)
-			testutil.Equal(t, path+" text", err.Error(), "unable to get file secrets: invalid secret key")
+		for _, tc := range []struct{ name, path string }{
+			{"current directory", "."},
+			{"parent directory", ".."},
+			{"parent directory with a slash", "../"},
+			{"absolute path", "/tmp"},
+			{"path with a trailing slash", "db/"},
+			{"path with an empty segment", "a//b"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := s.GetMap(context.Background(), tc.path)
+				fileError(t, err, secrets.ErrInvalidKey, tc.path)
+				testutil.Equal(t, "text", err.Error(), "unable to get file secrets: invalid secret key")
+			})
 		}
 	})
 

@@ -2,10 +2,54 @@ package standard
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/client"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.client.clients.standard"
+
+// Configuration paths of the values taken by the fields missing from a
+// client configuration.
+const (
+	// DefaultTimeoutConfigPath is the path of the default of
+	// [ConfigFieldTimeout], "30s" unless set.
+	DefaultTimeoutConfigPath = client.ClientDefaultsConfigPath + ".standard.timeout"
+
+	// DefaultHeadersConfigPath is the path of the default of
+	// [ConfigFieldHeaders], unset unless set by the application: the
+	// requests then have no default header.
+	DefaultHeadersConfigPath = client.ClientDefaultsConfigPath + ".standard.headers"
+
+	// DefaultRetriesConfigPath is the path of the default of
+	// [ConfigFieldRetries], 0 unless set.
+	DefaultRetriesConfigPath = client.ClientDefaultsConfigPath + ".standard.retries"
+
+	// DefaultRetryDelayConfigPath is the path of the default of
+	// [ConfigFieldRetryDelay], "100ms" unless set.
+	DefaultRetryDelayConfigPath = client.ClientDefaultsConfigPath + ".standard.retry_delay"
+
+	// DefaultRetryMaxDelayConfigPath is the path of the default of
+	// [ConfigFieldRetryMaxDelay], "2s" unless set.
+	DefaultRetryMaxDelayConfigPath = client.ClientDefaultsConfigPath + ".standard.retry_max_delay"
+
+	// DefaultTracingConfigPath is the path of the default of
+	// [ConfigFieldTracing], true unless set.
+	DefaultTracingConfigPath = client.ClientDefaultsConfigPath + ".standard.tracing"
+
+	// DefaultMetricsConfigPath is the path of the default of
+	// [ConfigFieldMetrics], true unless set.
+	DefaultMetricsConfigPath = client.ClientDefaultsConfigPath + ".standard.metrics"
+
+	// DefaultNamespaceConfigPath is the path of the default of
+	// [ConfigFieldNamespace], "flam" unless set.
+	DefaultNamespaceConfigPath = client.ClientDefaultsConfigPath + ".standard.namespace"
+
+	// DefaultBucketsConfigPath is the path of the default of
+	// [ConfigFieldBuckets], the default buckets of the Prometheus client,
+	// from 5ms to 10s, unless set.
+	DefaultBucketsConfigPath = client.ClientDefaultsConfigPath + ".standard.buckets"
+)
 
 const (
 	// Id is the id of the default client configured by the bundle
@@ -72,43 +116,13 @@ const (
 	// metrics of the client, the first part of their names, a string,
 	// empty for none.
 	ConfigFieldNamespace = "namespace"
-)
 
-// Configuration paths of the values taken by the fields missing from a
-// client configuration.
-const (
-	// DefaultTimeoutConfigPath is the path of the default of
-	// [ConfigFieldTimeout], "30s" unless set.
-	DefaultTimeoutConfigPath = "flam.client.defaults.clients.standard.timeout"
-
-	// DefaultHeadersConfigPath is the path of the default of
-	// [ConfigFieldHeaders], unset unless set by the application: the
-	// requests then have no default header.
-	DefaultHeadersConfigPath = "flam.client.defaults.clients.standard.headers"
-
-	// DefaultRetriesConfigPath is the path of the default of
-	// [ConfigFieldRetries], 0 unless set.
-	DefaultRetriesConfigPath = "flam.client.defaults.clients.standard.retries"
-
-	// DefaultRetryDelayConfigPath is the path of the default of
-	// [ConfigFieldRetryDelay], "100ms" unless set.
-	DefaultRetryDelayConfigPath = "flam.client.defaults.clients.standard.retry_delay"
-
-	// DefaultRetryMaxDelayConfigPath is the path of the default of
-	// [ConfigFieldRetryMaxDelay], "2s" unless set.
-	DefaultRetryMaxDelayConfigPath = "flam.client.defaults.clients.standard.retry_max_delay"
-
-	// DefaultTracingConfigPath is the path of the default of
-	// [ConfigFieldTracing], true unless set.
-	DefaultTracingConfigPath = "flam.client.defaults.clients.standard.tracing"
-
-	// DefaultMetricsConfigPath is the path of the default of
-	// [ConfigFieldMetrics], true unless set.
-	DefaultMetricsConfigPath = "flam.client.defaults.clients.standard.metrics"
-
-	// DefaultNamespaceConfigPath is the path of the default of
-	// [ConfigFieldNamespace], "flam" unless set.
-	DefaultNamespaceConfigPath = "flam.client.defaults.clients.standard.namespace"
+	// ConfigFieldBuckets is the field holding the upper bounds of the
+	// buckets of [MetricDuration], in seconds, a non-empty list of
+	// increasing numbers, a []float64 or a []any of whole or floating
+	// numbers. The clients of the same namespace must have the same
+	// buckets.
+	ConfigFieldBuckets = "buckets"
 )
 
 // ScopeName is the name of the instrumentation scope of the spans of the
@@ -179,7 +193,9 @@ const (
 	ErrorFieldMethod = "method"
 
 	// ErrorFieldURL holds the URL of a request, resolved against the base
-	// URL of the client when it could be.
+	// URL of the client when it could be, its password and the values of
+	// its sensitive query parameters redacted. It is missing from the
+	// errors of a URL that cannot be parsed.
 	ErrorFieldURL = "url"
 )
 
@@ -193,6 +209,12 @@ const (
 	defaultMetrics       = true
 	defaultNamespace     = "flam"
 )
+
+// defaultBuckets returns the default of [ConfigFieldBuckets], a new list
+// each time, so that the configuration never shares it.
+func defaultBuckets() []float64 {
+	return []float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10}
+}
 
 // Settings of the transport of the clients, those of
 // [net/http.DefaultTransport].

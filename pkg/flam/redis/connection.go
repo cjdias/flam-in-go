@@ -14,7 +14,7 @@ func NewConnection(
 	client *goredis.Client,
 ) (flam.IRedisConnection, error) {
 	if client == nil {
-		return nil, newErrNil(ErrNilClient, connectionNewMessage, id)
+		return nil, newErrNilClient(connectionNewMessage, id)
 	}
 	return &connection{Client: client, id: id}, nil
 }

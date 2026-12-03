@@ -16,8 +16,9 @@
 // A connection is a [go.mongodb.org/mongo-driver/v2/mongo.Client] along
 // with its default database: creating it does not wait for the deployment,
 // which the client monitors in the background, so that an unreachable one
-// fails the operations, or Ping, instead. [NewConnection] wraps a client
-// created elsewhere.
+// fails the operations, or Ping, instead. Closing a connection waits for
+// the operations under way for its close timeout at most, then closes
+// their connections. [NewConnection] wraps a client created elsewhere.
 //
 // The package has no health check nor metrics of its own. A health check
 // is a check calling the connection Ping, with the deadline of the check,

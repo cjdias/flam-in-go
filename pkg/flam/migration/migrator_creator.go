@@ -63,21 +63,21 @@ func (c *migratorCreator) Create(
 
 	connectionID, ok := c.field(bag, ConfigFieldConnection, c.config.Get(DefaultConnectionConfigPath))
 	if !ok || connectionID == "" {
-		return nil, newErrField(ErrInvalidField, migratorCreatorCreateMessage, id, ErrorFieldField, ConfigFieldConnection)
+		return nil, newErrInvalidField(migratorCreatorCreateMessage, id, ConfigFieldConnection)
 	}
 	group, ok := c.field(bag, ConfigFieldGroup, id)
 	if !ok || group == "" {
-		return nil, newErrField(ErrInvalidField, migratorCreatorCreateMessage, id, ErrorFieldField, ConfigFieldGroup)
+		return nil, newErrInvalidField(migratorCreatorCreateMessage, id, ConfigFieldGroup)
 	}
 	loggerID, ok := c.field(bag, ConfigFieldLogger, c.config.Get(DefaultLoggerConfigPath, ""))
 	if !ok {
-		return nil, newErrField(ErrInvalidField, migratorCreatorCreateMessage, id, ErrorFieldField, ConfigFieldLogger)
+		return nil, newErrInvalidField(migratorCreatorCreateMessage, id, ConfigFieldLogger)
 	}
 
 	var migrations []flam.IMigration
 	for _, migration := range c.migrations {
 		if value.IsNil(migration) {
-			return nil, newErrMigrator(ErrNilMigration, migratorCreatorCreateMessage, id, group)
+			return nil, newErrNilMigration(migratorCreatorCreateMessage, id, group)
 		}
 		if migration.Group() == group {
 			migrations = append(migrations, migration)
@@ -86,12 +86,12 @@ func (c *migratorCreator) Create(
 
 	connection, err := c.connections.Get(connectionID)
 	if err != nil {
-		return nil, newErrJoined(ErrConnection, migratorCreatorCreateMessage, id, ErrorFieldConnection, connectionID, err)
+		return nil, newErrConnection(migratorCreatorCreateMessage, id, connectionID, err)
 	}
 	var logger flam.IMigrationLoggerAdaptor
 	if loggerID != "" {
 		if logger, err = c.loggers.Get(loggerID); err != nil {
-			return nil, newErrJoined(ErrLogger, migratorCreatorCreateMessage, id, ErrorFieldLogger, loggerID, err)
+			return nil, newErrLogger(migratorCreatorCreateMessage, id, loggerID, err)
 		}
 	}
 	return NewMigrator(id, group, migrations, connection, logger, c.clock)

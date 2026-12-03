@@ -26,29 +26,31 @@ type job struct {
 }
 
 // newJobs returns the jobs, in the order given, with their configuration
-// read from config at JobConfigPath, the lockers of the singleton ones
-// being taken from lockers, which may be nil.
+// read from config at JobConfigPath, their schedules validated by
+// triggers, and the lockers of the singleton ones taken from lockers,
+// which may be nil.
 func newJobs(
 	config flam.IConfig,
 	lockers flam.ILockerFactory,
+	triggers flam.ICronTriggerFactory,
 	scheduled []flam.IScheduledJob,
 ) ([]*job, error) {
 	jobs := make([]*job, 0, len(scheduled))
 	seen := map[string]bool{}
 	for _, s := range scheduled {
 		if value.IsNil(s) {
-			return nil, newErr(ErrInvalidJob, jobConfigMessage, "")
+			return nil, newErrInvalidJob(jobConfigMessage, "")
 		}
 		id := s.Id()
 		switch {
 		case id == "" || strings.Contains(id, "."):
-			return nil, newErr(ErrInvalidJob, jobConfigMessage, id)
+			return nil, newErrInvalidJob(jobConfigMessage, id)
 		case seen[id]:
-			return nil, newErr(ErrDuplicateJob, jobConfigMessage, id)
+			return nil, newErrDuplicateJob(jobConfigMessage, id)
 		}
 		seen[id] = true
 
-		j, err := newJob(config, lockers, id, s)
+		j, err := newJob(config, lockers, triggers, id, s)
 		if err != nil {
 			return nil, err
 		}
@@ -58,10 +60,12 @@ func newJobs(
 }
 
 // newJob returns the job of the id, with its configuration read from
-// config.
+// config, failing with ErrSchedule when triggers refuses its schedule, so
+// that a typo fails the boot rather than the run of the scheduler.
 func newJob(
 	config flam.IConfig,
 	lockers flam.ILockerFactory,
+	triggers flam.ICronTriggerFactory,
 	id string,
 	scheduled flam.IScheduledJob,
 ) (*job, error) {
@@ -84,10 +88,13 @@ func newJob(
 	if r.err == nil && strings.TrimSpace(j.schedule.Spec) == "" {
 		r.err = newErrInvalidField(jobConfigMessage, id, ConfigFieldSchedule)
 	}
-	switch {
-	case r.err != nil:
+	if r.err != nil {
 		return nil, r.err
-	case !singleton:
+	}
+	if err := triggers.ValidateCron(TriggerIdPrefix+id, j.schedule); err != nil {
+		return nil, newErrSchedule(jobConfigMessage, id, err)
+	}
+	if !singleton {
 		return j, nil
 	}
 
@@ -96,18 +103,16 @@ func newJob(
 	if j.timeout > 0 {
 		ttl = j.timeout
 	}
-	j.lockTTL = r.duration(ConfigFieldLockTTL, DefaultLockTTLConfigPath, ttl, minLockTTL)
+	j.lockTTL = r.duration(ConfigFieldLockTTL, DefaultLockTTLConfigPath, ttl, max(minLockTTL, j.timeout))
 	if r.err != nil {
 		return nil, r.err
 	}
 	if lockers == nil {
-		return nil, newErr(ErrLocker, jobConfigMessage, id).
-			With(ErrorFieldLocker, lockerId)
+		return nil, newErrLocker(jobConfigMessage, id, lockerId, nil)
 	}
 	locker, err := lockers.Get(lockerId)
 	if err != nil {
-		return nil, newErrJoined(ErrLocker, jobConfigMessage, id, err).
-			With(ErrorFieldLocker, lockerId)
+		return nil, newErrLocker(jobConfigMessage, id, lockerId, err)
 	}
 	j.locker = locker
 	j.lockKey = LockKeyPrefix + id

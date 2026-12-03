@@ -11,21 +11,26 @@ const bundleId = "flam.config"
 const (
 	// ParserConfigPath is the configuration path holding one parser
 	// configuration per parser id, as read by the parser factory.
-	ParserConfigPath = "flam.config.parsers"
+	ParserConfigPath = bundleId + ".parsers"
 
 	// ParserCreatorGroup is the container group the parser bundles provide
 	// their [flam.IConfigParserCreator] in, collected by the parser
 	// factory.
-	ParserCreatorGroup = "flam.config.parsers.creator"
+	ParserCreatorGroup = bundleId + ".parsers.creator"
 
 	// SourceConfigPath is the configuration path holding one source
 	// configuration per source id, as read by the source factory.
-	SourceConfigPath = "flam.config.sources"
+	SourceConfigPath = bundleId + ".sources"
+
+	// SourceDefaultsConfigPath is the configuration path holding the defaults
+	// of the fields of the source drivers, one entry per driver, set by their
+	// bundles.
+	SourceDefaultsConfigPath = bundleId + ".defaults.sources"
 
 	// SourceCreatorGroup is the container group the source bundles provide
 	// their [flam.IConfigSourceCreator] in, collected by the source
 	// factory.
-	SourceCreatorGroup = "flam.config.sources.creator"
+	SourceCreatorGroup = bundleId + ".sources.creator"
 )
 
 // Configuration paths of the configuration bundle behaviour.
@@ -34,7 +39,7 @@ const (
 	// the configuration bundle, when the application boots, creates every
 	// source configured at [SourceConfigPath] and adds it to the
 	// [flam.IConfig]. It defaults to true.
-	BootConfigPath = "flam.config.boot"
+	BootConfigPath = bundleId + ".boot"
 
 	// ReloadPeriodConfigPath is the configuration path of the period, a
 	// time.Duration or a string such as "30s", at which the configuration
@@ -44,7 +49,7 @@ const (
 	// value that is not a period, disables reloading. The bundle observes
 	// the path, with an observer of id [ReloaderTriggerID], and restarts
 	// the trigger when the period changes.
-	ReloadPeriodConfigPath = "flam.config.reloader.period"
+	ReloadPeriodConfigPath = bundleId + ".reloader.period"
 
 	// ReloaderTriggerID is the id of the trigger reloading the sources,
 	// and of the configuration observer of [ReloadPeriodConfigPath].

@@ -2,6 +2,9 @@ package redis
 
 import (
 	"errors"
+	"fmt"
+
+	"github.com/cjdias/flam-in-go/pkg/flam"
 )
 
 var (
@@ -17,3 +20,28 @@ var (
 	// factory, as the redis bundle is not registered.
 	ErrConnection = errors.New("unable to get redis broker connection")
 )
+
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
+	message string,
+	id string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrConnection returns the error wrapping ErrConnection, joined with the cause,
+// with the message and the ErrorFieldID and ErrorFieldConnection context fields.
+func newErrConnection(
+	message string,
+	id string,
+	connection string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrConnection, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldConnection, connection)
+}

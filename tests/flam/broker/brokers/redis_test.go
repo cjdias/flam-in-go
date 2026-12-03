@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	goredis "github.com/redis/go-redis/v9"
@@ -38,74 +37,92 @@ func redisBroker(t *testing.T, fields container.Bag) (flam.IBroker, flam.IRedisC
 }
 
 func Test_Redis_Declarations(t *testing.T) {
-	b := brokerredis.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.broker.brokers.redis")
-	bag := container.Bag{}
-	testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-	for path, want := range map[string]any{
-		brokerredis.DefaultConnectionConfigPath: "default",
-		brokerredis.DefaultModeConfigPath:       "pubsub",
-		brokerredis.DefaultStartConfigPath:      "new",
-		brokerredis.DefaultBatchConfigPath:      10,
-		brokerredis.DefaultBlockConfigPath:      "1s",
-		brokerredis.DefaultClaimIdleConfigPath:  "30s",
-		brokerredis.DefaultMaxLenConfigPath:     0,
-	} {
-		testutil.Equal(t, path, bag.Get(path), want)
-	}
-	if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
-		t.Fatal("Config() did not fail")
-	}
+	t.Run("should have its id", func(t *testing.T) {
+		testutil.Equal(t, "Id()", brokerredis.NewBundle().Id(), "flam.broker.brokers.redis")
+	})
 
-	for _, pair := range [][2]string{
-		{brokerredis.Driver, "flam.broker.brokers.driver.redis"},
-		{brokerredis.ModePubSub, "pubsub"},
-		{brokerredis.ModeStreams, "streams"},
-		{brokerredis.StartNew, "new"},
-		{brokerredis.StartAll, "all"},
-		{brokerredis.ConfigFieldConnection, "connection"},
-		{brokerredis.ConfigFieldMode, "mode"},
-		{brokerredis.ConfigFieldGroup, "group"},
-		{brokerredis.ConfigFieldConsumer, "consumer"},
-		{brokerredis.ConfigFieldStart, "start"},
-		{brokerredis.ConfigFieldBatch, "batch"},
-		{brokerredis.ConfigFieldBlock, "block"},
-		{brokerredis.ConfigFieldClaimIdle, "claim_idle"},
-		{brokerredis.ConfigFieldMaxLen, "max_len"},
-		{brokerredis.DefaultConnectionConfigPath, "flam.broker.defaults.brokers.redis.connection"},
-		{brokerredis.DefaultModeConfigPath, "flam.broker.defaults.brokers.redis.mode"},
-		{brokerredis.DefaultStartConfigPath, "flam.broker.defaults.brokers.redis.start"},
-		{brokerredis.DefaultBatchConfigPath, "flam.broker.defaults.brokers.redis.batch"},
-		{brokerredis.DefaultBlockConfigPath, "flam.broker.defaults.brokers.redis.block"},
-		{brokerredis.DefaultClaimIdleConfigPath, "flam.broker.defaults.brokers.redis.claim_idle"},
-		{brokerredis.DefaultMaxLenConfigPath, "flam.broker.defaults.brokers.redis.max_len"},
-		{brokerredis.StreamFieldPayload, "payload"},
-		{brokerredis.StreamFieldHeaderPrefix, "header."},
-		{brokerredis.ErrorFieldID, "id"},
-		{brokerredis.ErrorFieldField, "field"},
-		{brokerredis.ErrorFieldConnection, "connection"},
-	} {
-		if pair[0] != pair[1] {
-			t.Errorf("constant = %q, want %q", pair[0], pair[1])
+	t.Run("should provide the default configuration", func(t *testing.T) {
+		bag := container.Bag{}
+		testutil.NoError(t, brokerredis.NewBundle().(flam.IConfigurableBundle).Config(bag))
+		for _, c := range []struct {
+			path string
+			want any
+		}{
+			{brokerredis.DefaultConnectionConfigPath, "default"},
+			{brokerredis.DefaultModeConfigPath, "pubsub"},
+			{brokerredis.DefaultStartConfigPath, "new"},
+			{brokerredis.DefaultBatchConfigPath, 10},
+			{brokerredis.DefaultBlockConfigPath, "1s"},
+			{brokerredis.DefaultClaimIdleConfigPath, "30s"},
+			{brokerredis.DefaultMaxLenConfigPath, 0},
+		} {
+			testutil.Equal(t, c.path, bag.Get(c.path), c.want)
 		}
-	}
+	})
+
+	t.Run("should fail to provide the defaults over a scalar flam entry", func(t *testing.T) {
+		if err := brokerredis.NewBundle().(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
+			t.Fatal("Config() did not fail")
+		}
+	})
+
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, pair := range [][2]string{
+			{brokerredis.Driver, "flam.broker.brokers.driver.redis"},
+			{brokerredis.ModePubSub, "pubsub"},
+			{brokerredis.ModeStreams, "streams"},
+			{brokerredis.StartNew, "new"},
+			{brokerredis.StartAll, "all"},
+			{brokerredis.ConfigFieldConnection, "connection"},
+			{brokerredis.ConfigFieldMode, "mode"},
+			{brokerredis.ConfigFieldGroup, "group"},
+			{brokerredis.ConfigFieldConsumer, "consumer"},
+			{brokerredis.ConfigFieldStart, "start"},
+			{brokerredis.ConfigFieldBatch, "batch"},
+			{brokerredis.ConfigFieldBlock, "block"},
+			{brokerredis.ConfigFieldClaimIdle, "claim_idle"},
+			{brokerredis.ConfigFieldMaxLen, "max_len"},
+			{brokerredis.DefaultConnectionConfigPath, "flam.broker.defaults.brokers.redis.connection"},
+			{brokerredis.DefaultModeConfigPath, "flam.broker.defaults.brokers.redis.mode"},
+			{brokerredis.DefaultStartConfigPath, "flam.broker.defaults.brokers.redis.start"},
+			{brokerredis.DefaultBatchConfigPath, "flam.broker.defaults.brokers.redis.batch"},
+			{brokerredis.DefaultBlockConfigPath, "flam.broker.defaults.brokers.redis.block"},
+			{brokerredis.DefaultClaimIdleConfigPath, "flam.broker.defaults.brokers.redis.claim_idle"},
+			{brokerredis.DefaultMaxLenConfigPath, "flam.broker.defaults.brokers.redis.max_len"},
+			{brokerredis.StreamFieldPayload, "payload"},
+			{brokerredis.StreamFieldHeaderPrefix, "header."},
+			{brokerredis.ErrorFieldID, "id"},
+			{brokerredis.ErrorFieldField, "field"},
+			{brokerredis.ErrorFieldConnection, "connection"},
+		} {
+			if pair[0] != pair[1] {
+				t.Errorf("constant = %q, want %q", pair[0], pair[1])
+			}
+		}
+	})
 }
 
 func Test_Redis_Create(t *testing.T) {
 	t.Run("should refuse the invalid fields", func(t *testing.T) {
-		for field, value := range map[string]any{
-			brokerredis.ConfigFieldConnection: "",
-			brokerredis.ConfigFieldMode:       "other",
-			brokerredis.ConfigFieldGroup:      1,
-			brokerredis.ConfigFieldConsumer:   1,
-			brokerredis.ConfigFieldStart:      1,
-			brokerredis.ConfigFieldBatch:      0,
-			brokerredis.ConfigFieldBlock:      "0s",
-			brokerredis.ConfigFieldClaimIdle:  "-1s",
-			brokerredis.ConfigFieldMaxLen:     -1,
+		for _, tc := range []struct {
+			name  string
+			field string
+			value any
+		}{
+			{"empty connection", brokerredis.ConfigFieldConnection, ""},
+			{"unknown mode", brokerredis.ConfigFieldMode, "other"},
+			{"non-string group", brokerredis.ConfigFieldGroup, 1},
+			{"non-string consumer", brokerredis.ConfigFieldConsumer, 1},
+			{"non-string start", brokerredis.ConfigFieldStart, 1},
+			{"zero batch", brokerredis.ConfigFieldBatch, 0},
+			{"zero block", brokerredis.ConfigFieldBlock, "0s"},
+			{"negative claim idle", brokerredis.ConfigFieldClaimIdle, "-1s"},
+			{"negative max len", brokerredis.ConfigFieldMaxLen, -1},
 		} {
-			_, err := create(t, brokerredis.Driver, container.Bag{field: value}, nil)
-			assertInvalid(t, err, brokerredis.ErrInvalidField, field)
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, brokerredis.Driver, container.Bag{tc.field: tc.value}, nil)
+				assertInvalid(t, err, brokerredis.ErrInvalidField, tc.field)
+			})
 		}
 	})
 
@@ -140,10 +157,28 @@ func Test_Redis_Create(t *testing.T) {
 }
 
 func Test_Redis_Common(t *testing.T) {
-	for _, mode := range []string{brokerredis.ModePubSub, brokerredis.ModeStreams} {
-		t.Run(mode, func(t *testing.T) {
-			b, _, _ := redisBroker(t, container.Bag{brokerredis.ConfigFieldMode: mode, brokerredis.ConfigFieldBlock: "20ms"})
-			assertCommon(t, b, "redis")
+	t.Run("should check the topic and the handler, and refuse once closed", func(t *testing.T) {
+		for _, mode := range []string{brokerredis.ModePubSub, brokerredis.ModeStreams} {
+			t.Run(mode+" mode", func(t *testing.T) {
+				b, _, _ := redisBroker(t, container.Bag{brokerredis.ConfigFieldMode: mode, brokerredis.ConfigFieldBlock: "20ms"})
+				assertCommon(t, b, "redis")
+			})
+		}
+	})
+}
+
+func Test_Redis_Broadcasts(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode string
+		want bool
+	}{
+		{"pubsub mode", brokerredis.ModePubSub, true},
+		{"streams mode", brokerredis.ModeStreams, false},
+	} {
+		t.Run("should tell whether it broadcasts in the "+tc.name, func(t *testing.T) {
+			b, _, _ := redisBroker(t, container.Bag{brokerredis.ConfigFieldMode: tc.mode})
+			assertBroadcasts(t, b, tc.want)
 		})
 	}
 }
@@ -220,7 +255,7 @@ func Test_Redis_PubSub(t *testing.T) {
 		testutil.NoError(t, ended(t, other))
 
 		testutil.NoError(t, b.Publish(ctx, "orders", []byte("lost"), nil))
-		none(t, ch, 50*time.Millisecond)
+		none(t, ch, quiet)
 	})
 
 	t.Run("should recover the handler panics", func(t *testing.T) {
@@ -278,7 +313,7 @@ func Test_Redis_Streams(t *testing.T) {
 		}
 		got.id = ""
 		testutil.Equal(t, "message", got, received{topic: "orders", payload: "after", headers: map[string]string{"h": "v"}})
-		none(t, ch, 50*time.Millisecond)
+		none(t, ch, quiet)
 		testutil.NoError(t, sub.Close())
 
 		pending, err := conn.XPending(ctx, "orders", "main").Result()
@@ -314,7 +349,7 @@ func Test_Redis_Streams(t *testing.T) {
 			got[next(t, ch).payload] = true
 		}
 		testutil.Equal(t, "payloads", got, map[string]bool{"1": true, "2": true, "3": true, "4": true})
-		none(t, ch, 50*time.Millisecond)
+		none(t, ch, quiet)
 	})
 
 	t.Run("should delete its own consumer once closed, unless it holds pending entries", func(t *testing.T) {
@@ -377,10 +412,10 @@ func Test_Redis_Streams(t *testing.T) {
 		testutil.NoError(t, b.Publish(ctx, "orders", []byte("retried"), nil))
 		first, second := next(t, ch), next(t, ch)
 		testutil.Equal(t, "redelivered", second, first)
-		none(t, ch, 50*time.Millisecond)
+		none(t, ch, quiet)
 	})
 
-	t.Run("should leave the rest of a batch pending once its context is done", func(t *testing.T) {
+	t.Run("should acknowledge the entry handled and leave the rest of a batch pending once its context is done", func(t *testing.T) {
 		b, conn, _ := redisBroker(t, streams(container.Bag{brokerredis.ConfigFieldStart: brokerredis.StartAll}))
 		for _, payload := range []string{"1", "2"} {
 			testutil.NoError(t, b.Publish(ctx, "orders", []byte(payload), nil))
@@ -394,7 +429,7 @@ func Test_Redis_Streams(t *testing.T) {
 		testutil.NoError(t, ended(t, sub))
 		pending, err := conn.XPending(ctx, "orders", "main").Result()
 		testutil.NoError(t, err)
-		testutil.Equal(t, "pending", pending.Count, int64(2))
+		testutil.Equal(t, "pending", pending.Count, int64(1))
 	})
 
 	t.Run("should end without error once its context is done while claiming", func(t *testing.T) {
@@ -418,18 +453,26 @@ func Test_Redis_Streams(t *testing.T) {
 	})
 
 	t.Run("should end when the stream cannot be read", func(t *testing.T) {
-		for _, claimIdle := range []string{"0s", "1h"} {
-			b, conn, _ := redisBroker(t, streams(container.Bag{brokerredis.ConfigFieldClaimIdle: claimIdle}))
-			sub, err := b.Subscribe(ctx, "orders", func(context.Context, flam.IBrokerMessage) error { return nil })
-			testutil.NoError(t, err)
-			testutil.NoError(t, conn.Del(ctx, "orders").Err())
-			testutil.NoError(t, conn.Set(ctx, "orders", "not a stream", 0).Err())
-			err = ended(t, sub)
-			if !errors.Is(err, broker.ErrReceive) || !strings.Contains(err.Error(), "unable to receive redis broker message") {
-				t.Fatalf("Err() = %v, want ErrReceive", err)
-			}
-			testutil.Context(t, err.(*flam.Error), map[string]any{"id": "main", "topic": "orders"})
-			testutil.NoError(t, sub.Close())
+		for _, tc := range []struct {
+			name      string
+			claimIdle string
+		}{
+			{"without claiming", "0s"},
+			{"while claiming", "1h"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				b, conn, _ := redisBroker(t, streams(container.Bag{brokerredis.ConfigFieldClaimIdle: tc.claimIdle}))
+				sub, err := b.Subscribe(ctx, "orders", func(context.Context, flam.IBrokerMessage) error { return nil })
+				testutil.NoError(t, err)
+				testutil.NoError(t, conn.Del(ctx, "orders").Err())
+				testutil.NoError(t, conn.Set(ctx, "orders", "not a stream", 0).Err())
+				err = ended(t, sub)
+				if !errors.Is(err, broker.ErrReceive) || !strings.Contains(err.Error(), "unable to receive redis broker message") {
+					t.Fatalf("Err() = %v, want ErrReceive", err)
+				}
+				testutil.Context(t, err.(*flam.Error), map[string]any{"id": "main", "topic": "orders"})
+				testutil.NoError(t, sub.Close())
+			})
 		}
 	})
 
@@ -452,12 +495,16 @@ func Test_Redis_Ping(t *testing.T) {
 	pinger, ok := b.(flam.IHealthPinger)
 	testutil.Equal(t, "IHealthPinger", ok, true)
 
-	testutil.NoError(t, pinger.Ping(context.Background()))
-	var nilCtx context.Context
-	testutil.NoError(t, pinger.Ping(nilCtx))
+	t.Run("should ping the server, with or without a context", func(t *testing.T) {
+		testutil.NoError(t, pinger.Ping(context.Background()))
+		var nilCtx context.Context
+		testutil.NoError(t, pinger.Ping(nilCtx))
+	})
 
-	server.Close()
-	if err := pinger.Ping(context.Background()); err == nil {
-		t.Error("Ping() = nil, want the error of the closed server")
-	}
+	t.Run("should fail to ping a closed server", func(t *testing.T) {
+		server.Close()
+		if err := pinger.Ping(context.Background()); err == nil {
+			t.Error("Ping() = nil, want the error of the closed server")
+		}
+	})
 }

@@ -2,10 +2,44 @@ package standard
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/rest"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.rest.servers.standard"
+
+// Configuration paths of the values taken by the fields missing from a
+// server configuration.
+const (
+	// DefaultAddressConfigPath is the path of the default of
+	// [ConfigFieldAddress], ":8080" unless set.
+	DefaultAddressConfigPath = rest.ServerDefaultsConfigPath + ".standard.address"
+
+	// DefaultReadHeaderTimeoutConfigPath is the path of the default of
+	// [ConfigFieldReadHeaderTimeout], "10s" unless set.
+	DefaultReadHeaderTimeoutConfigPath = rest.ServerDefaultsConfigPath + ".standard.read_header_timeout"
+
+	// DefaultReadTimeoutConfigPath is the path of the default of
+	// [ConfigFieldReadTimeout], "30s" unless set.
+	DefaultReadTimeoutConfigPath = rest.ServerDefaultsConfigPath + ".standard.read_timeout"
+
+	// DefaultWriteTimeoutConfigPath is the path of the default of
+	// [ConfigFieldWriteTimeout], "0s" unless set.
+	DefaultWriteTimeoutConfigPath = rest.ServerDefaultsConfigPath + ".standard.write_timeout"
+
+	// DefaultIdleTimeoutConfigPath is the path of the default of
+	// [ConfigFieldIdleTimeout], "2m0s" unless set.
+	DefaultIdleTimeoutConfigPath = rest.ServerDefaultsConfigPath + ".standard.idle_timeout"
+
+	// DefaultMaxHeaderBytesConfigPath is the path of the default of
+	// [ConfigFieldMaxHeaderBytes], 1048576 unless set.
+	DefaultMaxHeaderBytesConfigPath = rest.ServerDefaultsConfigPath + ".standard.max_header_bytes"
+
+	// DefaultShutdownTimeoutConfigPath is the path of the default of
+	// [ConfigFieldShutdownTimeout], "10s" unless set.
+	DefaultShutdownTimeoutConfigPath = rest.ServerDefaultsConfigPath + ".standard.shutdown_timeout"
+)
 
 // Driver is the driver name of the standard servers, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -72,38 +106,6 @@ const (
 	// such as "10s", after which their connections are closed, 0 closing
 	// them at once.
 	ConfigFieldShutdownTimeout = "shutdown_timeout"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// server configuration.
-const (
-	// DefaultAddressConfigPath is the path of the default of
-	// [ConfigFieldAddress], ":8080" unless set.
-	DefaultAddressConfigPath = "flam.rest.defaults.servers.standard.address"
-
-	// DefaultReadHeaderTimeoutConfigPath is the path of the default of
-	// [ConfigFieldReadHeaderTimeout], "10s" unless set.
-	DefaultReadHeaderTimeoutConfigPath = "flam.rest.defaults.servers.standard.read_header_timeout"
-
-	// DefaultReadTimeoutConfigPath is the path of the default of
-	// [ConfigFieldReadTimeout], "30s" unless set.
-	DefaultReadTimeoutConfigPath = "flam.rest.defaults.servers.standard.read_timeout"
-
-	// DefaultWriteTimeoutConfigPath is the path of the default of
-	// [ConfigFieldWriteTimeout], "0s" unless set.
-	DefaultWriteTimeoutConfigPath = "flam.rest.defaults.servers.standard.write_timeout"
-
-	// DefaultIdleTimeoutConfigPath is the path of the default of
-	// [ConfigFieldIdleTimeout], "2m0s" unless set.
-	DefaultIdleTimeoutConfigPath = "flam.rest.defaults.servers.standard.idle_timeout"
-
-	// DefaultMaxHeaderBytesConfigPath is the path of the default of
-	// [ConfigFieldMaxHeaderBytes], 1048576 unless set.
-	DefaultMaxHeaderBytesConfigPath = "flam.rest.defaults.servers.standard.max_header_bytes"
-
-	// DefaultShutdownTimeoutConfigPath is the path of the default of
-	// [ConfigFieldShutdownTimeout], "10s" unless set.
-	DefaultShutdownTimeoutConfigPath = "flam.rest.defaults.servers.standard.shutdown_timeout"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator and

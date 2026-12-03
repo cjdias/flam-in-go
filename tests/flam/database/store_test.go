@@ -50,26 +50,36 @@ func create(t *testing.T, s flam.IDatabaseStore, ctx context.Context, name strin
 
 func Test_NewStore(t *testing.T) {
 	t.Run("should fail with a nil connection", func(t *testing.T) {
-		for name, conn := range map[string]flam.IDatabaseConnection{
-			"nil":       nil,
-			"typed nil": (*nilConnection)(nil),
+		for _, tc := range []struct {
+			name string
+			conn flam.IDatabaseConnection
+		}{
+			{name: "nil", conn: nil},
+			{name: "typed nil", conn: (*nilConnection)(nil)},
 		} {
-			s, err := database.NewStore(conn, testutil.NewClock(storeNow), nil)
-			testutil.Equal(t, name+" store", s, flam.IDatabaseStore(nil))
-			testutil.Error(t, err, database.ErrNilConnection, "unable to create database store: nil database connection",
-				map[string]any{database.ErrorFieldID: ""})
+			t.Run(tc.name, func(t *testing.T) {
+				s, err := database.NewStore(tc.conn, testutil.NewClock(storeNow), nil)
+				testutil.Equal(t, "store", s, flam.IDatabaseStore(nil))
+				testutil.Error(t, err, database.ErrNilConnection, "unable to create database store: nil database connection",
+					map[string]any{database.ErrorFieldID: ""})
+			})
 		}
 	})
 
 	t.Run("should fail with a nil clock", func(t *testing.T) {
-		for name, clock := range map[string]flam.IClock{
-			"nil":       nil,
-			"typed nil": (*testutil.Clock)(nil),
+		for _, tc := range []struct {
+			name  string
+			clock flam.IClock
+		}{
+			{name: "nil", clock: nil},
+			{name: "typed nil", clock: (*testutil.Clock)(nil)},
 		} {
-			s, err := database.NewStore(newConnectionOf(t, "main"), clock, nil)
-			testutil.Equal(t, name+" store", s, flam.IDatabaseStore(nil))
-			testutil.Error(t, err, database.ErrNilClock, "unable to create database store: nil clock",
-				map[string]any{database.ErrorFieldID: "main"})
+			t.Run(tc.name, func(t *testing.T) {
+				s, err := database.NewStore(newConnectionOf(t, "main"), tc.clock, nil)
+				testutil.Equal(t, "store", s, flam.IDatabaseStore(nil))
+				testutil.Error(t, err, database.ErrNilClock, "unable to create database store: nil clock",
+					map[string]any{database.ErrorFieldID: "main"})
+			})
 		}
 	})
 
@@ -114,13 +124,18 @@ func Test_Store_DB(t *testing.T) {
 	})
 
 	t.Run("should publish no event without a publisher", func(t *testing.T) {
-		for name, publisher := range map[string]flam.IPubSub[string, flam.RecordEvent]{
-			"nil":       nil,
-			"typed nil": (*recordPublisher)(nil),
+		for _, tc := range []struct {
+			name      string
+			publisher flam.IPubSub[string, flam.RecordEvent]
+		}{
+			{name: "nil", publisher: nil},
+			{name: "typed nil", publisher: (*recordPublisher)(nil)},
 		} {
-			s, err := database.NewStore(newConnectionOf(t, "main"), testutil.NewClock(storeNow), publisher)
-			testutil.NoError(t, err)
-			testutil.NotPanics(t, name, func() { create(t, s, context.Background(), "a") })
+			t.Run(tc.name, func(t *testing.T) {
+				s, err := database.NewStore(newConnectionOf(t, "main"), testutil.NewClock(storeNow), tc.publisher)
+				testutil.NoError(t, err)
+				testutil.NotPanics(t, "create", func() { create(t, s, context.Background(), "a") })
+			})
 		}
 	})
 

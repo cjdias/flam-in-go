@@ -26,9 +26,12 @@
 // its lock from the
 // [github.com/cjdias/flam-in-go/pkg/flam.ILocker] configured for it, and
 // is skipped when another instance holds it, the lock being released once
-// the run ends. As the instances fire at the same times, their clocks
-// should be synchronised, a run shorter than their skew letting a late
-// instance acquire the released lock and run the job again.
+// the run ends, and the context of the run being cancelled once the lock
+// is lost, as another instance may then run the job. The lock ttl cannot
+// be shorter than the timeout of the job. As the instances fire at the
+// same times, their clocks should be synchronised, a run shorter than
+// their skew letting a late instance acquire the released lock and run
+// the job again.
 //
 // The scheduler recovers the panics of the jobs, and signals, when the
 // container holds a [github.com/cjdias/flam-in-go/pkg/flam.ILogger], the
@@ -37,5 +40,11 @@
 // at the debug level, with the job id, the duration of the run and the
 // failure in the context. Closing the scheduler, as the kennel does when
 // it closes, stops the triggers, cancels the context of the runs under
-// way, and waits for them to end.
+// way, and waits for them to end. Its run then returns the failures of
+// the jobs whose last run failed, joined, so that they are not lost
+// without logger, a run ended by the closing not counting.
+//
+// The schedules are validated by the ICronTriggerFactory when the process
+// is created, so that an invalid cron expression or location fails the
+// boot of the application, with an error wrapping [ErrSchedule].
 package scheduler

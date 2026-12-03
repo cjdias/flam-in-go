@@ -46,20 +46,17 @@ func NewProcess(
 	ttl time.Duration,
 	run func(ctx context.Context) error,
 ) (flam.ILeaderProcess, error) {
-	var sentinel error
 	switch {
 	case locker == nil:
-		sentinel = ErrNilLocker
+		return nil, newErrNilLocker(processNewMessage, id, key)
 	case run == nil:
-		sentinel = ErrNilRun
+		return nil, newErrNilRun(processNewMessage, id, key)
 	case key == "":
-		sentinel = ErrInvalidKey
+		return nil, newErrInvalidKey(processNewMessage, id, key)
 	case ttl < time.Millisecond:
-		sentinel = ErrInvalidTTL
-	default:
-		return &process{id: id, locker: locker, key: key, ttl: ttl, run: run, stop: make(chan struct{})}, nil
+		return nil, newErrInvalidTTL(processNewMessage, id, key)
 	}
-	return nil, newErr(sentinel, processNewMessage, id, key)
+	return &process{id: id, locker: locker, key: key, ttl: ttl, run: run, stop: make(chan struct{})}, nil
 }
 
 // FenceOf returns the fencing token of the lock of the leadership the
@@ -123,7 +120,7 @@ func (p *process) Run(
 		return nil
 	case p.running:
 		p.mu.Unlock()
-		return newErr(ErrRunning, processRunMessage, p.id, p.key)
+		return newErrRunning(processRunMessage, p.id, p.key)
 	}
 	p.running = true
 	p.mu.Unlock()

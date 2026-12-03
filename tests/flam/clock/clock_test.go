@@ -68,136 +68,242 @@ func Test_Bundle(t *testing.T) {
 
 func Test_Now(t *testing.T) {
 	c := newClock(t)
-	before := time.Now()
-	now := c.Now()
-	after := time.Now()
 
-	if now.Before(before) || now.After(after) {
-		t.Errorf("Now() = %v, not between %v and %v", now, before, after)
-	}
-	testutil.Equal(t, "location", now.Location(), time.Local)
-	testutil.Equal(t, "monotonic", hasMonotonic(now), true)
-	testutil.Equal(t, "Add keeps the reading", hasMonotonic(now.Add(time.Second)), true)
-	for name, dropped := range map[string]time.Time{
-		"AddDate": now.AddDate(0, 0, 1), "Round": now.Round(0), "Truncate": now.Truncate(time.Second),
-		"In": now.In(time.UTC), "Local": now.Local(), "UTC": now.UTC(),
-	} {
-		if hasMonotonic(dropped) {
-			t.Errorf("%s kept the monotonic reading", name)
+	t.Run("should return the current time", func(t *testing.T) {
+		before := time.Now()
+		now := c.Now()
+		after := time.Now()
+		if now.Before(before) || now.After(after) {
+			t.Errorf("Now() = %v, not between %v and %v", now, before, after)
 		}
-	}
+	})
+
+	t.Run("should return the time in the local location", func(t *testing.T) {
+		testutil.Equal(t, "location", c.Now().Location(), time.Local)
+	})
+
+	t.Run("should hold a monotonic reading, kept by Add", func(t *testing.T) {
+		now := c.Now()
+		testutil.Equal(t, "monotonic", hasMonotonic(now), true)
+		testutil.Equal(t, "Add keeps the reading", hasMonotonic(now.Add(time.Second)), true)
+	})
+
+	t.Run("should hold a monotonic reading dropped by the other methods", func(t *testing.T) {
+		now := c.Now()
+		for _, tc := range []struct {
+			name    string
+			dropped time.Time
+		}{
+			{"AddDate", now.AddDate(0, 0, 1)},
+			{"Round", now.Round(0)},
+			{"Truncate", now.Truncate(time.Second)},
+			{"In", now.In(time.UTC)},
+			{"Local", now.Local()},
+			{"UTC", now.UTC()},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if hasMonotonic(tc.dropped) {
+					t.Errorf("%s kept the monotonic reading", tc.name)
+				}
+			})
+		}
+	})
 }
 
 func Test_SinceUntil(t *testing.T) {
 	c := newClock(t)
 	past, future := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
 
-	if d := c.Since(past); d < time.Hour || d > time.Hour+time.Minute {
-		t.Errorf("Since(an hour ago) = %v", d)
-	}
-	if d := c.Since(future); d > -time.Hour+time.Minute || d < -time.Hour {
-		t.Errorf("Since(in an hour) = %v, want about -1h", d)
-	}
-	if d := c.Until(future); d > time.Hour || d < time.Hour-time.Minute {
-		t.Errorf("Until(in an hour) = %v", d)
-	}
-	if d := c.Until(past); d > -time.Hour || d < -time.Hour-time.Minute {
-		t.Errorf("Until(an hour ago) = %v, want about -1h", d)
-	}
-	testutil.Equal(t, "Since(zero)", c.Since(time.Time{}), time.Duration(math.MaxInt64))
-	testutil.Equal(t, "Until(zero)", c.Until(time.Time{}), time.Duration(math.MinInt64))
+	t.Run("should measure the time since a past or future time", func(t *testing.T) {
+		if d := c.Since(past); d < time.Hour || d > time.Hour+time.Minute {
+			t.Errorf("Since(an hour ago) = %v", d)
+		}
+		if d := c.Since(future); d > -time.Hour+time.Minute || d < -time.Hour {
+			t.Errorf("Since(in an hour) = %v, want about -1h", d)
+		}
+	})
+
+	t.Run("should measure the time until a future or past time", func(t *testing.T) {
+		if d := c.Until(future); d > time.Hour || d < time.Hour-time.Minute {
+			t.Errorf("Until(in an hour) = %v", d)
+		}
+		if d := c.Until(past); d > -time.Hour || d < -time.Hour-time.Minute {
+			t.Errorf("Until(an hour ago) = %v, want about -1h", d)
+		}
+	})
+
+	t.Run("should clamp the duration since or until the zero time", func(t *testing.T) {
+		testutil.Equal(t, "Since(zero)", c.Since(time.Time{}), time.Duration(math.MaxInt64))
+		testutil.Equal(t, "Until(zero)", c.Until(time.Time{}), time.Duration(math.MinInt64))
+	})
 }
 
 func Test_ParseDuration(t *testing.T) {
 	c := newClock(t)
-	for s, want := range map[string]time.Duration{
-		"1h30m": 90 * time.Minute, "-1.5s": -1500 * time.Millisecond, "2h45m30.5s": 2*time.Hour + 45*time.Minute + 30500*time.Millisecond,
-		"0": 0, "+0": 0, "1us": time.Microsecond, "1µs": time.Microsecond, "1μs": time.Microsecond,
-	} {
-		got, err := c.ParseDuration(s)
-		testutil.NoError(t, err)
-		testutil.Equal(t, "ParseDuration("+s+")", got, want)
-	}
-	for _, s := range []string{"", "0.5", "1", "1x", "3000000h"} {
-		_, err := c.ParseDuration(s)
-		_, wantErr := time.ParseDuration(s)
-		if err == nil || err.Error() != wantErr.Error() {
-			t.Errorf("ParseDuration(%q) error = %v, want %v", s, err, wantErr)
+
+	t.Run("should parse a valid duration", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			s    string
+			want time.Duration
+		}{
+			{"hours and minutes", "1h30m", 90 * time.Minute},
+			{"negative fraction", "-1.5s", -1500 * time.Millisecond},
+			{"three units with a fraction", "2h45m30.5s", 2*time.Hour + 45*time.Minute + 30500*time.Millisecond},
+			{"zero", "0", 0},
+			{"signed zero", "+0", 0},
+			{"us", "1us", time.Microsecond},
+			{"micro sign", "1µs", time.Microsecond},
+			{"Greek letter mu", "1μs", time.Microsecond},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, err := c.ParseDuration(tc.s)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "ParseDuration("+tc.s+")", got, tc.want)
+			})
 		}
-	}
+	})
+
+	t.Run("should fail as the time package does on an invalid duration", func(t *testing.T) {
+		for _, tc := range []struct{ name, s string }{
+			{"empty string", ""},
+			{"fraction without a unit", "0.5"},
+			{"number without a unit", "1"},
+			{"unknown unit", "1x"},
+			{"overflow", "3000000h"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := c.ParseDuration(tc.s)
+				_, wantErr := time.ParseDuration(tc.s)
+				if err == nil || err.Error() != wantErr.Error() {
+					t.Errorf("ParseDuration(%q) error = %v, want %v", tc.s, err, wantErr)
+				}
+			})
+		}
+	})
 }
 
 func Test_Locations(t *testing.T) {
 	c := newClock(t)
 
-	zone := c.FixedZone("", -(5*3600 + 30*60))
-	name, offset := time.Date(2024, 1, 1, 0, 0, 0, 0, zone).Zone()
-	testutil.Equal(t, "FixedZone name", name, "")
-	testutil.Equal(t, "FixedZone offset", offset, -(5*3600 + 30*60))
+	t.Run("should build a fixed zone of the given name and offset", func(t *testing.T) {
+		zone := c.FixedZone("", -(5*3600 + 30*60))
+		name, offset := time.Date(2024, 1, 1, 0, 0, 0, 0, zone).Zone()
+		testutil.Equal(t, "FixedZone name", name, "")
+		testutil.Equal(t, "FixedZone offset", offset, -(5*3600 + 30*60))
+	})
 
-	for name, want := range map[string]*time.Location{"": time.UTC, "UTC": time.UTC, "Local": time.Local} {
-		loc, err := c.LoadLocation(name)
-		testutil.NoError(t, err)
-		if loc != want {
-			t.Errorf("LoadLocation(%q) = %v, want %v", name, loc, want)
+	t.Run("should load the special locations", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			loc  string
+			want *time.Location
+		}{
+			{"empty name as UTC", "", time.UTC},
+			{"UTC", "UTC", time.UTC},
+			{"Local", "Local", time.Local},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				loc, err := c.LoadLocation(tc.loc)
+				testutil.NoError(t, err)
+				if loc != tc.want {
+					t.Errorf("LoadLocation(%q) = %v, want %v", tc.loc, loc, tc.want)
+				}
+			})
 		}
-	}
-	for _, name := range []string{"Not/AZone", "../etc/passwd"} {
-		if _, err := c.LoadLocation(name); err == nil {
-			t.Errorf("LoadLocation(%q) = nil error", name)
+	})
+
+	t.Run("should fail on an invalid location", func(t *testing.T) {
+		for _, tc := range []struct{ name, loc string }{
+			{"unknown zone", "Not/AZone"},
+			{"path escaping the database", "../etc/passwd"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if _, err := c.LoadLocation(tc.loc); err == nil {
+					t.Errorf("LoadLocation(%q) = nil error", tc.loc)
+				}
+			})
 		}
-	}
+	})
 }
 
 func Test_Date(t *testing.T) {
 	c := newClock(t)
-	testutil.Equal(t, "October 32", c.Date(2024, time.October, 32, 0, 0, 0, 0, time.UTC),
-		time.Date(2024, time.November, 1, 0, 0, 0, 0, time.UTC))
-	testutil.Equal(t, "nsec 1e9", c.Date(2024, time.January, 1, 0, 0, 0, 1e9, time.UTC),
-		time.Date(2024, time.January, 1, 0, 0, 1, 0, time.UTC))
-	testutil.Panics(t, "Date(nil location)", func() { c.Date(2024, time.January, 1, 0, 0, 0, 0, nil) })
+
+	t.Run("should normalise the values out of their range", func(t *testing.T) {
+		testutil.Equal(t, "October 32", c.Date(2024, time.October, 32, 0, 0, 0, 0, time.UTC),
+			time.Date(2024, time.November, 1, 0, 0, 0, 0, time.UTC))
+		testutil.Equal(t, "nsec 1e9", c.Date(2024, time.January, 1, 0, 0, 0, 1e9, time.UTC),
+			time.Date(2024, time.January, 1, 0, 0, 1, 0, time.UTC))
+	})
+
+	t.Run("should panic on a nil location", func(t *testing.T) {
+		testutil.Panics(t, "Date(nil location)", func() { c.Date(2024, time.January, 1, 0, 0, 0, 0, nil) })
+	})
 }
 
 func Test_Parse(t *testing.T) {
 	c := newClock(t)
 
-	got, err := c.Parse(time.DateTime, "2024-01-02 03:04:05")
-	testutil.NoError(t, err)
-	testutil.Equal(t, "no zone", got, time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC))
-
-	got, err = c.Parse(time.RFC3339, "2024-01-02T03:04:05+02:00")
-	testutil.NoError(t, err)
-	want, _ := time.Parse(time.RFC3339, "2024-01-02T03:04:05+02:00")
-	if !got.Equal(want) || got.Location().String() != want.Location().String() {
-		t.Errorf("offset = %v, want %v", got, want)
-	}
-
-	_, err = c.Parse(time.DateOnly, "2024-02-30")
-	var parseErr *time.ParseError
-	if !errors.As(err, &parseErr) {
-		t.Errorf("Parse(out of range) error = %T, want a *time.ParseError", err)
-	}
-
-	loc := time.FixedZone("X", 3600)
-	got, err = c.ParseInLocation(time.DateTime, "2024-01-02 03:04:05", loc)
-	testutil.NoError(t, err)
-	testutil.Equal(t, "ParseInLocation", got, time.Date(2024, 1, 2, 3, 4, 5, 0, loc))
-
-	testutil.Panics(t, "ParseInLocation(nil, no zone)", func() {
-		_, _ = c.ParseInLocation(time.DateTime, "2024-01-02 03:04:05", nil)
-	})
-	testutil.NotPanics(t, "ParseInLocation(nil, offset)", func() {
-		_, err := c.ParseInLocation(time.RFC3339, "2024-01-02T03:04:05+02:00", nil)
+	t.Run("should parse a time without zone in UTC", func(t *testing.T) {
+		got, err := c.Parse(time.DateTime, "2024-01-02 03:04:05")
 		testutil.NoError(t, err)
+		testutil.Equal(t, "no zone", got, time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC))
+	})
+
+	t.Run("should parse a time with a zone offset as the time package does", func(t *testing.T) {
+		got, err := c.Parse(time.RFC3339, "2024-01-02T03:04:05+02:00")
+		testutil.NoError(t, err)
+		want, _ := time.Parse(time.RFC3339, "2024-01-02T03:04:05+02:00")
+		if !got.Equal(want) || got.Location().String() != want.Location().String() {
+			t.Errorf("offset = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("should return a *time.ParseError on an out of range value", func(t *testing.T) {
+		_, err := c.Parse(time.DateOnly, "2024-02-30")
+		var parseErr *time.ParseError
+		if !errors.As(err, &parseErr) {
+			t.Errorf("Parse(out of range) error = %T, want a *time.ParseError", err)
+		}
+	})
+
+	t.Run("should parse a time without zone in the given location", func(t *testing.T) {
+		loc := time.FixedZone("X", 3600)
+		got, err := c.ParseInLocation(time.DateTime, "2024-01-02 03:04:05", loc)
+		testutil.NoError(t, err)
+		testutil.Equal(t, "ParseInLocation", got, time.Date(2024, 1, 2, 3, 4, 5, 0, loc))
+	})
+
+	t.Run("should panic on a nil location for a time without zone", func(t *testing.T) {
+		testutil.Panics(t, "ParseInLocation(nil, no zone)", func() {
+			_, _ = c.ParseInLocation(time.DateTime, "2024-01-02 03:04:05", nil)
+		})
+	})
+
+	t.Run("should not panic on a nil location for a time with a zone offset", func(t *testing.T) {
+		testutil.NotPanics(t, "ParseInLocation(nil, offset)", func() {
+			_, err := c.ParseInLocation(time.RFC3339, "2024-01-02T03:04:05+02:00", nil)
+			testutil.NoError(t, err)
+		})
 	})
 }
 
 func Test_Unix(t *testing.T) {
 	c := newClock(t)
-	testutil.Equal(t, "Unix", c.Unix(-1, 1_500_000_000), time.Unix(0, 500_000_000))
-	testutil.Equal(t, "Unix location", c.Unix(0, 0).Location(), time.Local)
-	testutil.Equal(t, "UnixMicro", c.UnixMicro(-1_500_000), time.UnixMicro(-1_500_000))
-	testutil.Equal(t, "UnixMilli", c.UnixMilli(1_700_000_000_123), time.UnixMilli(1_700_000_000_123))
+
+	t.Run("should normalise the nanoseconds into the seconds", func(t *testing.T) {
+		testutil.Equal(t, "Unix", c.Unix(-1, 1_500_000_000), time.Unix(0, 500_000_000))
+	})
+
+	t.Run("should return the time in the local location", func(t *testing.T) {
+		testutil.Equal(t, "Unix location", c.Unix(0, 0).Location(), time.Local)
+	})
+
+	t.Run("should convert microseconds and milliseconds as the time package does", func(t *testing.T) {
+		testutil.Equal(t, "UnixMicro", c.UnixMicro(-1_500_000), time.UnixMicro(-1_500_000))
+		testutil.Equal(t, "UnixMilli", c.UnixMilli(1_700_000_000_123), time.UnixMilli(1_700_000_000_123))
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -207,9 +313,17 @@ func Test_Unix(t *testing.T) {
 // patience is how long a test waits for a time it expects, generous enough
 // for a loaded machine; quiet is how long it waits to conclude that no time
 // arrives.
+//
+// expiry is how long a test sleeps to take a 1ms timer or ticker past its
+// time without receiving from it: nothing signals that the time passed but
+// the receive the test must not do. slowReceiver is how long a test leaves
+// a 5ms ticker unreceived to prove its ticks are dropped, not queued: about
+// 20 periods.
 const (
-	patience = 2 * time.Second
-	quiet    = 50 * time.Millisecond
+	patience     = 2 * time.Second
+	quiet        = 50 * time.Millisecond
+	expiry       = 20 * time.Millisecond
+	slowReceiver = 100 * time.Millisecond
 )
 
 // receives reports whether a time is received from ch within patience.
@@ -234,35 +348,54 @@ func staysQuiet(ch <-chan time.Time) bool {
 
 func Test_After(t *testing.T) {
 	c := newClock(t)
-	testutil.Equal(t, "After(10ms)", receives(c.After(10*time.Millisecond)), true)
-	testutil.Equal(t, "After(-1)", receives(c.After(-1)), true)
+
+	t.Run("should send once the duration elapsed", func(t *testing.T) {
+		testutil.Equal(t, "After(10ms)", receives(c.After(10*time.Millisecond)), true)
+	})
+
+	t.Run("should send at once for a negative duration", func(t *testing.T) {
+		testutil.Equal(t, "After(-1)", receives(c.After(-1)), true)
+	})
 }
 
 func Test_Tick(t *testing.T) {
 	c := newClock(t)
-	for _, d := range []time.Duration{0, -time.Second} {
-		if c.Tick(d) != nil {
-			t.Errorf("Tick(%v) is not nil", d)
+
+	t.Run("should return a nil channel for a duration of zero or less", func(t *testing.T) {
+		for _, d := range []time.Duration{0, -time.Second} {
+			t.Run(d.String(), func(t *testing.T) {
+				if c.Tick(d) != nil {
+					t.Errorf("Tick(%v) is not nil", d)
+				}
+			})
 		}
-	}
-	ch := c.Tick(5 * time.Millisecond)
-	testutil.Equal(t, "first tick", receives(ch), true)
-	testutil.Equal(t, "second tick", receives(ch), true)
+	})
+
+	t.Run("should tick repeatedly", func(t *testing.T) {
+		ch := c.Tick(5 * time.Millisecond)
+		testutil.Equal(t, "first tick", receives(ch), true)
+		testutil.Equal(t, "second tick", receives(ch), true)
+	})
 }
 
 func Test_Sleep(t *testing.T) {
 	c := newClock(t)
-	start := time.Now()
-	c.Sleep(20 * time.Millisecond)
-	if elapsed := time.Since(start); elapsed < 20*time.Millisecond {
-		t.Errorf("Sleep(20ms) returned after %v", elapsed)
-	}
 
-	start = time.Now()
-	c.Sleep(-time.Second)
-	if elapsed := time.Since(start); elapsed > quiet {
-		t.Errorf("Sleep(-1s) returned after %v", elapsed)
-	}
+	t.Run("should wait for the duration", func(t *testing.T) {
+		start := time.Now()
+		c.Sleep(20 * time.Millisecond)
+		if elapsed := time.Since(start); elapsed < 20*time.Millisecond {
+			t.Errorf("Sleep(20ms) returned after %v", elapsed)
+		}
+	})
+
+	t.Run("should return at once for a negative duration", func(t *testing.T) {
+		start := time.Now()
+		c.Sleep(-time.Second)
+		if elapsed := time.Since(start); elapsed > quiet {
+			t.Errorf("Sleep(-1s) returned after %v", elapsed)
+		}
+	})
 }
 
 func Test_NewTimer(t *testing.T) {
@@ -287,7 +420,7 @@ func Test_NewTimer(t *testing.T) {
 
 	t.Run("should stop a timer past its time whose time was not received", func(t *testing.T) {
 		timer := c.NewTimer(time.Millisecond)
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(expiry) // past its time, not received
 		testutil.Equal(t, "Stop()", timer.Stop(), true)
 		testutil.Equal(t, "stale time", staysQuiet(timer.C()), true)
 	})
@@ -459,7 +592,7 @@ func Test_SinceUntilCases(t *testing.T) {
 
 	t.Run("should use the monotonic reading, keeping Since and Until coherent", func(t *testing.T) {
 		start := c.Now()
-		time.Sleep(time.Millisecond)
+		testutil.Eventually(t, "a later monotonic reading", patience, func() bool { return time.Since(start) > 0 })
 		since := c.Since(start)
 		until := c.Until(start)
 		if since <= 0 || until >= 0 {
@@ -530,18 +663,26 @@ func Test_LoadLocationCases(t *testing.T) {
 		testutil.Equal(t, "summer zone", []any{name, offset}, []any{"EDT", -4 * 3600})
 	})
 
-	for _, name := range []string{"Not/AZone", "../etc/passwd", "/etc/localtime", "America\\New_York", "Europe/"} {
-		t.Run("should fail on "+name+", as the time package does", func(t *testing.T) {
-			loc, err := c.LoadLocation(name)
-			_, wantErr := time.LoadLocation(name)
-			if err == nil || wantErr == nil || err.Error() != wantErr.Error() {
-				t.Errorf("LoadLocation(%q) error = %v, want %v", name, err, wantErr)
-			}
-			if loc != nil {
-				t.Errorf("LoadLocation(%q) = %v, want nil", name, loc)
-			}
-		})
-	}
+	t.Run("should fail on an invalid name, as the time package does", func(t *testing.T) {
+		for _, tc := range []struct{ name, loc string }{
+			{"unknown zone", "Not/AZone"},
+			{"path escaping the database", "../etc/passwd"},
+			{"absolute path", "/etc/localtime"},
+			{"backslash separator", "America\\New_York"},
+			{"trailing slash", "Europe/"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				loc, err := c.LoadLocation(tc.loc)
+				_, wantErr := time.LoadLocation(tc.loc)
+				if err == nil || wantErr == nil || err.Error() != wantErr.Error() {
+					t.Errorf("LoadLocation(%q) error = %v, want %v", tc.loc, err, wantErr)
+				}
+				if loc != nil {
+					t.Errorf("LoadLocation(%q) = %v, want nil", tc.loc, loc)
+				}
+			})
+		}
+	})
 }
 
 func Test_DateCases(t *testing.T) {
@@ -882,7 +1023,7 @@ func Test_NewTimerCases(t *testing.T) {
 
 	t.Run("should drop the unreceived time of the previous settings on Reset", func(t *testing.T) {
 		timer := c.NewTimer(time.Millisecond)
-		time.Sleep(20 * time.Millisecond) // past its time, not received
+		time.Sleep(expiry) // past its time, not received
 		testutil.Equal(t, "Reset() of a timer whose time was not received", timer.Reset(time.Hour), true)
 		testutil.Equal(t, "stale time", staysQuiet(timer.C()), true)
 		testutil.Equal(t, "Stop()", timer.Stop(), true)
@@ -956,6 +1097,7 @@ func Test_AfterFuncCases(t *testing.T) {
 	t.Run("should crash the program when a nil f fires", func(t *testing.T) {
 		if os.Getenv("FLAM_CLOCK_NIL_AFTERFUNC") == "1" {
 			c.AfterFunc(0, nil)
+			// the time the crash has to happen in: nothing signals it
 			time.Sleep(patience)
 			os.Exit(0) // not reached: the program crashes first
 		}
@@ -989,7 +1131,7 @@ func Test_NewTickerCases(t *testing.T) {
 	t.Run("should drop the ticks a slow receiver is not ready for", func(t *testing.T) {
 		ticker := c.NewTicker(5 * time.Millisecond)
 		defer ticker.Stop()
-		time.Sleep(100 * time.Millisecond) // about 20 periods, none received
+		time.Sleep(slowReceiver) // none received
 		pending := 0
 		for done := false; !done; {
 			select {
@@ -1034,7 +1176,7 @@ func Test_NewTickerCases(t *testing.T) {
 	t.Run("should drop the unreceived tick of the previous period on Reset", func(t *testing.T) {
 		ticker := c.NewTicker(time.Millisecond)
 		defer ticker.Stop()
-		time.Sleep(20 * time.Millisecond) // a tick is pending
+		time.Sleep(expiry) // a tick is pending
 		ticker.Reset(time.Hour)
 		testutil.Equal(t, "stale tick", staysQuiet(ticker.C()), true)
 	})

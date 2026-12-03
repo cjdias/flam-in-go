@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
-	"github.com/cjdias/flam-in-go/pkg/flam/lock"
 )
 
 // Backend holds the keys of the locks of a driver, each under the token
@@ -74,7 +73,7 @@ func (l *locker) Acquire(
 	ctx = orBackground(ctx)
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, newErrKey(lock.ErrNotAcquired, lockerAcquireMessage, l.id, key, err)
+			return nil, newErrNotAcquired(lockerAcquireMessage, l.id, key, err)
 		}
 		held, ok, err := l.try(ctx, lockerAcquireMessage, key, ttl)
 		switch {
@@ -84,7 +83,7 @@ func (l *locker) Acquire(
 			return held, nil
 		}
 		if err := l.wait(ctx); err != nil {
-			return nil, newErrKey(lock.ErrNotAcquired, lockerAcquireMessage, l.id, key, err)
+			return nil, newErrNotAcquired(lockerAcquireMessage, l.id, key, err)
 		}
 	}
 }
@@ -123,7 +122,7 @@ func (l *locker) Close() error {
 	var errs []error
 	for _, h := range held {
 		if _, err := l.backend.Release(context.Background(), h.key, h.token); err != nil {
-			errs = append(errs, newErrKey(lock.ErrStorage, lockerCloseMessage, l.id, h.key, err))
+			errs = append(errs, newErrStorage(lockerCloseMessage, l.id, h.key, err))
 		}
 		h.end()
 	}
@@ -157,15 +156,15 @@ func (l *locker) try(
 ) (*heldLock, bool, error) {
 	switch {
 	case key == "":
-		return nil, false, newErrKey(lock.ErrInvalidKey, message, l.id, key, nil)
+		return nil, false, newErrInvalidKey(message, l.id, key)
 	case ttl < time.Millisecond:
-		return nil, false, newErrKey(lock.ErrInvalidTTL, message, l.id, key, nil)
+		return nil, false, newErrInvalidTTL(message, l.id, key)
 	}
 
 	l.closing.RLock()
 	defer l.closing.RUnlock()
 	if l.closed {
-		return nil, false, newErrKey(lock.ErrClosed, message, l.id, key, nil)
+		return nil, false, newErrClosed(message, l.id, key)
 	}
 
 	token := rand.Text()
@@ -173,7 +172,7 @@ func (l *locker) try(
 	fence, ok, err := l.backend.Acquire(ctx, key, token, ttl)
 	switch {
 	case err != nil:
-		return nil, false, newErrKey(lock.ErrStorage, message, l.id, key, err)
+		return nil, false, newErrStorage(message, l.id, key, err)
 	case !ok:
 		return nil, false, nil
 	}

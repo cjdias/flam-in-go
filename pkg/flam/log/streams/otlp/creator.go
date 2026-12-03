@@ -54,7 +54,7 @@ func (c *creator) Create(
 ) (flam.ILogStream, error) {
 	id := bag.String(factory.ConfigFieldId)
 
-	level, ok := base.Level(base.Field(c.config, bag, ConfigFieldLevel, DefaultLevelConfigPath, defaultLevel))
+	level, ok := base.Level(settings.Field(c.config, bag, ConfigFieldLevel, DefaultLevelConfigPath, defaultLevel))
 	if !ok {
 		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldLevel)
 	}
@@ -62,23 +62,23 @@ func (c *creator) Create(
 	if !ok {
 		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldChannels)
 	}
-	endpoint, ok := base.NonEmpty(base.Field(c.config, bag, ConfigFieldEndpoint, DefaultEndpointConfigPath, defaultEndpoint))
+	endpoint, ok := base.NonEmpty(settings.Field(c.config, bag, ConfigFieldEndpoint, DefaultEndpointConfigPath, defaultEndpoint))
 	if !ok {
 		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldEndpoint)
 	}
-	insecure, ok := base.Field(c.config, bag, ConfigFieldInsecure, DefaultInsecureConfigPath, false).(bool)
+	insecure, ok := settings.Field(c.config, bag, ConfigFieldInsecure, DefaultInsecureConfigPath, false).(bool)
 	if !ok {
 		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldInsecure)
 	}
-	headers, ok := creatorHeaders(base.Field(c.config, bag, ConfigFieldHeaders, DefaultHeadersConfigPath, nil))
+	headers, ok := creatorHeaders(settings.Field(c.config, bag, ConfigFieldHeaders, DefaultHeadersConfigPath, nil))
 	if !ok {
 		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldHeaders)
 	}
-	timeout, ok := settings.Duration(base.Field(c.config, bag, ConfigFieldTimeout, DefaultTimeoutConfigPath, defaultTimeout))
+	timeout, ok := settings.Duration(settings.Field(c.config, bag, ConfigFieldTimeout, DefaultTimeoutConfigPath, defaultTimeout))
 	if !ok || timeout == 0 {
 		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldTimeout)
 	}
-	serviceName, ok := base.Field(c.config, bag, ConfigFieldServiceName, DefaultServiceNameConfigPath, "").(string)
+	serviceName, ok := settings.Field(c.config, bag, ConfigFieldServiceName, DefaultServiceNameConfigPath, "").(string)
 	if !ok {
 		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldServiceName)
 	}

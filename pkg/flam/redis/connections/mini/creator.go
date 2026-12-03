@@ -45,7 +45,7 @@ func (c *creator) Create(
 	address := r.NonEmpty(ConfigFieldAddress, DefaultAddressConfigPath, defaultAddress)
 	options := r.Options("", "", "")
 	if field := r.Invalid(); field != "" {
-		return nil, base.NewErrInvalidField(ErrInvalidField, creatorCreateMessage, id, field)
+		return nil, newErrInvalidField(creatorCreateMessage, id, field)
 	}
 
 	server := miniredis.NewMiniRedis()

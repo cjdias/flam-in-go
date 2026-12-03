@@ -4,18 +4,17 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/signal"
 	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"go.uber.org/dig"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/container"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/signals"
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/value"
 )
 
@@ -138,19 +137,17 @@ func (k *kennel) Add(
 ) error {
 	switch {
 	case value.IsNil(process):
-		return newErr(ErrNilProcess, kennelAddMessage, id)
+		return newErrNilProcess(kennelAddMessage, id)
 	case id == "":
-		return newErr(ErrInvalidID, kennelAddMessage, id)
+		return newErrInvalidID(kennelAddMessage, id)
 	case process.Id() != id:
-		return newErr(ErrIDMismatch, kennelAddMessage, id).
-			With(ErrorFieldProcess, process.Id())
+		return newErrIDMismatch(kennelAddMessage, id, process.Id())
 	}
 	var logger flam.IWatchdogLoggerAdaptor
 	if loggerAdaptorId != "" {
 		var err error
 		if logger, err = k.loggers.Get(loggerAdaptorId); err != nil {
-			return newErrJoined(ErrLogger, kennelAddMessage, id, err).
-				With(ErrorFieldLogger, loggerAdaptorId)
+			return newErrLogger(kennelAddMessage, id, loggerAdaptorId, err)
 		}
 	}
 
@@ -159,11 +156,11 @@ func (k *kennel) Add(
 
 	switch _, ok := k.entries[id]; {
 	case k.closed:
-		return newErr(ErrClosed, kennelAddMessage, id)
+		return newErrClosed(kennelAddMessage, id)
 	case k.running:
-		return newErr(ErrRunning, kennelAddMessage, id)
+		return newErrRunning(kennelAddMessage, id)
 	case ok:
-		return newErr(ErrDuplicateProcess, kennelAddMessage, id)
+		return newErrDuplicateProcess(kennelAddMessage, id)
 	}
 	k.entries[id] = &entry{process: process, logger: logger, active: active}
 	return nil
@@ -258,7 +255,8 @@ func (k *kennel) ids() []string {
 // shorter, and its drain delay from the configuration at
 // DrainDelayConfigPath, or its default, failing with ErrInvalidField for
 // a value that is not a non-negative duration, or a maximum set shorter
-// than the delay.
+// than the delay or than minRestartDelay, as a maximum of 0 would restart
+// a panicking process at once again and again.
 func (k *kennel) configureDelays(
 	config flam.IConfig,
 ) error {
@@ -272,9 +270,8 @@ func (k *kennel) configureDelays(
 	if k.maxDelay, err = configDuration(config, RestartMaxDelayConfigPath, max(defaultRestartMaxDelay, k.delay)); err != nil {
 		return err
 	}
-	if k.maxDelay < k.delay {
-		return newErr(ErrInvalidField, kennelCreateMessage, KennelId).
-			With(ErrorFieldField, RestartMaxDelayConfigPath)
+	if k.maxDelay < max(k.delay, minRestartDelay) {
+		return newErrInvalidField(kennelCreateMessage, KennelId, RestartMaxDelayConfigPath)
 	}
 	return nil
 }
@@ -294,8 +291,7 @@ func configDuration(
 	if d := config.Duration(path, invalid); d >= 0 {
 		return d, nil
 	}
-	return 0, newErr(ErrInvalidField, kennelCreateMessage, KennelId).
-		With(ErrorFieldField, path)
+	return 0, newErrInvalidField(kennelCreateMessage, KennelId, path)
 }
 
 // addConfigured adds the process with the active and logger fields of its
@@ -312,21 +308,19 @@ func (k *kennel) addConfigured(
 	}
 	id := process.Id()
 	if id == "" || strings.Contains(id, ".") {
-		return newErr(ErrInvalidID, kennelCreateMessage, id)
+		return newErrInvalidID(kennelCreateMessage, id)
 	}
 	path := ProcessConfigPath + "." + id
 	if raw := config.Get(path); raw != nil {
 		if _, ok := raw.(flam.IBag); !ok {
-			return newErr(ErrInvalidField, kennelCreateMessage, id).
-				With(ErrorFieldField, path)
+			return newErrInvalidField(kennelCreateMessage, id, path)
 		}
 	}
 	bag := config.Bag(path, container.Bag{})
 
 	active, ok := bag.Get(ConfigFieldActive, defaultActive).(bool)
 	if !ok {
-		return newErr(ErrInvalidField, kennelCreateMessage, id).
-			With(ErrorFieldField, ConfigFieldActive)
+		return newErrInvalidField(kennelCreateMessage, id, ConfigFieldActive)
 	}
 	val := bag.Get(ConfigFieldLogger)
 	if val == nil {
@@ -334,8 +328,7 @@ func (k *kennel) addConfigured(
 	}
 	logger, ok := val.(string)
 	if !ok {
-		return newErr(ErrInvalidField, kennelCreateMessage, id).
-			With(ErrorFieldField, ConfigFieldLogger)
+		return newErrInvalidField(kennelCreateMessage, id, ConfigFieldLogger)
 	}
 	return k.Add(id, active, logger, process)
 }
@@ -362,9 +355,9 @@ func (k *kennel) setActive(
 	e, ok := k.entries[id]
 	switch {
 	case !ok:
-		return newErr(ErrUnknownProcess, message, id)
+		return newErrUnknownProcess(message, id)
 	case k.running:
-		return newErr(ErrRunning, message, id)
+		return newErrRunning(message, id)
 	}
 	e.active = active
 	return nil
@@ -385,7 +378,7 @@ func (k *kennel) creationErr() error {
 }
 
 // run runs each active process under a watchdog, and waits for them to
-// end, returning their errors joined. When signals is true, the first
+// end, returning their errors joined. When onSignals is true, the first
 // interrupt or SIGTERM signal received meanwhile makes the kennel drain,
 // then closes it, and so its processes, the error of the closing joining
 // theirs, while the next one cuts the drain short, and the one following
@@ -395,12 +388,12 @@ func (k *kennel) creationErr() error {
 // job, stays ignored. It fails with ErrClosed once the kennel is closed.
 // The run of the application calls it from one goroutine.
 func (k *kennel) run(
-	signals bool,
+	onSignals bool,
 ) error {
 	k.mu.Lock()
 	if k.closed {
 		k.mu.Unlock()
-		return newErr(ErrClosed, kennelRunMessage, KennelId)
+		return newErrClosed(kennelRunMessage, KennelId)
 	}
 	var ids []string
 	var watched []*entry
@@ -418,28 +411,12 @@ func (k *kennel) run(
 	defer k.setRunning(false)
 
 	var closeErr error
-	stop := func() {}
-	if listened := listenedSignals(); signals && len(listened) > 0 {
-		sigs := make(chan os.Signal, 1)
-		signal.Notify(sigs, listened...)
-		done, stopped := make(chan struct{}), make(chan struct{})
-		go func() {
-			defer close(stopped)
-			select {
-			case <-sigs:
-				if k.drainFor(sigs, done) {
-					signal.Stop(sigs)
-					closeErr = k.close()
-				}
-			case <-done:
-			}
-		}()
-		stop = func() {
-			signal.Stop(sigs)
-			close(done)
-			<-stopped
+	stop := signals.Notify(onSignals, func(next <-chan os.Signal, done <-chan struct{}, unlisten func()) {
+		if k.drainFor(next, done) {
+			unlisten()
+			closeErr = k.close()
 		}
-	}
+	})
 
 	errs := make([]error, len(ids))
 	var wg sync.WaitGroup
@@ -451,19 +428,6 @@ func (k *kennel) run(
 	wg.Wait()
 	stop()
 	return errors.Join(append(errs, closeErr)...)
-}
-
-// listenedSignals returns the signals closing the kennel while it runs,
-// the interrupt and SIGTERM, but those the program started ignoring, as
-// listening to a signal stops ignoring it.
-func listenedSignals() []os.Signal {
-	var listened []os.Signal
-	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
-		if !signal.Ignored(sig) {
-			listened = append(listened, sig)
-		}
-	}
-	return listened
 }
 
 // drainFor marks the kennel draining, then waits for its drain delay, the
@@ -505,9 +469,9 @@ func (k *kennel) setRunning(
 // watch runs the process of the entry, unless the kennel is closed,
 // running it again, after a delay, when it panics, until the kennel is
 // closed, and reporting to its logger adaptor, if any, its start, its
-// failures and its end. It returns the error the process returned, or nil
-// when the kennel got closed after a panic, as the panic was reported and
-// the end of the process was asked for.
+// failures and its end. It returns the error the process returned, or the
+// error of its last panic when the kennel got closed after it, so that a
+// process panicking on every run leaves a trace without logger adaptor.
 //
 // The delay of the first restart is the delay of the kennel, doubled at
 // each following one, from minRestartDelay at least, up to its maximum
@@ -535,9 +499,6 @@ func (k *kennel) watch(
 	}
 	if started {
 		e.done(id)
-	}
-	if panicked {
-		return nil
 	}
 	return err
 }
@@ -617,7 +578,7 @@ func closeProcesses(
 		}
 		wg.Go(func() {
 			if err := process.Close(); err != nil {
-				errs[i] = newErrJoined(ErrClose, kennelCloseMessage, process.Id(), err)
+				errs[i] = newErrClose(kennelCloseMessage, process.Id(), err)
 			}
 		})
 	}

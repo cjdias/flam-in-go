@@ -1,7 +1,6 @@
 package translator
 
 import (
-	"fmt"
 	"reflect"
 	"sync"
 
@@ -28,7 +27,7 @@ func NewTranslator(
 	locale locales.Translator,
 ) (flam.ITranslator, error) {
 	if value.IsNil(locale) {
-		return nil, newErrNil(ErrNilLocale, translatorNewMessage, id)
+		return nil, newErrNilLocale(translatorNewMessage, id)
 	}
 	return &translator{
 		Translator: ut.New(locale, locale).GetFallback(),
@@ -197,7 +196,7 @@ func (t *translator) plural(
 
 	defer func() {
 		if recover() != nil {
-			text, err = "", t.newErr(ErrMissingPlural, translatorPluralMessage, key)
+			text, err = "", newErrMissingPlural(translatorPluralMessage, t.id, t.Locale(), key)
 		}
 	}()
 	return translate()
@@ -211,18 +210,5 @@ func (t *translator) checkKey(
 	if key == nil || reflect.ValueOf(key).Comparable() {
 		return nil
 	}
-	return t.newErr(ErrInvalidKey, translatorKeyMessage, key)
-}
-
-// newErr returns the error wrapping the sentinel with the message and the
-// ErrorFieldID, ErrorFieldLocale and ErrorFieldKey context fields.
-func (t *translator) newErr(
-	sentinel error,
-	message string,
-	key any,
-) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
-		With(ErrorFieldID, t.id).
-		With(ErrorFieldLocale, t.Locale()).
-		With(ErrorFieldKey, fmt.Sprintf("%v", key))
+	return newErrInvalidKey(translatorKeyMessage, t.id, t.Locale(), key)
 }

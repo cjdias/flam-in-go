@@ -3,7 +3,6 @@ package scheduler
 import (
 	"context"
 	"errors"
-	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -129,6 +128,7 @@ type locker struct {
 	tries       []tryCall
 	releases    []string
 	releaseErrs []error // the error of the context of each release
+	last        *lock   // the lock acquired last
 }
 
 // newLocker returns a locker holding no lock.
@@ -147,7 +147,15 @@ func (l *locker) TryAcquire(_ context.Context, key string, ttl time.Duration) (f
 		return nil, false, nil
 	}
 	l.held[key] = true
-	return &lock{locker: l, key: key}, true, nil
+	l.last = &lock{locker: l, key: key, lost: make(chan struct{})}
+	return l.last, true, nil
+}
+
+// lose makes the lock acquired last lost, as when its ttl elapsed.
+func (l *locker) lose() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.last.end()
 }
 
 // hold makes the lock of the key held by another instance, or not.
@@ -166,12 +174,15 @@ func (l *locker) calls() ([]tryCall, []string, []error) {
 		append([]error(nil), l.releaseErrs...)
 }
 
-// lock is a flam.ILock of a locker.
+// lock is a flam.ILock of a locker, its lost channel closed once it is
+// released or lost.
 type lock struct {
 	flam.ILock
 
 	locker *locker
 	key    string
+	lost   chan struct{}
+	ended  bool
 }
 
 func (k *lock) Release(ctx context.Context) error {
@@ -180,7 +191,19 @@ func (k *lock) Release(ctx context.Context) error {
 	k.locker.releases = append(k.locker.releases, k.key)
 	k.locker.releaseErrs = append(k.locker.releaseErrs, ctx.Err())
 	delete(k.locker.held, k.key)
+	k.end()
 	return k.locker.releaseErr
+}
+
+func (k *lock) Lost() <-chan struct{} { return k.lost }
+
+// end closes the lost channel, unless closed already. The caller holds the
+// mutex of the locker.
+func (k *lock) end() {
+	if !k.ended {
+		k.ended = true
+		close(k.lost)
+	}
 }
 
 // lockers is a flam.ILockerFactory of lockers, by id.
@@ -302,7 +325,7 @@ func run(t *testing.T, p flam.IWatchdogProcess) (context.CancelFunc, chan error)
 // timers waits for the clock to hold n timers.
 func timers(t *testing.T, clock *testutil.Clock, n int) {
 	t.Helper()
-	eventually(t, "timers", func() bool { return clock.Timers() == n })
+	testutil.Eventually(t, "timers", patience, func() bool { return clock.Timers() == n })
 }
 
 // ---------------------------------------------------------------------------
@@ -326,17 +349,6 @@ func staysQuiet[T any](t *testing.T, name string, ch <-chan T) {
 	case v := <-ch:
 		t.Fatalf("%s: unexpected %v", name, v)
 	case <-time.After(quiet):
-	}
-}
-
-func eventually(t *testing.T, name string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(patience)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s: condition never met", name)
-		}
-		runtime.Gosched()
 	}
 }
 

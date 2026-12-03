@@ -167,15 +167,21 @@ func Test_Creator(t *testing.T) {
 	c := creators(t)[0]
 
 	t.Run("should accept only its driver", func(t *testing.T) {
-		for driver, want := range map[string]bool{
-			json.Driver:                       true,
-			"":                                false,
-			"json":                            false,
-			"flam.config.parsers.driver.yaml": false,
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+			want   bool
+		}{
+			{"own driver", container.Bag{factory.ConfigFieldDriver: json.Driver}, true},
+			{"empty driver", container.Bag{factory.ConfigFieldDriver: ""}, false},
+			{"bare id", container.Bag{factory.ConfigFieldDriver: "json"}, false},
+			{"other driver", container.Bag{factory.ConfigFieldDriver: "flam.config.parsers.driver.yaml"}, false},
+			{"no driver", container.Bag{}, false},
 		} {
-			testutil.Equal(t, driver, c.Accept(container.Bag{factory.ConfigFieldDriver: driver}), want)
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Accept()", c.Accept(tc.fields), tc.want)
+			})
 		}
-		testutil.Equal(t, "no driver", c.Accept(container.Bag{}), false)
 	})
 
 	t.Run("should create a parser with the configured id", func(t *testing.T) {
@@ -308,16 +314,27 @@ func Test_Parse_Errors(t *testing.T) {
 		})
 	}
 
-	for _, content := range []string{`[]`, `[{"a": 1}]`, `1`, `"x"`, `true`} {
-		t.Run("should refuse a document that is not an object: "+content, func(t *testing.T) {
-			bag, err := parse(t, content)
-			if bag != nil {
-				t.Fatal("Parse() returned a bag with an error")
-			}
-			testutil.Error(t, err, json.ErrNotObject,
-				"unable to parse json config: json config document is not an object", map[string]any{"id": "json"})
-		})
-	}
+	t.Run("should refuse a document that is not an object", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			content string
+		}{
+			{"array", `[]`},
+			{"array of objects", `[{"a": 1}]`},
+			{"number", `1`},
+			{"string", `"x"`},
+			{"bool", `true`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				bag, err := parse(t, tc.content)
+				if bag != nil {
+					t.Fatal("Parse() returned a bag with an error")
+				}
+				testutil.Error(t, err, json.ErrNotObject,
+					"unable to parse json config: json config document is not an object", map[string]any{"id": "json"})
+			})
+		}
+	})
 
 	t.Run("should return the error of the reader, wrapped", func(t *testing.T) {
 		boom := errors.New("boom")

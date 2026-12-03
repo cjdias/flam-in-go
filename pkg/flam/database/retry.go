@@ -6,7 +6,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -74,10 +73,10 @@ func Retry(
 	opts RetryOptions,
 ) error {
 	if fn == nil {
-		return newErrRetryNil(ErrNilRetryFunc)
+		return newErrNilRetryFunc()
 	}
 	if opts.Clock == nil {
-		return newErrRetryNil(ErrNilClock)
+		return newErrNilClockRetry()
 	}
 	attempts := retryDefault(opts.Attempts, DefaultRetryAttempts)
 	delay := retryDefault(opts.Delay, DefaultRetryDelay)
@@ -119,9 +118,13 @@ func Retry(
 //   - a SQLite busy or locked database, told by the message of the error,
 //     "database is locked" or "database table is locked", as the SQLite
 //     driver needs cgo;
-//   - a lost connection: [driver.ErrBadConn], [mysql.ErrInvalidConn], a
-//     connection reset by the server, or a pgconn error safe to retry, as
-//     told by [pgconn.SafeToRetry].
+//   - a connection lost before anything was sent on it: [driver.ErrBadConn]
+//     or a pgconn error safe to retry, as told by [pgconn.SafeToRetry].
+//
+// A connection lost once a statement was sent, such as
+// [mysql.ErrInvalidConn] or a connection reset by the server, is not
+// transient: the server may have committed the work before the connection
+// was lost, so that running it again could apply it twice.
 //
 // It is the default classification of [Retry].
 func IsTransient(
@@ -139,10 +142,7 @@ func IsTransient(
 	if errors.As(err, &myErr) {
 		return slices.Contains(retryMySQLNumbers, myErr.Number)
 	}
-	if errors.Is(err, driver.ErrBadConn) ||
-		errors.Is(err, mysql.ErrInvalidConn) ||
-		errors.Is(err, syscall.ECONNRESET) ||
-		pgconn.SafeToRetry(err) {
+	if errors.Is(err, driver.ErrBadConn) || pgconn.SafeToRetry(err) {
 		return true
 	}
 	message := err.Error()

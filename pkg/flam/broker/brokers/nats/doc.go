@@ -14,10 +14,13 @@
 //     brokers of the same durable field, each message going to one of
 //     them, delivering each message published from its creation at least
 //     once: a message whose handler succeeds is acknowledged, while a
-//     message whose handler fails is asked to be delivered again, as is a
-//     message left unacknowledged for the ack_wait field, up to the
-//     max_deliver field.
+//     message whose handler fails is asked to be delivered again after
+//     the retry_backoff field, as is a message left unacknowledged for
+//     the ack_wait field, up to the max_deliver field.
 //
 // A broker connects when created, failing when the server is unreachable.
-// A subscription calls its handler one message at a time.
+// A subscription calls its handler one message at a time. Once the
+// connection is closed for good, as when it runs out of the reconnections
+// of the max_reconnects field, the subscriptions end with the error
+// wrapping [github.com/cjdias/flam-in-go/pkg/flam/broker.ErrReceive].
 package nats

@@ -44,11 +44,11 @@ func (c *creator) Create(
 
 	path, ok := base.NonEmpty(base.Field(c.config, bag, ConfigFieldPath, DefaultPathConfigPath, defaultPath))
 	if !ok {
-		return nil, base.NewErrInvalidField(ErrInvalidField, creatorCreateMessage, id, ConfigFieldPath)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldPath)
 	}
 	params, ok := base.Params(base.Field(c.config, bag, ConfigFieldParams, DefaultParamsConfigPath, nil))
 	if !ok {
-		return nil, base.NewErrInvalidField(ErrInvalidField, creatorCreateMessage, id, ConfigFieldParams)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldParams)
 	}
 
 	dsn := creatorDSN(path, params)

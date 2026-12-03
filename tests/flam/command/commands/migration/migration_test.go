@@ -136,15 +136,23 @@ func runCommand(t *testing.T, f flam.IMigratorFactory, args ...string) (string, 
 }
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "Name", migration.Name, "migrate")
-	testutil.Equal(t, "ActionUp", migration.ActionUp, "up")
-	testutil.Equal(t, "ActionDown", migration.ActionDown, "down")
-	testutil.Equal(t, "ActionStatus", migration.ActionStatus, "status")
-	testutil.Equal(t, "ErrorFieldAction", migration.ErrorFieldAction, "action")
-	testutil.Equal(t, "ErrorFieldID", migration.ErrorFieldID, "id")
-	if migration.ErrInvalidAction == nil {
-		t.Error("ErrInvalidAction = nil")
-	}
+	t.Run("should declare the name and the actions", func(t *testing.T) {
+		testutil.Equal(t, "Name", migration.Name, "migrate")
+		testutil.Equal(t, "ActionUp", migration.ActionUp, "up")
+		testutil.Equal(t, "ActionDown", migration.ActionDown, "down")
+		testutil.Equal(t, "ActionStatus", migration.ActionStatus, "status")
+	})
+
+	t.Run("should declare the error fields", func(t *testing.T) {
+		testutil.Equal(t, "ErrorFieldAction", migration.ErrorFieldAction, "action")
+		testutil.Equal(t, "ErrorFieldID", migration.ErrorFieldID, "id")
+	})
+
+	t.Run("should declare the sentinel", func(t *testing.T) {
+		if migration.ErrInvalidAction == nil {
+			t.Error("ErrInvalidAction = nil")
+		}
+	})
 }
 
 func Test_Bundle(t *testing.T) {
@@ -176,15 +184,22 @@ func Test_Bundle(t *testing.T) {
 
 func Test_Up(t *testing.T) {
 	t.Run("should apply the pending migrations of every migrator", func(t *testing.T) {
-		a := &migrator{id: "a", applied: []flam.MigrationInfo{info("1", true), info("2", true)}}
-		b := &migrator{id: "b"}
-		for name, args := range map[string][]string{"default": nil, "up": {"up"}} {
-			a.calls, b.calls = nil, nil
-			out, err := runCommand(t, newMigrators(a, b), args...)
-			testutil.NoError(t, err)
-			testutil.Equal(t, name+" output", out, "a: applied 1 (migration 1)\na: applied 2 (migration 2)\nb: up to date\n")
-			testutil.Equal(t, name+" a calls", a.calls, []string{"up"})
-			testutil.Equal(t, name+" b calls", b.calls, []string{"up"})
+		for _, c := range []struct {
+			name string
+			args []string
+		}{
+			{"without action", nil},
+			{"with the up action", []string{"up"}},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				a := &migrator{id: "a", applied: []flam.MigrationInfo{info("1", true), info("2", true)}}
+				b := &migrator{id: "b"}
+				out, err := runCommand(t, newMigrators(a, b), c.args...)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "output", out, "a: applied 1 (migration 1)\na: applied 2 (migration 2)\nb: up to date\n")
+				testutil.Equal(t, "a calls", a.calls, []string{"up"})
+				testutil.Equal(t, "b calls", b.calls, []string{"up"})
+			})
 		}
 	})
 
@@ -326,10 +341,12 @@ func Test_Application(t *testing.T) {
 		return out.String()
 	}
 
-	testutil.Equal(t, "up", migrate(t, "up"), "main: applied 1 (table 1)\nmain: applied 2 (table 2)\n")
-	testutil.Equal(t, "up again", migrate(t), "main: up to date\n")
-	testutil.Equal(t, "down", migrate(t, "down"), "main: reverted 2 (table 2)\n")
-	testutil.Equal(t, "down", migrate(t, "down", "main"), "main: reverted 1 (table 1)\n")
-	testutil.Equal(t, "nothing", migrate(t, "down"), "main: nothing to revert\n")
-	testutil.Equal(t, "status", migrate(t, "status"), "main: 1 pending (table 1)\nmain: 2 pending (table 2)\n")
+	t.Run("should apply, revert and list the migrations of the application, run after run", func(t *testing.T) {
+		testutil.Equal(t, "up", migrate(t, "up"), "main: applied 1 (table 1)\nmain: applied 2 (table 2)\n")
+		testutil.Equal(t, "up again", migrate(t), "main: up to date\n")
+		testutil.Equal(t, "down", migrate(t, "down"), "main: reverted 2 (table 2)\n")
+		testutil.Equal(t, "down", migrate(t, "down", "main"), "main: reverted 1 (table 1)\n")
+		testutil.Equal(t, "nothing", migrate(t, "down"), "main: nothing to revert\n")
+		testutil.Equal(t, "status", migrate(t, "status"), "main: 1 pending (table 1)\nmain: 2 pending (table 2)\n")
+	})
 }

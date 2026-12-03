@@ -80,21 +80,29 @@ type user struct {
 }
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "ParserConfigPath", validator.ParserConfigPath, "flam.validator.parsers")
-	testutil.Equal(t, "ParserCreatorGroup", validator.ParserCreatorGroup, "flam.validator.parsers.creator")
-	testutil.Equal(t, "ConverterConfigPath", validator.ConverterConfigPath, "flam.validator.converters")
-	testutil.Equal(t, "ConverterCreatorGroup", validator.ConverterCreatorGroup, "flam.validator.converters.creator")
-	testutil.Equal(t, "ValidatorConfigPath", validator.ValidatorConfigPath, "flam.validator.validators")
-	testutil.Equal(t, "ValidatorCreatorGroup", validator.ValidatorCreatorGroup, "flam.validator.validators.creator")
-	testutil.Equal(t, "ConfigFieldParser", validator.ConfigFieldParser, "parser")
-	testutil.Equal(t, "ConfigFieldConverter", validator.ConfigFieldConverter, "converter")
-	testutil.Equal(t, "DefaultParserConfigPath", validator.DefaultParserConfigPath, "flam.validator.defaults.validators.parser")
-	testutil.Equal(t, "DefaultConverterConfigPath", validator.DefaultConverterConfigPath, "flam.validator.defaults.validators.converter")
-	testutil.Equal(t, "ErrorFieldID", validator.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldType", validator.ErrorFieldType, "type")
-	if validator.ErrInvalidValue == nil {
-		t.Error("ErrInvalidValue = nil")
-	}
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "ParserConfigPath", validator.ParserConfigPath, "flam.validator.parsers")
+		testutil.Equal(t, "ParserDefaultsConfigPath", validator.ParserDefaultsConfigPath, "flam.validator.defaults.parsers")
+		testutil.Equal(t, "ParserCreatorGroup", validator.ParserCreatorGroup, "flam.validator.parsers.creator")
+		testutil.Equal(t, "ConverterConfigPath", validator.ConverterConfigPath, "flam.validator.converters")
+		testutil.Equal(t, "ConverterDefaultsConfigPath", validator.ConverterDefaultsConfigPath, "flam.validator.defaults.converters")
+		testutil.Equal(t, "ConverterCreatorGroup", validator.ConverterCreatorGroup, "flam.validator.converters.creator")
+		testutil.Equal(t, "ValidatorConfigPath", validator.ValidatorConfigPath, "flam.validator.validators")
+		testutil.Equal(t, "ValidatorDefaultsConfigPath", validator.ValidatorDefaultsConfigPath, "flam.validator.defaults.validators")
+		testutil.Equal(t, "ValidatorCreatorGroup", validator.ValidatorCreatorGroup, "flam.validator.validators.creator")
+		testutil.Equal(t, "ConfigFieldParser", validator.ConfigFieldParser, "parser")
+		testutil.Equal(t, "ConfigFieldConverter", validator.ConfigFieldConverter, "converter")
+		testutil.Equal(t, "DefaultParserConfigPath", validator.DefaultParserConfigPath, "flam.validator.defaults.validators.parser")
+		testutil.Equal(t, "DefaultConverterConfigPath", validator.DefaultConverterConfigPath, "flam.validator.defaults.validators.converter")
+		testutil.Equal(t, "ErrorFieldID", validator.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldType", validator.ErrorFieldType, "type")
+	})
+
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		if validator.ErrInvalidValue == nil {
+			t.Error("ErrInvalidValue = nil")
+		}
+	})
 }
 
 func Test_Bundle(t *testing.T) {
@@ -133,8 +141,15 @@ func Test_Bundle(t *testing.T) {
 			t.Fatalf("Close() = %v, want errBoom", err)
 		}
 		testutil.Equal(t, "errors", len(err.(interface{ Unwrap() []error }).Unwrap()), 3)
-		for name, f := range map[string]interface{ Has(string) bool }{"parsers": p, "converters": c, "validators": v} {
-			testutil.Equal(t, name+" closed", f.Has("bad"), false)
+		for _, f := range []struct {
+			name    string
+			factory interface{ Has(string) bool }
+		}{
+			{"parsers", p},
+			{"converters", c},
+			{"validators", v},
+		} {
+			testutil.Equal(t, f.name+" closed", f.factory.Has("bad"), false)
 		}
 		testutil.NoError(t, validator.NewBundle().(flam.IClosableBundle).Close(a))
 	})
@@ -167,22 +182,32 @@ func Test_Application(t *testing.T) {
 		dig.Group(validator.ConverterCreatorGroup)))
 	testutil.NoError(t, a.Boot())
 
-	testutil.NoError(t, a.Invoke(func(f flam.IValidatorFactory) error {
-		v, err := f.Get("standard")
-		if err != nil {
-			return err
-		}
-		testutil.Equal(t, "Validate()", v.Validate(&user{Name: "ann", Email: "ann"}), any([]flam.ValidationError{
-			{ParamId: 2, ParamName: "Email", ErrorId: 63, ErrorMessage: "Email deve ser um endereço de e-mail válido"},
+	t.Run("should validate with the standard validator in the default translator locale", func(t *testing.T) {
+		testutil.NoError(t, a.Invoke(func(f flam.IValidatorFactory) error {
+			v, err := f.Get("standard")
+			if err != nil {
+				return err
+			}
+			testutil.Equal(t, "Validate()", v.Validate(&user{Name: "ann", Email: "ann"}), any([]flam.ValidationError{
+				{ParamId: 2, ParamName: "Email", ErrorId: 63, ErrorMessage: "Email deve ser um endereço de e-mail válido"},
+			}))
+			testutil.Equal(t, "Validate()", v.Validate(user{Name: "ann", Email: "ann@example.com"}), nil)
+			return nil
 		}))
-		testutil.Equal(t, "Validate()", v.Validate(user{Name: "ann", Email: "ann@example.com"}), nil)
+	})
 
-		api, err := f.Get("api")
-		if err != nil {
-			return err
-		}
-		testutil.Equal(t, "Validate()", api.Validate(&user{}), any([]string{"Name", "Email"}))
-		return nil
-	}))
-	testutil.NoError(t, a.Close())
+	t.Run("should validate with a configured validator using its converter", func(t *testing.T) {
+		testutil.NoError(t, a.Invoke(func(f flam.IValidatorFactory) error {
+			api, err := f.Get("api")
+			if err != nil {
+				return err
+			}
+			testutil.Equal(t, "Validate()", api.Validate(&user{}), any([]string{"Name", "Email"}))
+			return nil
+		}))
+	})
+
+	t.Run("should close the application", func(t *testing.T) {
+		testutil.NoError(t, a.Close())
+	})
 }

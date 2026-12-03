@@ -1,7 +1,26 @@
 package authz
 
+import "github.com/cjdias/flam-in-go/pkg/flam/rest"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.rest.middlewares.authz"
+
+// Configuration paths of the values taken by the fields missing from a
+// middleware configuration. The rules and the principals have none, as
+// they belong to each middleware.
+const (
+	// DefaultPolicyConfigPath is the path of the default of
+	// [ConfigFieldPolicy], [PolicyDeny] unless changed.
+	DefaultPolicyConfigPath = rest.MiddlewareDefaultsConfigPath + ".authz.policy"
+
+	// DefaultRolesClaimConfigPath is the path of the default of
+	// [ConfigFieldRolesClaim], "roles" unless changed.
+	DefaultRolesClaimConfigPath = rest.MiddlewareDefaultsConfigPath + ".authz.roles_claim"
+
+	// DefaultChallengeConfigPath is the path of the default of
+	// [ConfigFieldChallenge], "Bearer" unless changed.
+	DefaultChallengeConfigPath = rest.MiddlewareDefaultsConfigPath + ".authz.challenge"
+)
 
 const (
 	// Id is the id of the middleware configured by the bundle returned
@@ -33,8 +52,11 @@ const (
 	ConfigFieldRolesClaim = "roles_claim"
 
 	// ConfigFieldPrincipals is the field holding the map of the name of
-	// each principal, such as one of the apikey middlewares, to its role,
-	// or to the list of its roles, all non-empty.
+	// each principal of the apikey middlewares to its role, or to the list
+	// of its roles, all non-empty. The roles are only given to the
+	// principals set by the apikey middlewares, never to the principals
+	// of the same name of the other sources, such as the subjects of the
+	// tokens.
 	ConfigFieldPrincipals = "principals"
 
 	// ConfigFieldChallenge is the field holding the value of the
@@ -82,23 +104,6 @@ const (
 	// PolicyAuthenticated serves every authenticated request of the
 	// endpoints no rule matches.
 	PolicyAuthenticated = "authenticated"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// middleware configuration. The rules and the principals have none, as
-// they belong to each middleware.
-const (
-	// DefaultPolicyConfigPath is the path of the default of
-	// [ConfigFieldPolicy], [PolicyDeny] unless changed.
-	DefaultPolicyConfigPath = "flam.rest.defaults.middlewares.authz.policy"
-
-	// DefaultRolesClaimConfigPath is the path of the default of
-	// [ConfigFieldRolesClaim], "roles" unless changed.
-	DefaultRolesClaimConfigPath = "flam.rest.defaults.middlewares.authz.roles_claim"
-
-	// DefaultChallengeConfigPath is the path of the default of
-	// [ConfigFieldChallenge], "Bearer" unless changed.
-	DefaultChallengeConfigPath = "flam.rest.defaults.middlewares.authz.challenge"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.

@@ -28,15 +28,62 @@ var (
 	ErrRunning = errors.New("leader process running")
 )
 
-// newErr returns the error wrapping the sentinel with the message and the
-// ErrorFieldID and ErrorFieldKey context fields.
-func newErr(
-	sentinel error,
+// newErrNilLocker returns the error wrapping ErrNilLocker with the message
+// and the ErrorFieldID and ErrorFieldKey context fields.
+func newErrNilLocker(
 	message string,
 	id string,
 	key string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrNilLocker, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key)
+}
+
+// newErrNilRun returns the error wrapping ErrNilRun with the message and the
+// ErrorFieldID and ErrorFieldKey context fields.
+func newErrNilRun(
+	message string,
+	id string,
+	key string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilRun, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key)
+}
+
+// newErrInvalidKey returns the error wrapping ErrInvalidKey with the message
+// and the ErrorFieldID and ErrorFieldKey context fields.
+func newErrInvalidKey(
+	message string,
+	id string,
+	key string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidKey, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key)
+}
+
+// newErrInvalidTTL returns the error wrapping ErrInvalidTTL with the message
+// and the ErrorFieldID and ErrorFieldKey context fields.
+func newErrInvalidTTL(
+	message string,
+	id string,
+	key string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidTTL, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key)
+}
+
+// newErrRunning returns the error wrapping ErrRunning with the message and
+// the ErrorFieldID and ErrorFieldKey context fields.
+func newErrRunning(
+	message string,
+	id string,
+	key string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrRunning, message).
 		With(ErrorFieldID, id).
 		With(ErrorFieldKey, key)
 }

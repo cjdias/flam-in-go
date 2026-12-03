@@ -46,39 +46,47 @@ func (poolessConnection) DB() (*sql.DB, error) { return nil, errBoom }
 func (poolessConnection) Close() error         { return nil }
 
 func Test_Database_Declarations(t *testing.T) {
-	testutil.Equal(t, "Driver", databasecheck.Driver, "flam.health.checks.driver.database")
-	testutil.Equal(t, "ConfigFieldConnection", databasecheck.ConfigFieldConnection, "connection")
-	testutil.Equal(t, "ErrorFieldID", databasecheck.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldField", databasecheck.ErrorFieldField, "field")
-	testutil.Equal(t, "ErrorFieldConnection", databasecheck.ErrorFieldConnection, "connection")
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "Driver", databasecheck.Driver, "flam.health.checks.driver.database")
+		testutil.Equal(t, "ConfigFieldConnection", databasecheck.ConfigFieldConnection, "connection")
+		testutil.Equal(t, "ErrorFieldID", databasecheck.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldField", databasecheck.ErrorFieldField, "field")
+		testutil.Equal(t, "ErrorFieldConnection", databasecheck.ErrorFieldConnection, "connection")
+	})
 }
 
 func Test_Database_Bundle(t *testing.T) {
-	b := databasecheck.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.health.checks.database")
+	t.Run("should expose its id", func(t *testing.T) {
+		testutil.Equal(t, "Id()", databasecheck.NewBundle().Id(), "flam.health.checks.database")
+	})
 
-	a := newApp(t, nil, b)
-	c := creatorOf(t, a)
-	testutil.Equal(t, "Accept(driver)", c.Accept(checkBag("main", databasecheck.Driver, nil)), true)
-	testutil.Equal(t, "Accept(other)", c.Accept(checkBag("main", "other", nil)), false)
+	t.Run("should register a creator accepting only its driver", func(t *testing.T) {
+		a := newApp(t, nil, databasecheck.NewBundle())
+		c := creatorOf(t, a)
+		testutil.Equal(t, "Accept(driver)", c.Accept(checkBag("main", databasecheck.Driver, nil)), true)
+		testutil.Equal(t, "Accept(other)", c.Accept(checkBag("main", "other", nil)), false)
+	})
 }
 
 func Test_Database_Create(t *testing.T) {
 	t.Run("should refuse an invalid field", func(t *testing.T) {
 		for _, tc := range []struct {
+			name   string
 			fields container.Bag
 			field  string
 		}{
-			{container.Bag{health.ConfigFieldKind: "x"}, health.ConfigFieldKind},
-			{container.Bag{databasecheck.ConfigFieldConnection: 3}, databasecheck.ConfigFieldConnection},
-			{container.Bag{databasecheck.ConfigFieldConnection: ""}, databasecheck.ConfigFieldConnection},
+			{"unknown kind", container.Bag{health.ConfigFieldKind: "x"}, health.ConfigFieldKind},
+			{"non-string connection", container.Bag{databasecheck.ConfigFieldConnection: 3}, databasecheck.ConfigFieldConnection},
+			{"empty connection", container.Bag{databasecheck.ConfigFieldConnection: ""}, databasecheck.ConfigFieldConnection},
 		} {
-			a := newApp(t, nil, database.NewBundle(), databasecheck.NewBundle())
-			check, err := creatorOf(t, a).Create(checkBag("main", databasecheck.Driver, tc.fields))
-			testutil.Error(t, err, databasecheck.ErrInvalidField,
-				"unable to create database health check: invalid database health check field",
-				map[string]any{databasecheck.ErrorFieldID: "main", databasecheck.ErrorFieldField: tc.field})
-			testutil.Equal(t, "check", check, nil)
+			t.Run(tc.name, func(t *testing.T) {
+				a := newApp(t, nil, database.NewBundle(), databasecheck.NewBundle())
+				check, err := creatorOf(t, a).Create(checkBag("main", databasecheck.Driver, tc.fields))
+				testutil.Error(t, err, databasecheck.ErrInvalidField,
+					"unable to create database health check: invalid database health check field",
+					map[string]any{databasecheck.ErrorFieldID: "main", databasecheck.ErrorFieldField: tc.field})
+				testutil.Equal(t, "check", check, nil)
+			})
 		}
 	})
 

@@ -50,10 +50,7 @@ func (c *creator) Create(
 	}
 	translations := bag.Bag(translator.ConfigFieldTranslations)
 	if translations == nil {
-		return nil, flam.NewWrappedError(translator.ErrInvalidField, creatorCreateMessage).
-			With(translator.ErrorFieldID, id).
-			With(translator.ErrorFieldLocale, t.Locale()).
-			With(translator.ErrorFieldField, translator.ConfigFieldTranslations)
+		return nil, newErrInvalidField(creatorCreateMessage, id, t.Locale())
 	}
 
 	l := &loader{translator: t}
@@ -61,7 +58,7 @@ func (c *creator) Create(
 		return nil, err
 	}
 	if err := t.VerifyTranslations(); err != nil {
-		return nil, l.newErr("", err)
+		return nil, newErrTranslation(creatorCreateMessage, l.translator.Id(), l.translator.Locale(), "", err)
 	}
 	return t, nil
 }
@@ -108,7 +105,7 @@ func (l *loader) load(
 		full := prefix + key
 		if text, ok := val.(string); ok {
 			if err := l.translator.Add(full, text, false); err != nil {
-				return l.newErr(full, err)
+				return newErrTranslation(creatorCreateMessage, l.translator.Id(), l.translator.Locale(), full, err)
 			}
 			continue
 		}
@@ -116,7 +113,7 @@ func (l *loader) load(
 		sub := bag.Bag(key)
 		switch {
 		case sub == nil:
-			return l.newErr(full, errValue)
+			return newErrTranslation(creatorCreateMessage, l.translator.Id(), l.translator.Locale(), full, errValue)
 		case loaderPlural(sub):
 			if err := l.loadPlural(sub, full); err != nil {
 				return err
@@ -147,44 +144,28 @@ func (l *loader) loadPlural(
 		case translator.TranslationFieldRange:
 			add = l.translator.AddRange
 		default:
-			return l.newErr(key, fmt.Errorf("%s: %w", kind, errKind))
+			return newErrTranslation(creatorCreateMessage, l.translator.Id(), l.translator.Locale(), key, fmt.Errorf("%s: %w", kind, errKind))
 		}
 
 		rules := bag.Bag(kind)
 		if rules == nil {
-			return l.newErr(key, fmt.Errorf("%s: %w", kind, errRules))
+			return newErrTranslation(creatorCreateMessage, l.translator.Id(), l.translator.Locale(), key, fmt.Errorf("%s: %w", kind, errRules))
 		}
 		for name, val := range rules.All() {
 			rule, ok := names[name]
 			if !ok {
-				return l.newErr(key, fmt.Errorf("%s.%s: %w", kind, name, errRule))
+				return newErrTranslation(creatorCreateMessage, l.translator.Id(), l.translator.Locale(), key, fmt.Errorf("%s.%s: %w", kind, name, errRule))
 			}
 			text, ok := val.(string)
 			if !ok {
-				return l.newErr(key, fmt.Errorf("%s.%s: %w", kind, name, errText))
+				return newErrTranslation(creatorCreateMessage, l.translator.Id(), l.translator.Locale(), key, fmt.Errorf("%s.%s: %w", kind, name, errText))
 			}
 			if err := add(key, text, rule, false); err != nil {
-				return l.newErr(key, err)
+				return newErrTranslation(creatorCreateMessage, l.translator.Id(), l.translator.Locale(), key, err)
 			}
 		}
 	}
 	return nil
-}
-
-// newErr returns the error wrapping translator.ErrTranslation, joined
-// with the cause, with the creatorCreateMessage message and the id,
-// locale and, when not empty, key context fields.
-func (l *loader) newErr(
-	key string,
-	cause error,
-) *flam.Error {
-	e := flam.NewWrappedError(fmt.Errorf("%w: %w", translator.ErrTranslation, cause), creatorCreateMessage).
-		With(translator.ErrorFieldID, l.translator.Id()).
-		With(translator.ErrorFieldLocale, l.translator.Locale())
-	if key != "" {
-		e = e.With(translator.ErrorFieldKey, key)
-	}
-	return e
 }
 
 // loaderPlural reports whether the bag holds a plural text field, and so

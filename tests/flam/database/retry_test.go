@@ -166,12 +166,14 @@ func Test_Retry(t *testing.T) {
 	})
 
 	t.Run("should not call the function when the context is already done", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name string
 			ctx  func() context.Context
 			want error
 			text string
 		}{
-			"canceled": {
+			{
+				name: "canceled",
 				ctx: func() context.Context {
 					ctx, cancel := context.WithCancel(context.Background())
 					cancel()
@@ -180,7 +182,8 @@ func Test_Retry(t *testing.T) {
 				want: context.Canceled,
 				text: "context canceled",
 			},
-			"deadline exceeded": {
+			{
+				name: "deadline exceeded",
 				ctx: func() context.Context {
 					ctx, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
 					t.Cleanup(cancel)
@@ -190,7 +193,7 @@ func Test_Retry(t *testing.T) {
 				text: "context deadline exceeded",
 			},
 		} {
-			t.Run(name, func(t *testing.T) {
+			t.Run(tc.name, func(t *testing.T) {
 				clock := testutil.NewClock(time.Unix(0, 0))
 				a := &attempts{errs: []error{errTransient}}
 
@@ -208,7 +211,7 @@ func Test_Retry(t *testing.T) {
 		}
 	})
 
-	t.Run("should classify with the given function", func(t *testing.T) {
+	t.Run("should retry the errors the given function classifies as transient", func(t *testing.T) {
 		clock := testutil.NewClock(time.Unix(0, 0))
 		errMine := errors.New("mine")
 		a := &attempts{errs: []error{errMine}}
@@ -222,8 +225,11 @@ func Test_Retry(t *testing.T) {
 
 		testutil.NoError(t, <-done)
 		testutil.Equal(t, "calls", a.calls, 2)
+	})
 
-		a = &attempts{errs: []error{errTransient}}
+	t.Run("should not retry the errors the given function classifies as permanent", func(t *testing.T) {
+		clock := testutil.NewClock(time.Unix(0, 0))
+		a := &attempts{errs: []error{errTransient}}
 		err := database.Retry(context.Background(), a.fn, database.RetryOptions{
 			Clock:       clock,
 			IsTransient: func(error) bool { return false },
@@ -233,30 +239,32 @@ func Test_Retry(t *testing.T) {
 }
 
 func Test_IsTransient(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{"nil", nil, false},
-		{"other", errors.New("other"), false},
-		{"postgres serialization failure", &pgconn.PgError{Code: "40001"}, true},
-		{"postgres deadlock", fmt.Errorf("wrapped: %w", &pgconn.PgError{Code: "40P01"}), true},
-		{"postgres unique violation", &pgconn.PgError{Code: "23505"}, false},
-		{"mysql deadlock", &mysql.MySQLError{Number: 1213}, true},
-		{"mysql lock wait timeout", fmt.Errorf("wrapped: %w", &mysql.MySQLError{Number: 1205}), true},
-		{"mysql duplicate entry", &mysql.MySQLError{Number: 1062}, false},
-		{"sqlite busy", sqlite3.Error{Code: sqlite3.ErrBusy}, true},
-		{"sqlite locked", fmt.Errorf("wrapped: %w", sqlite3.Error{Code: sqlite3.ErrLocked}), true},
-		{"sqlite constraint", sqlite3.Error{Code: sqlite3.ErrConstraint}, false},
-		{"bad connection", fmt.Errorf("wrapped: %w", driver.ErrBadConn), true},
-		{"mysql invalid connection", mysql.ErrInvalidConn, true},
-		{"connection reset", &net.OpError{Op: "read", Err: &os.SyscallError{Syscall: "read", Err: syscall.ECONNRESET}}, true},
-		{"pgconn safe to retry", fmt.Errorf("wrapped: %w", safeToRetryError(true)), true},
-		{"pgconn not safe to retry", safeToRetryError(false), false},
-	} {
-		t.Run("should classify "+tc.name, func(t *testing.T) {
-			testutil.Equal(t, "IsTransient()", database.IsTransient(tc.err), tc.want)
-		})
-	}
+	t.Run("should classify the errors as transient or not", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			err  error
+			want bool
+		}{
+			{"nil", nil, false},
+			{"other", errors.New("other"), false},
+			{"postgres serialization failure", &pgconn.PgError{Code: "40001"}, true},
+			{"postgres deadlock", fmt.Errorf("wrapped: %w", &pgconn.PgError{Code: "40P01"}), true},
+			{"postgres unique violation", &pgconn.PgError{Code: "23505"}, false},
+			{"mysql deadlock", &mysql.MySQLError{Number: 1213}, true},
+			{"mysql lock wait timeout", fmt.Errorf("wrapped: %w", &mysql.MySQLError{Number: 1205}), true},
+			{"mysql duplicate entry", &mysql.MySQLError{Number: 1062}, false},
+			{"sqlite busy", sqlite3.Error{Code: sqlite3.ErrBusy}, true},
+			{"sqlite locked", fmt.Errorf("wrapped: %w", sqlite3.Error{Code: sqlite3.ErrLocked}), true},
+			{"sqlite constraint", sqlite3.Error{Code: sqlite3.ErrConstraint}, false},
+			{"bad connection", fmt.Errorf("wrapped: %w", driver.ErrBadConn), true},
+			{"mysql invalid connection, possibly after a commit", mysql.ErrInvalidConn, false},
+			{"connection reset, possibly after a commit", &net.OpError{Op: "read", Err: &os.SyscallError{Syscall: "read", Err: syscall.ECONNRESET}}, false},
+			{"pgconn safe to retry", fmt.Errorf("wrapped: %w", safeToRetryError(true)), true},
+			{"pgconn not safe to retry", safeToRetryError(false), false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "IsTransient()", database.IsTransient(tc.err), tc.want)
+			})
+		}
+	})
 }

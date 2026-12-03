@@ -52,7 +52,7 @@ func (c *creator) Create(
 ) (flam.IRestMiddleware, error) {
 	id := bag.String(factory.ConfigFieldId)
 	fail := func(field string) (flam.IRestMiddleware, error) {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, field)
+		return nil, newErrInvalidField(creatorCreateMessage, id, field)
 	}
 
 	policy, _ := c.field(bag, ConfigFieldPolicy, DefaultPolicyConfigPath, defaultPolicy).(string)
@@ -68,8 +68,7 @@ func (c *creator) Create(
 	for i, item := range list {
 		var field string
 		if rules[i], field = creatorRule(item); field != "" {
-			return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, field).
-				With(ErrorFieldRule, i)
+			return nil, newErrInvalidRuleField(creatorCreateMessage, id, field, i)
 		}
 	}
 	claim, ok := c.field(bag, ConfigFieldRolesClaim, DefaultRolesClaimConfigPath, defaultRolesClaim).(string)

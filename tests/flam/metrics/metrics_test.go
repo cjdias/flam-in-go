@@ -67,22 +67,30 @@ func registered(t *testing.T, registerer prometheus.Registerer, c prometheus.Col
 type duplicate struct{ prometheus.Collector }
 
 func Test_Declarations(t *testing.T) {
-	for name, tc := range map[string][2]string{
-		"CollectorGroup":             {metrics.CollectorGroup, "flam.metrics.collectors"},
-		"GoCollectorConfigPath":      {metrics.GoCollectorConfigPath, "flam.metrics.collectors.go"},
-		"ProcessCollectorConfigPath": {metrics.ProcessCollectorConfigPath, "flam.metrics.collectors.process"},
-		"ErrorFieldCollector":        {metrics.ErrorFieldCollector, "collector"},
-	} {
-		testutil.Equal(t, name, tc[0], tc[1])
-	}
-	for name, err := range map[string]error{
-		"ErrNilCollector": metrics.ErrNilCollector,
-		"ErrRegister":     metrics.ErrRegister,
-	} {
-		if err == nil {
-			t.Errorf("%s = nil", name)
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, tc := range []struct{ name, got, want string }{
+			{"CollectorGroup", metrics.CollectorGroup, "flam.metrics.collectors"},
+			{"GoCollectorConfigPath", metrics.GoCollectorConfigPath, "flam.metrics.collectors.go"},
+			{"ProcessCollectorConfigPath", metrics.ProcessCollectorConfigPath, "flam.metrics.collectors.process"},
+			{"ErrorFieldCollector", metrics.ErrorFieldCollector, "collector"},
+		} {
+			testutil.Equal(t, tc.name, tc.got, tc.want)
 		}
-	}
+	})
+
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			err  error
+		}{
+			{"ErrNilCollector", metrics.ErrNilCollector},
+			{"ErrRegister", metrics.ErrRegister},
+		} {
+			if tc.err == nil {
+				t.Errorf("%s = nil", tc.name)
+			}
+		}
+	})
 }
 
 func Test_Bundle(t *testing.T) {

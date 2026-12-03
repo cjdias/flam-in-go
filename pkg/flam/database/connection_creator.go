@@ -130,7 +130,7 @@ func (c *connectionCreator) read(
 		return nil, newErrInvalidField(connectionCreatorCreateMessage, s.id, ConfigFieldConnectRetryDelay)
 	}
 	if s.retries > 0 && c.clock == nil {
-		return nil, newErrNil(ErrNilClock, connectionCreatorCreateMessage, s.id)
+		return nil, newErrNilClock(connectionCreatorCreateMessage, s.id)
 	}
 
 	var err error

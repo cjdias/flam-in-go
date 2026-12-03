@@ -62,26 +62,26 @@ func (c *creator) Create(
 	} {
 		value, ok := c.field(bag, field, def.path, def.value).(string)
 		if !ok {
-			return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, field)
+			return nil, newErrInvalidField(creatorCreateMessage, id, field)
 		}
 		texts[field] = value
 	}
 	insecure, ok := c.field(bag, ConfigFieldInsecure, DefaultInsecureConfigPath, defaultInsecure).(bool)
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldInsecure)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldInsecure)
 	}
 	headers, ok := creatorHeaders(c.field(bag, ConfigFieldHeaders, DefaultHeadersConfigPath, nil))
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldHeaders)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldHeaders)
 	}
 	timeout, ok := settings.Duration(c.field(bag, ConfigFieldTimeout, DefaultTimeoutConfigPath, defaultTimeout))
 	if !ok || timeout == 0 {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldTimeout)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldTimeout)
 	}
 	name, _ := c.field(bag, ConfigFieldCompression, DefaultCompressionConfigPath, defaultCompression).(string)
 	compression, ok := creatorCompressions[name]
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldCompression)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldCompression)
 	}
 
 	opts := []otlptracehttp.Option{
@@ -102,7 +102,7 @@ func (c *creator) Create(
 	}
 	exp, err := otlptracehttp.New(context.Background(), opts...)
 	if err != nil {
-		return nil, newErrJoined(ErrExporter, creatorCreateMessage, id, err)
+		return nil, newErrExporter(creatorCreateMessage, id, err)
 	}
 	return &exporter{SpanExporter: exp, id: id}, nil
 }

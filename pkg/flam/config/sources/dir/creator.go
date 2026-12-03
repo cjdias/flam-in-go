@@ -7,6 +7,7 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam/config/sources/internal/base"
 	"github.com/cjdias/flam-in-go/pkg/flam/config/sources/internal/static"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/settings"
 )
 
 // creatorArgs are the dependencies of the creator, taken from the
@@ -129,5 +130,5 @@ func (c *creator) field(
 	defaultPath string,
 	builtIn any,
 ) any {
-	return base.Field(c.config, bag, field, defaultPath, builtIn)
+	return settings.Field(c.config, bag, field, defaultPath, builtIn)
 }

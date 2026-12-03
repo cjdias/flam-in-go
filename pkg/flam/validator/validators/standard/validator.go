@@ -28,7 +28,7 @@ func NewValidator(
 	converter flam.IValidationErrorConverter,
 ) (flam.IValidator, error) {
 	if value.IsNil(parser) {
-		return nil, newErrNil(ErrNilParser, validatorNewMessage, id)
+		return nil, newErrNilParser(validatorNewMessage, id)
 	}
 	if value.IsNil(converter) {
 		converter = nil
@@ -36,7 +36,7 @@ func NewValidator(
 
 	validate := govalidator.New(govalidator.WithRequiredStructEnabled())
 	if err := parser.Register(validate); err != nil {
-		return nil, newErrJoined(ErrRegister, validatorNewMessage, id, "", "", err)
+		return nil, newErrRegister(validatorNewMessage, id, err)
 	}
 	return &validatorImpl{
 		id:        id,

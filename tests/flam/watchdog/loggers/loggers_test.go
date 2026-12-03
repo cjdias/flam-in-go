@@ -99,15 +99,18 @@ func Test_Bundles(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			watchdog.LoggerConfigPath + "." + standard.Id: container.Bag{factory.ConfigFieldDriver: standard.Driver},
-			watchdog.DefaultLoggerConfigPath:              standard.Id,
-			standard.DefaultChannelConfigPath:             "flam.watchdog",
-			standard.DefaultLevelStartConfigPath:          "info",
-			standard.DefaultLevelErrorConfigPath:          "error",
-			standard.DefaultLevelDoneConfigPath:           "info",
+		for _, c := range []struct {
+			path string
+			want any
+		}{
+			{watchdog.LoggerConfigPath + "." + standard.Id, container.Bag{factory.ConfigFieldDriver: standard.Driver}},
+			{watchdog.DefaultLoggerConfigPath, standard.Id},
+			{standard.DefaultChannelConfigPath, "flam.watchdog"},
+			{standard.DefaultLevelStartConfigPath, "info"},
+			{standard.DefaultLevelErrorConfigPath, "error"},
+			{standard.DefaultLevelDoneConfigPath, "info"},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			testutil.Equal(t, c.path, bag.Get(c.path), c.want)
 		}
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
@@ -192,16 +195,22 @@ func Test_Adaptor(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for field, val := range map[string]any{
-			standard.ConfigFieldChannel:    "",
-			standard.ConfigFieldLevelStart: "loud",
-			standard.ConfigFieldLevelError: 99,
-			standard.ConfigFieldLevelDone:  []any{},
+		for _, c := range []struct {
+			name  string
+			field string
+			value any
+		}{
+			{"empty channel", standard.ConfigFieldChannel, ""},
+			{"unknown start level", standard.ConfigFieldLevelStart, "loud"},
+			{"out of range error level", standard.ConfigFieldLevelError, 99},
+			{"list as done level", standard.ConfigFieldLevelDone, []any{}},
 		} {
-			_, err := create(t, container.Bag{field: val}, nil, &entries{})
-			testutil.Error(t, errors.Unwrap(err), standard.ErrInvalidField,
-				"unable to create standard watchdog logger: invalid standard watchdog logger field",
-				map[string]any{standard.ErrorFieldID: "main", standard.ErrorFieldField: field})
+			t.Run(c.name, func(t *testing.T) {
+				_, err := create(t, container.Bag{c.field: c.value}, nil, &entries{})
+				testutil.Error(t, errors.Unwrap(err), standard.ErrInvalidField,
+					"unable to create standard watchdog logger: invalid standard watchdog logger field",
+					map[string]any{standard.ErrorFieldID: "main", standard.ErrorFieldField: c.field})
+			})
 		}
 	})
 

@@ -34,21 +34,24 @@ func (c fakeConfig) Has(path string) bool { return c.bag.Has(path) }
 func (c fakeConfig) Get(path string, def ...any) any { return c.bag.Get(path, def...) }
 
 // fakeStore is a store of id "fake" reading its secrets from a map, or
-// failing with err.
+// failing with err, recording whether the context of its last read had a
+// deadline.
 type fakeStore struct {
-	mu      sync.Mutex
-	secrets map[string]string
-	err     error
-	reads   int
+	mu       sync.Mutex
+	secrets  map[string]string
+	err      error
+	reads    int
+	deadline bool
 }
 
 func (s *fakeStore) Id() string   { return "fake" }
 func (s *fakeStore) Close() error { return nil }
 
-func (s *fakeStore) Get(_ context.Context, key string) (string, error) {
+func (s *fakeStore) Get(ctx context.Context, key string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reads++
+	_, s.deadline = ctx.Deadline()
 	if s.err != nil {
 		return "", s.err
 	}
@@ -245,13 +248,19 @@ func Test_Bundle(t *testing.T) {
 func Test_Creator(t *testing.T) {
 	t.Run("should accept its driver only", func(t *testing.T) {
 		c := newFixture(t, container.Bag{}, false).creator(t)
-		for driver, want := range map[string]bool{
-			source.Driver:                    true,
-			"":                               false,
-			"secrets":                        false,
-			"flam.config.sources.driver.env": false,
+		for _, tc := range []struct {
+			name   string
+			driver string
+			want   bool
+		}{
+			{"its driver", source.Driver, true},
+			{"no driver", "", false},
+			{"its id", "secrets", false},
+			{"another driver", "flam.config.sources.driver.env", false},
 		} {
-			testutil.Equal(t, driver, c.Accept(container.Bag{factory.ConfigFieldDriver: driver}), want)
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Accept()", c.Accept(container.Bag{factory.ConfigFieldDriver: tc.driver}), tc.want)
+			})
 		}
 	})
 
@@ -302,11 +311,19 @@ func Test_Creator(t *testing.T) {
 
 	t.Run("should create an empty source without store", func(t *testing.T) {
 		f := newFixture(t, container.Bag{}, false)
-		for _, fields := range []container.Bag{{}, {source.ConfigFieldValues: map[string]any{}}} {
-			s, err := create(f.creator(t), fields)
-			testutil.NoError(t, err)
-			testutil.Equal(t, "Priority()", s.Priority(), 0)
-			testutil.Equal(t, "Bag()", s.Bag(), flam.IBag(container.Bag{}))
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+		}{
+			{"no fields", container.Bag{}},
+			{"empty values", container.Bag{source.ConfigFieldValues: map[string]any{}}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				s, err := create(f.creator(t), tc.fields)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "Priority()", s.Priority(), 0)
+				testutil.Equal(t, "Bag()", s.Bag(), flam.IBag(container.Bag{}))
+			})
 		}
 	})
 
@@ -326,39 +343,51 @@ func Test_Creator(t *testing.T) {
 
 	t.Run("should refuse the invalid fields", func(t *testing.T) {
 		c := newFixture(t, container.Bag{}, true).creator(t)
-		for field, values := range map[string][]any{
-			source.ConfigFieldPriority: {"high"},
-			source.ConfigFieldReload:   {"yes"},
-			source.ConfigFieldStore:    {1, ""},
-			source.ConfigFieldValues:   {"a", []any{"x"}},
+		for _, tc := range []struct {
+			name  string
+			field string
+			value any
+		}{
+			{"text priority", source.ConfigFieldPriority, "high"},
+			{"text reload", source.ConfigFieldReload, "yes"},
+			{"numeric store", source.ConfigFieldStore, 1},
+			{"empty store", source.ConfigFieldStore, ""},
+			{"text values", source.ConfigFieldValues, "a"},
+			{"list values", source.ConfigFieldValues, []any{"x"}},
 		} {
-			for _, value := range values {
+			t.Run(tc.name, func(t *testing.T) {
 				_, err := create(c, container.Bag{
 					source.ConfigFieldStore:  "fake",
 					source.ConfigFieldValues: container.Bag{"a": "db#user"},
-					field:                    value,
+					tc.field:                 tc.value,
 				})
 				testutil.Error(t, err, source.ErrInvalidField,
-					"unable to create secrets config source: invalid secrets config source field", idField(field))
-			}
+					"unable to create secrets config source: invalid secrets config source field", idField(tc.field))
+			})
 		}
 	})
 
 	t.Run("should refuse the invalid values", func(t *testing.T) {
 		c := newFixture(t, container.Bag{}, true).creator(t)
-		for path, values := range map[string]container.Bag{
-			"a":     {"a": 1},
-			"b":     {"b": ""},
-			"c":     {"c": nil},
-			"":      {"": "db#user"},
-			"d.":    {"d": container.Bag{"": "db#user"}},
-			"e..f":  {"e..f": "db#user"},
-			"g.h":   {"g": "db#user", "g.h": "db#user"},
-			"i.j.k": {"i": container.Bag{"j": container.Bag{"k": []string{"x"}}}},
+		for _, tc := range []struct {
+			name   string
+			path   string
+			values container.Bag
+		}{
+			{"numeric secret key", "a", container.Bag{"a": 1}},
+			{"empty secret key", "b", container.Bag{"b": ""}},
+			{"nil secret key", "c", container.Bag{"c": nil}},
+			{"empty path", "", container.Bag{"": "db#user"}},
+			{"empty nested path", "d.", container.Bag{"d": container.Bag{"": "db#user"}}},
+			{"empty path segment", "e..f", container.Bag{"e..f": "db#user"}},
+			{"path under a secret", "g.h", container.Bag{"g": "db#user", "g.h": "db#user"}},
+			{"nested list", "i.j.k", container.Bag{"i": container.Bag{"j": container.Bag{"k": []string{"x"}}}}},
 		} {
-			_, err := create(c, container.Bag{source.ConfigFieldStore: "fake", source.ConfigFieldValues: values})
-			testutil.Error(t, err, source.ErrInvalidValue,
-				"unable to create secrets config source: invalid secrets config source value", idPath(path))
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(c, container.Bag{source.ConfigFieldStore: "fake", source.ConfigFieldValues: tc.values})
+				testutil.Error(t, err, source.ErrInvalidValue,
+					"unable to create secrets config source: invalid secrets config source value", idPath(tc.path))
+			})
 		}
 	})
 
@@ -433,6 +462,18 @@ func Test_Source_Reload(t *testing.T) {
 		testutil.NoError(t, err)
 		testutil.Equal(t, "changed", changed, true)
 		testutil.Equal(t, "Bag()", s.Bag(), flam.IBag(container.Bag{"db": container.Bag{"password": "rotated"}}))
+	})
+
+	t.Run("should bound the reading of the secrets", func(t *testing.T) {
+		s, f := mustCreate(t, container.Bag{
+			source.ConfigFieldReload: true,
+			source.ConfigFieldValues: container.Bag{"db.password": "db#password"},
+		})
+		testutil.Equal(t, "deadline at creation", f.store.deadline, true)
+		f.store.deadline = false
+		_, err := s.(flam.IConfigReloadableSource).Reload()
+		testutil.NoError(t, err)
+		testutil.Equal(t, "deadline at reload", f.store.deadline, true)
 	})
 
 	t.Run("should keep the values when a secret fails", func(t *testing.T) {

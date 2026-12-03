@@ -35,6 +35,19 @@ func equalJSON(t *testing.T, name string, got any, want string) {
 	}
 }
 
+// openapiOuter and openapiInner are the parameters referencing each
+// other, through their outer and inner fields.
+type (
+	openapiOuter struct {
+		Name  string        `schema:"name"`
+		Inner *openapiInner `schema:"inner"`
+	}
+	openapiInner struct {
+		Depth int           `schema:"depth"`
+		Outer *openapiOuter `schema:"outer"`
+	}
+)
+
 // document returns the document of the endpoints, of no info.
 func document(endpoints ...flam.RestEndpoint) *openapi.Document {
 	return openapi.NewDocument(openapi.Info{Title: "T", Version: "1"}, nil, endpoints)
@@ -121,48 +134,51 @@ type Problem struct {
 func Test_NewDocument_Schemas(t *testing.T) {
 	t.Run("should generate the schemas of the kinds", func(t *testing.T) {
 		var anyValue any
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name  string
 			value any
 			want  string
 		}{
-			"bool":            {true, `{"type":"boolean"}`},
-			"int8":            {int8(1), `{"type":"integer","format":"int32"}`},
-			"int16":           {int16(1), `{"type":"integer","format":"int32"}`},
-			"int32":           {int32(1), `{"type":"integer","format":"int32"}`},
-			"int":             {1, `{"type":"integer","format":"int64"}`},
-			"int64":           {int64(1), `{"type":"integer","format":"int64"}`},
-			"uint8":           {uint8(1), `{"type":"integer","format":"int32","minimum":0}`},
-			"uint16":          {uint16(1), `{"type":"integer","format":"int32","minimum":0}`},
-			"uint32":          {uint32(1), `{"type":"integer","format":"int32","minimum":0}`},
-			"uint":            {uint(1), `{"type":"integer","format":"int64","minimum":0}`},
-			"uint64":          {uint64(1), `{"type":"integer","format":"int64","minimum":0}`},
-			"uintptr":         {uintptr(1), `{"type":"integer","format":"int64","minimum":0}`},
-			"float32":         {float32(1), `{"type":"number","format":"float"}`},
-			"float64":         {1.5, `{"type":"number","format":"double"}`},
-			"string":          {"s", `{"type":"string"}`},
-			"bytes":           {[]byte("b"), `{"type":"string","contentEncoding":"base64"}`},
-			"slice":           {[]string{}, `{"type":"array","items":{"type":"string"}}`},
-			"array":           {[2]bool{}, `{"type":"array","items":{"type":"boolean"},"minItems":2,"maxItems":2}`},
-			"map":             {map[string]int{}, `{"type":"object","additionalProperties":{"type":"integer","format":"int64"}}`},
-			"int key map":     {map[int]bool{}, `{"type":"object","additionalProperties":{"type":"boolean"}}`},
-			"text key map":    {map[netip.Addr]bool{}, `{"type":"object","additionalProperties":{"type":"boolean"}}`},
-			"invalid key map": {map[[2]int]bool{}, `{}`},
-			"time":            {time.Time{}, `{"type":"string","format":"date-time"}`},
-			"raw message":     {json.RawMessage(`1`), `{}`},
-			"json marshaler":  {jsonMarshaler{}, `{}`},
-			"text marshaler":  {textMarshaler{}, `{"type":"string"}`},
-			"text pointer":    {&netip.Addr{}, `{"type":["string","null"]}`},
-			"any slice":       {[]any{}, `{"type":"array","items":{}}`},
-			"any pointer":     {&anyValue, `{}`},
-			"pointer pointer": {new(new(1)), `{"type":["integer","null"],"format":"int64"}`},
-			"channel":         {make(chan int), `{}`},
-			"function":        {func() {}, `{}`},
-			"anonymous":       {struct{ A int }{}, `{"type":"object","properties":{"A":{"type":"integer","format":"int64"}},"required":["A"]}`},
-			"empty anonymous": {struct{}{}, `{"type":"object"}`},
+			{"bool", true, `{"type":"boolean"}`},
+			{"int8", int8(1), `{"type":"integer","format":"int32"}`},
+			{"int16", int16(1), `{"type":"integer","format":"int32"}`},
+			{"int32", int32(1), `{"type":"integer","format":"int32"}`},
+			{"int", 1, `{"type":"integer","format":"int64"}`},
+			{"int64", int64(1), `{"type":"integer","format":"int64"}`},
+			{"uint8", uint8(1), `{"type":"integer","format":"int32","minimum":0}`},
+			{"uint16", uint16(1), `{"type":"integer","format":"int32","minimum":0}`},
+			{"uint32", uint32(1), `{"type":"integer","format":"int32","minimum":0}`},
+			{"uint", uint(1), `{"type":"integer","format":"int64","minimum":0}`},
+			{"uint64", uint64(1), `{"type":"integer","format":"int64","minimum":0}`},
+			{"uintptr", uintptr(1), `{"type":"integer","format":"int64","minimum":0}`},
+			{"float32", float32(1), `{"type":"number","format":"float"}`},
+			{"float64", 1.5, `{"type":"number","format":"double"}`},
+			{"string", "s", `{"type":"string"}`},
+			{"bytes", []byte("b"), `{"type":"string","contentEncoding":"base64"}`},
+			{"slice", []string{}, `{"type":"array","items":{"type":"string"}}`},
+			{"array", [2]bool{}, `{"type":"array","items":{"type":"boolean"},"minItems":2,"maxItems":2}`},
+			{"map", map[string]int{}, `{"type":"object","additionalProperties":{"type":"integer","format":"int64"}}`},
+			{"int key map", map[int]bool{}, `{"type":"object","additionalProperties":{"type":"boolean"}}`},
+			{"text key map", map[netip.Addr]bool{}, `{"type":"object","additionalProperties":{"type":"boolean"}}`},
+			{"invalid key map", map[[2]int]bool{}, `{}`},
+			{"time", time.Time{}, `{"type":"string","format":"date-time"}`},
+			{"raw message", json.RawMessage(`1`), `{}`},
+			{"json marshaler", jsonMarshaler{}, `{}`},
+			{"text marshaler", textMarshaler{}, `{"type":"string"}`},
+			{"text pointer", &netip.Addr{}, `{"type":["string","null"]}`},
+			{"any slice", []any{}, `{"type":"array","items":{}}`},
+			{"any pointer", &anyValue, `{}`},
+			{"pointer pointer", new(new(1)), `{"type":["integer","null"],"format":"int64"}`},
+			{"channel", make(chan int), `{}`},
+			{"function", func() {}, `{}`},
+			{"anonymous", struct{ A int }{}, `{"type":"object","properties":{"A":{"type":"integer","format":"int64"}},"required":["A"]}`},
+			{"empty anonymous", struct{}{}, `{"type":"object"}`},
 		} {
-			d, schema := schemaOf(tc.value)
-			equalJSON(t, name, schema, tc.want)
-			testutil.Equal(t, name+" components", len(d.Components.Schemas), 1)
+			t.Run(tc.name, func(t *testing.T) {
+				d, schema := schemaOf(tc.value)
+				equalJSON(t, "schema", schema, tc.want)
+				testutil.Equal(t, "components", len(d.Components.Schemas), 1)
+			})
 		}
 	})
 
@@ -287,7 +303,7 @@ func Test_NewDocument_Schemas(t *testing.T) {
 		equalJSON(t, "loop", d.Components.Schemas["Loop"], `{"type":"object","properties":{"v":{"type":"integer","format":"int64"}},"required":["v"]}`)
 	})
 
-	t.Run("should name the components apart", func(t *testing.T) {
+	t.Run("should name apart the components of the types of the same name", func(t *testing.T) {
 		type Node struct {
 			Other int `json:"other"`
 		}
@@ -323,8 +339,13 @@ func Test_NewDocument_Schemas(t *testing.T) {
 			"properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/Problem2"}}},
 			"required":["items"]
 		}`)
+	})
 
-		d = document(
+	t.Run("should share the component of a type among the endpoints", func(t *testing.T) {
+		type Node struct {
+			Other int `json:"other"`
+		}
+		d := document(
 			flam.RestEndpoint{Pattern: "GET /a", Response: Node{}},
 			flam.RestEndpoint{Pattern: "GET /b", Response: []Node{}},
 		)
@@ -334,8 +355,13 @@ func Test_NewDocument_Schemas(t *testing.T) {
 			`{"$ref":"#/components/schemas/Node"}`)
 		equalJSON(t, "second", d.Paths["/b"]["get"].Responses["200"].Content["application/json"].Schema.Properties["data"],
 			`{"type":"array","items":{"$ref":"#/components/schemas/Node"}}`)
+	})
 
-		d = document(
+	t.Run("should number the components of the types of the same name among the endpoints", func(t *testing.T) {
+		type Node struct {
+			Other int `json:"other"`
+		}
+		d := document(
 			flam.RestEndpoint{Pattern: "GET /a", Response: Node{}},
 			flam.RestEndpoint{Pattern: "GET /b", Response: []openapiNode{}},
 		)
@@ -484,11 +510,44 @@ func Test_NewDocument(t *testing.T) {
 			{"name":"Untaged","in":"query","schema":{"type":"boolean"}},
 			{"name":"ids","in":"query","schema":{"type":"array","items":{"type":"integer","format":"int64"}}}
 		]`
-		for name, value := range map[string]any{"value": params{}, "pointer": &params{}} {
-			d := document(flam.RestEndpoint{Pattern: "GET /users/{id}/{rest...}", Params: value})
-			equalJSON(t, name, d.Paths["/users/{id}/{rest}"]["get"].Parameters, want)
+		for _, tc := range []struct {
+			name  string
+			value any
+		}{
+			{"value", params{}},
+			{"pointer", &params{}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				d := document(flam.RestEndpoint{Pattern: "GET /users/{id}/{rest...}", Params: tc.value})
+				equalJSON(t, "parameters", d.Paths["/users/{id}/{rest}"]["get"].Parameters, want)
+			})
 		}
+	})
 
+	t.Run("should document the parameters of a recursive struct once, rather than endlessly", func(t *testing.T) {
+		type Filter struct {
+			Name string  `schema:"name"`
+			Next *Filter `schema:"next"`
+		}
+		for _, tc := range []struct {
+			name  string
+			value any
+			want  string
+		}{
+			{"self referencing", Filter{}, `[{"name":"name","in":"query","schema":{"type":"string"}}]`},
+			{"mutually referencing", openapiOuter{}, `[
+				{"name":"name","in":"query","schema":{"type":"string"}},
+				{"name":"inner.depth","in":"query","schema":{"type":"integer","format":"int64"}}
+			]`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				d := document(flam.RestEndpoint{Pattern: "GET /users", Params: tc.value})
+				equalJSON(t, "parameters", d.Paths["/users"]["get"].Parameters, tc.want)
+			})
+		}
+	})
+
+	t.Run("should document only the path parameters without a struct of parameters", func(t *testing.T) {
 		d := document(flam.RestEndpoint{Pattern: "GET /users/{id}", Params: 1})
 		equalJSON(t, "not a struct", d.Paths["/users/{id}"]["get"].Parameters,
 			`[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]`)
@@ -548,32 +607,39 @@ type router struct{}
 func (router) Handle(flam.RestEndpoint, http.Handler) error { return nil }
 
 func Test_Declarations(t *testing.T) {
-	for name, tc := range map[string][2]string{
-		"GroupConfigPath":       {openapi.GroupConfigPath, "flam.rest.openapi.group"},
-		"PathConfigPath":        {openapi.PathConfigPath, "flam.rest.openapi.path"},
-		"IdConfigPath":          {openapi.IdConfigPath, "flam.rest.openapi.id"},
-		"TitleConfigPath":       {openapi.TitleConfigPath, "flam.rest.openapi.title"},
-		"VersionConfigPath":     {openapi.VersionConfigPath, "flam.rest.openapi.version"},
-		"DescriptionConfigPath": {openapi.DescriptionConfigPath, "flam.rest.openapi.description"},
-		"ServersConfigPath":     {openapi.ServersConfigPath, "flam.rest.openapi.servers"},
-		"UIConfigPath":          {openapi.UIConfigPath, "flam.rest.openapi.ui.enabled"},
-		"UIPathConfigPath":      {openapi.UIPathConfigPath, "flam.rest.openapi.ui.path"},
-		"UIIdConfigPath":        {openapi.UIIdConfigPath, "flam.rest.openapi.ui.id"},
-		"UICDNConfigPath":       {openapi.UICDNConfigPath, "flam.rest.openapi.ui.cdn"},
-	} {
-		testutil.Equal(t, name, tc[0], tc[1])
-	}
-	if openapi.ErrRouter == nil {
-		t.Error("ErrRouter = nil")
-	}
+	t.Run("should declare the constants", func(t *testing.T) {
+		for name, tc := range map[string][2]string{
+			"GroupConfigPath":       {openapi.GroupConfigPath, "flam.rest.openapi.group"},
+			"PathConfigPath":        {openapi.PathConfigPath, "flam.rest.openapi.path"},
+			"IdConfigPath":          {openapi.IdConfigPath, "flam.rest.openapi.id"},
+			"TitleConfigPath":       {openapi.TitleConfigPath, "flam.rest.openapi.title"},
+			"VersionConfigPath":     {openapi.VersionConfigPath, "flam.rest.openapi.version"},
+			"DescriptionConfigPath": {openapi.DescriptionConfigPath, "flam.rest.openapi.description"},
+			"ServersConfigPath":     {openapi.ServersConfigPath, "flam.rest.openapi.servers"},
+			"UIConfigPath":          {openapi.UIConfigPath, "flam.rest.openapi.ui.enabled"},
+			"UIPathConfigPath":      {openapi.UIPathConfigPath, "flam.rest.openapi.ui.path"},
+			"UIIdConfigPath":        {openapi.UIIdConfigPath, "flam.rest.openapi.ui.id"},
+			"UICDNConfigPath":       {openapi.UICDNConfigPath, "flam.rest.openapi.ui.cdn"},
+		} {
+			testutil.Equal(t, name, tc[0], tc[1])
+		}
+	})
+
+	t.Run("should declare the sentinel", func(t *testing.T) {
+		if openapi.ErrRouter == nil {
+			t.Error("ErrRouter = nil")
+		}
+	})
 }
 
 func Test_Bundle(t *testing.T) {
-	b := openapi.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.rest.openapi")
-	app := testutil.NewApp()
-	testutil.NoError(t, app.RegisterBundle(b))
-	testutil.Equal(t, "calls", app.Calls(), []string{"bundle:flam.rest.openapi", "provider/1"})
+	t.Run("should register its provider", func(t *testing.T) {
+		b := openapi.NewBundle()
+		testutil.Equal(t, "Id()", b.Id(), "flam.rest.openapi")
+		app := testutil.NewApp()
+		testutil.NoError(t, app.RegisterBundle(b))
+		testutil.Equal(t, "calls", app.Calls(), []string{"bundle:flam.rest.openapi", "provider/1"})
+	})
 }
 
 func Test_Register(t *testing.T) {
@@ -611,20 +677,22 @@ func Test_Register(t *testing.T) {
 		testutil.Equal(t, "no ui", get(r, "/docs").Code, http.StatusNotFound)
 	})
 
-	t.Run("should take the configuration", func(t *testing.T) {
-		register := newRegister(t, map[string]any{
-			openapi.GroupConfigPath:       "public",
-			openapi.PathConfigPath:        "/spec",
-			openapi.IdConfigPath:          9,
-			openapi.TitleConfigPath:       "Users </script>",
-			openapi.VersionConfigPath:     "2.0.0",
-			openapi.DescriptionConfigPath: "The users",
-			openapi.ServersConfigPath:     []any{"https://a.example.com", "https://b.example.com"},
-			openapi.UIConfigPath:          true,
-			openapi.UIPathConfigPath:      "/ui",
-			openapi.UIIdConfigPath:        10,
-			openapi.UICDNConfigPath:       "https://cdn.example.com/swagger",
-		})
+	configured := map[string]any{
+		openapi.GroupConfigPath:       "public",
+		openapi.PathConfigPath:        "/spec",
+		openapi.IdConfigPath:          9,
+		openapi.TitleConfigPath:       "Users </script>",
+		openapi.VersionConfigPath:     "2.0.0",
+		openapi.DescriptionConfigPath: "The users",
+		openapi.ServersConfigPath:     []any{"https://a.example.com", "https://b.example.com"},
+		openapi.UIConfigPath:          true,
+		openapi.UIPathConfigPath:      "/ui",
+		openapi.UIIdConfigPath:        10,
+		openapi.UICDNConfigPath:       "https://cdn.example.com/swagger",
+	}
+
+	t.Run("should take the configuration of the document", func(t *testing.T) {
+		register := newRegister(t, configured)
 		testutil.Equal(t, "Group()", register.Group(), "public")
 
 		r, err := rest.NewRouter(0)
@@ -638,7 +706,12 @@ func Test_Register(t *testing.T) {
 			doc["paths"].(map[string]any)["/spec"].(map[string]any)["get"].(map[string]any)["operationId"],
 			doc["paths"].(map[string]any)["/ui"].(map[string]any)["get"].(map[string]any)["operationId"],
 		}, `["e9","e10"]`)
+	})
 
+	t.Run("should take the configuration of the UI page", func(t *testing.T) {
+		r, err := rest.NewRouter(0)
+		testutil.NoError(t, err)
+		testutil.NoError(t, newRegister(t, configured).Register(r))
 		rec := get(r, "/ui")
 		testutil.Equal(t, "status", rec.Code, http.StatusOK)
 		testutil.Equal(t, "content type", rec.Header().Get("Content-Type"), "text/html; charset=utf-8")
@@ -679,20 +752,26 @@ window.onload = function () {
 	})
 
 	t.Run("should fail with the error of the router", func(t *testing.T) {
-		for name, values := range map[string]map[string]any{
-			"document": {openapi.PathConfigPath: "no-slash"},
-			"ui":       {openapi.UIConfigPath: true, openapi.UIPathConfigPath: "/openapi.json"},
+		for _, tc := range []struct {
+			name    string
+			values  map[string]any
+			pattern string
+		}{
+			{"document", map[string]any{openapi.PathConfigPath: "no-slash"}, "no-slash"},
+			{"ui", map[string]any{openapi.UIConfigPath: true, openapi.UIPathConfigPath: "/openapi.json"}, "/openapi.json"},
 		} {
-			r, err := rest.NewRouter(0)
-			testutil.NoError(t, err)
-			err = newRegister(t, values).Register(r)
-			if err == nil {
-				t.Fatalf("%s: Register() did not fail", name)
-			}
-			testutil.Error(t, err, rest.ErrInvalidEndpoint, err.Error(), map[string]any{
-				rest.ErrorFieldEndpoint: 0,
-				rest.ErrorFieldPattern:  "GET " + map[string]string{"document": "no-slash", "ui": "/openapi.json"}[name],
-				rest.ErrorFieldField:    "pattern",
+			t.Run(tc.name, func(t *testing.T) {
+				r, err := rest.NewRouter(0)
+				testutil.NoError(t, err)
+				err = newRegister(t, tc.values).Register(r)
+				if err == nil {
+					t.Fatal("Register() did not fail")
+				}
+				testutil.Error(t, err, rest.ErrInvalidEndpoint, err.Error(), map[string]any{
+					rest.ErrorFieldEndpoint: 0,
+					rest.ErrorFieldPattern:  "GET " + tc.pattern,
+					rest.ErrorFieldField:    "pattern",
+				})
 			})
 		}
 	})

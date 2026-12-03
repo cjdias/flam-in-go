@@ -14,12 +14,13 @@ var (
 	ErrServer = errors.New("unable to get grpc server")
 )
 
-// newErrJoined returns the error wrapping the sentinel, joined with the
-// cause, with the message.
-func newErrJoined(
-	sentinel error,
+// newErrServer returns the error wrapping ErrServer, joined with the error
+// of the factory, with the message and the ErrorFieldID context field.
+func newErrServer(
 	message string,
-	cause error,
+	id string,
+	err error,
 ) *flam.Error {
-	return flam.NewWrappedError(fmt.Errorf("%w: %w", sentinel, cause), message)
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrServer, err), message).
+		With(ErrorFieldID, id)
 }

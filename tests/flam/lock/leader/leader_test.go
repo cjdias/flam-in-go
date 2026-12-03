@@ -117,19 +117,7 @@ func result(t *testing.T, done <-chan error) error {
 // waitTimers waits until the clock holds n timers.
 func waitTimers(t *testing.T, clock *testutil.Clock, n int) {
 	t.Helper()
-	eventually(t, fmt.Sprintf("%d timers", n), func() bool { return clock.Timers() == n })
-}
-
-// eventually waits for the condition, failing the test after 5s.
-func eventually(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	testutil.Eventually(t, fmt.Sprintf("%d timers", n), 5*time.Second, func() bool { return clock.Timers() == n })
 }
 
 // fence returns the fence of the context, failing the test without one.
@@ -146,51 +134,69 @@ func fence(t *testing.T, ctx context.Context) int64 {
 var processErr = map[string]any{leader.ErrorFieldID: "p", leader.ErrorFieldKey: "leader"}
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "ErrorFieldID", leader.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldKey", leader.ErrorFieldKey, "key")
-	for sentinel, text := range map[error]string{
-		leader.ErrNilLocker:  "nil leader locker",
-		leader.ErrNilRun:     "nil leader function",
-		leader.ErrInvalidKey: "invalid leader key",
-		leader.ErrInvalidTTL: "invalid leader ttl",
-		leader.ErrRunning:    "leader process running",
-	} {
-		testutil.Equal(t, "sentinel", sentinel.Error(), text)
-	}
+	t.Run("should declare the error fields", func(t *testing.T) {
+		testutil.Equal(t, "ErrorFieldID", leader.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldKey", leader.ErrorFieldKey, "key")
+	})
+
+	t.Run("should declare the sentinels with their messages", func(t *testing.T) {
+		for _, c := range []struct {
+			sentinel error
+			text     string
+		}{
+			{leader.ErrNilLocker, "nil leader locker"},
+			{leader.ErrNilRun, "nil leader function"},
+			{leader.ErrInvalidKey, "invalid leader key"},
+			{leader.ErrInvalidTTL, "invalid leader ttl"},
+			{leader.ErrRunning, "leader process running"},
+		} {
+			testutil.Equal(t, "sentinel", c.sentinel.Error(), c.text)
+		}
+	})
 }
 
 func Test_NewProcess(t *testing.T) {
-	l, _ := newLocker(t, true)
-	run := newLeading().run
-	for _, c := range []struct {
-		locker   flam.ILocker
-		run      func(context.Context) error
-		key      string
-		ttl      time.Duration
-		sentinel error
-	}{
-		{nil, run, "leader", ttl, leader.ErrNilLocker},
-		{l, nil, "leader", ttl, leader.ErrNilRun},
-		{l, run, "", ttl, leader.ErrInvalidKey},
-		{l, run, "leader", time.Millisecond - 1, leader.ErrInvalidTTL},
-	} {
-		p, err := leader.NewProcess("p", c.locker, c.key, c.ttl, c.run)
-		testutil.Error(t, err, c.sentinel, "unable to create leader process: "+c.sentinel.Error(),
-			map[string]any{leader.ErrorFieldID: "p", leader.ErrorFieldKey: c.key})
-		if p != nil {
-			t.Errorf("NewProcess() = %v, want nil", p)
+	t.Run("should fail with an invalid argument", func(t *testing.T) {
+		l, _ := newLocker(t, true)
+		run := newLeading().run
+		for _, c := range []struct {
+			name     string
+			locker   flam.ILocker
+			run      func(context.Context) error
+			key      string
+			ttl      time.Duration
+			sentinel error
+		}{
+			{"nil locker", nil, run, "leader", ttl, leader.ErrNilLocker},
+			{"nil function", l, nil, "leader", ttl, leader.ErrNilRun},
+			{"empty key", l, run, "", ttl, leader.ErrInvalidKey},
+			{"ttl under a millisecond", l, run, "leader", time.Millisecond - 1, leader.ErrInvalidTTL},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				p, err := leader.NewProcess("p", c.locker, c.key, c.ttl, c.run)
+				testutil.Error(t, err, c.sentinel, "unable to create leader process: "+c.sentinel.Error(),
+					map[string]any{leader.ErrorFieldID: "p", leader.ErrorFieldKey: c.key})
+				if p != nil {
+					t.Errorf("NewProcess() = %v, want nil", p)
+				}
+			})
 		}
-	}
+	})
 }
 
 func Test_FenceOf(t *testing.T) {
-	var ctx context.Context
-	f, ok := leader.FenceOf(ctx)
-	testutil.Equal(t, "fence", f, int64(0))
-	testutil.Equal(t, "ok", ok, false)
-	f, ok = leader.FenceOf(context.Background())
-	testutil.Equal(t, "fence", f, int64(0))
-	testutil.Equal(t, "ok", ok, false)
+	t.Run("should find no fence in a nil context", func(t *testing.T) {
+		var ctx context.Context
+		f, ok := leader.FenceOf(ctx)
+		testutil.Equal(t, "fence", f, int64(0))
+		testutil.Equal(t, "ok", ok, false)
+	})
+
+	t.Run("should find no fence in a context outside of a leadership", func(t *testing.T) {
+		f, ok := leader.FenceOf(context.Background())
+		testutil.Equal(t, "fence", f, int64(0))
+		testutil.Equal(t, "ok", ok, false)
+	})
 }
 
 func Test_Process(t *testing.T) {
@@ -258,7 +264,7 @@ func Test_Process(t *testing.T) {
 			t.Fatal("the context of the lost leadership is not done")
 		}
 		testutil.Equal(t, "fence", fence(t, second), int64(2))
-		eventually(t, "the leadership", p.IsLeader)
+		testutil.Eventually(t, "the leadership", 5*time.Second, p.IsLeader)
 
 		cancel()
 		testutil.NoError(t, result(t, done))
@@ -330,61 +336,75 @@ func Test_Process(t *testing.T) {
 }
 
 func Test_Process_ContextError(t *testing.T) {
-	endings := map[string]func(context.Context) error{
-		"error":   func(ctx context.Context) error { return ctx.Err() },
-		"cause":   context.Cause,
-		"wrapped": func(ctx context.Context) error { return fmt.Errorf("leading: %w", ctx.Err()) },
+	endings := []struct {
+		name   string
+		ending func(context.Context) error
+	}{
+		{"ending with the context error", func(ctx context.Context) error { return ctx.Err() }},
+		{"ending with the context cause", context.Cause},
+		{"ending with the wrapped context error", func(ctx context.Context) error { return fmt.Errorf("leading: %w", ctx.Err()) }},
 	}
-	for name, ending := range endings {
-		t.Run(name+": should campaign again once the leadership is lost", func(t *testing.T) {
-			l, clock := newLocker(t, false)
-			leading := newLeading()
-			leading.ending = ending
-			p := newProcess(t, "p", l, leading.run)
-			done := start(context.Background(), p)
 
-			first := leading.next(t)
-			waitTimers(t, clock, 1)
-			clock.Advance(ttl) // the lock is not refreshed
-			second := leading.next(t)
-			if first.Err() == nil {
-				t.Fatal("the context of the lost leadership is not done")
-			}
-			testutil.Equal(t, "fence", fence(t, second), int64(2))
-			select {
-			case err := <-done:
-				t.Fatalf("Run() = %v once the leadership is lost", err)
-			default:
-			}
+	t.Run("should campaign again once the leadership is lost", func(t *testing.T) {
+		for _, e := range endings {
+			t.Run(e.name, func(t *testing.T) {
+				l, clock := newLocker(t, false)
+				leading := newLeading()
+				leading.ending = e.ending
+				p := newProcess(t, "p", l, leading.run)
+				done := start(context.Background(), p)
 
-			testutil.NoError(t, p.Close())
-			testutil.NoError(t, result(t, done))
-		})
+				first := leading.next(t)
+				waitTimers(t, clock, 1)
+				clock.Advance(ttl) // the lock is not refreshed
+				second := leading.next(t)
+				if first.Err() == nil {
+					t.Fatal("the context of the lost leadership is not done")
+				}
+				testutil.Equal(t, "fence", fence(t, second), int64(2))
+				select {
+				case err := <-done:
+					t.Fatalf("Run() = %v once the leadership is lost", err)
+				default:
+				}
 
-		t.Run(name+": should return nil once closed", func(t *testing.T) {
-			l, _ := newLocker(t, true)
-			leading := newLeading()
-			leading.ending = ending
-			p := newProcess(t, "p", l, leading.run)
-			done := start(context.Background(), p)
-			leading.next(t)
-			testutil.NoError(t, p.Close())
-			testutil.NoError(t, result(t, done))
-		})
+				testutil.NoError(t, p.Close())
+				testutil.NoError(t, result(t, done))
+			})
+		}
+	})
 
-		t.Run(name+": should return nil once the context of Run is done", func(t *testing.T) {
-			l, _ := newLocker(t, true)
-			leading := newLeading()
-			leading.ending = ending
-			p := newProcess(t, "p", l, leading.run)
-			ctx, cancel := context.WithCancelCause(context.Background())
-			done := start(ctx, p)
-			leading.next(t)
-			cancel(errBoom)
-			testutil.NoError(t, result(t, done))
-			testutil.Equal(t, "IsRunning()", p.IsRunning(), false)
-		})
-	}
+	t.Run("should return nil once closed", func(t *testing.T) {
+		for _, e := range endings {
+			t.Run(e.name, func(t *testing.T) {
+				l, _ := newLocker(t, true)
+				leading := newLeading()
+				leading.ending = e.ending
+				p := newProcess(t, "p", l, leading.run)
+				done := start(context.Background(), p)
+				leading.next(t)
+				testutil.NoError(t, p.Close())
+				testutil.NoError(t, result(t, done))
+			})
+		}
+	})
+
+	t.Run("should return nil once the context of Run is done", func(t *testing.T) {
+		for _, e := range endings {
+			t.Run(e.name, func(t *testing.T) {
+				l, _ := newLocker(t, true)
+				leading := newLeading()
+				leading.ending = e.ending
+				p := newProcess(t, "p", l, leading.run)
+				ctx, cancel := context.WithCancelCause(context.Background())
+				done := start(ctx, p)
+				leading.next(t)
+				cancel(errBoom)
+				testutil.NoError(t, result(t, done))
+				testutil.Equal(t, "IsRunning()", p.IsRunning(), false)
+			})
+		}
+	})
 
 	t.Run("should return an error of the function other than that of its context", func(t *testing.T) {
 		l, _ := newLocker(t, true)

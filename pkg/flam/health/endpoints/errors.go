@@ -2,6 +2,8 @@ package endpoints
 
 import (
 	"errors"
+
+	"github.com/cjdias/flam-in-go/pkg/flam"
 )
 
 var (
@@ -15,3 +17,13 @@ var (
 	// status, a request to the endpoint of a probe that failed.
 	ErrUnhealthy = errors.New("health probe failed")
 )
+
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldField context field.
+func newErrInvalidField(
+	message string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldField, field)
+}

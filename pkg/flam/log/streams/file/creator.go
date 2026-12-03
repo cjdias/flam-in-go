@@ -7,6 +7,7 @@ import (
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/settings"
 	"github.com/cjdias/flam-in-go/pkg/flam/log/streams/internal/base"
 )
 
@@ -49,44 +50,51 @@ func (c *creator) Accept(
 	return bag.String(factory.ConfigFieldDriver) == Driver
 }
 
-// Create returns a stream appending to the file, created when missing, and
-// closing it when closed.
+// Create returns a stream appending to the file, created when missing with
+// the mode, and closing it when closed.
 func (c *creator) Create(
 	bag flam.IBag,
 ) (flam.ILogStream, error) {
 	id := bag.String(factory.ConfigFieldId)
 
-	settings, invalid := base.Read(c.config, bag, base.Defaults{
+	read, invalid := base.Read(c.config, bag, base.Defaults{
 		LevelPath:      DefaultLevelConfigPath,
 		Level:          defaultLevel,
 		SerializerPath: DefaultSerializerConfigPath,
 		Serializer:     defaultSerializer,
 	})
 	if invalid != "" {
-		return nil, base.NewErrInvalidField(sentinels, creatorCreateMessage, id, invalid)
+		return nil, newErrInvalidField(creatorCreateMessage, id, invalid)
 	}
-	diskID, ok := base.NonEmpty(base.Field(c.config, bag, ConfigFieldDisk, DefaultDiskConfigPath, defaultDisk))
+	diskID, ok := base.NonEmpty(settings.Field(c.config, bag, ConfigFieldDisk, DefaultDiskConfigPath, defaultDisk))
 	if !ok {
-		return nil, base.NewErrInvalidField(sentinels, creatorCreateMessage, id, ConfigFieldDisk)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldDisk)
 	}
 	path, ok := base.NonEmpty(bag.Get(ConfigFieldPath))
 	if !ok {
-		return nil, base.NewErrInvalidField(sentinels, creatorCreateMessage, id, ConfigFieldPath)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldPath)
+	}
+	mode, ok := base.Mode(settings.Field(c.config, bag, ConfigFieldMode, DefaultModeConfigPath, defaultMode))
+	if !ok {
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldMode)
 	}
 
-	serializer, err := base.Serializer(c.serializers, sentinels, creatorCreateMessage, id, settings.Serializer)
+	serializer, err := c.serializers.Get(read.Serializer)
 	if err != nil {
-		return nil, err
+		return nil, newErrSerializer(creatorCreateMessage, id, read.Serializer, err)
 	}
-	disk, err := base.Disk(c.disks, sentinels, creatorCreateMessage, id, diskID)
+	if c.disks == nil {
+		return nil, newErrDisk(creatorCreateMessage, id, diskID, ErrMissingFactory)
+	}
+	disk, err := c.disks.Get(diskID)
 	if err != nil {
-		return nil, err
+		return nil, newErrDisk(creatorCreateMessage, id, diskID, err)
 	}
-	file, err := disk.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	file, err := disk.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, mode)
 	if err != nil {
-		return nil, base.NewErrOpen(sentinels, creatorCreateMessage, id, diskID, path, err)
+		return nil, newErrOpen(creatorCreateMessage, id, diskID, path, err)
 	}
-	return base.New(id, settings.Level, settings.Channels, serializer, base.Plain(file), file), nil
+	return base.New(id, read.Level, read.Channels, serializer, base.Plain(file), file), nil
 }
 
 // creatorCreateMessage is the message of the errors returned by Create.

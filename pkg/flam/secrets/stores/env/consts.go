@@ -1,7 +1,17 @@
 package env
 
+import "github.com/cjdias/flam-in-go/pkg/flam/secrets"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.secrets.stores.env"
+
+// Configuration paths of the values taken by the fields missing from a
+// store configuration.
+const (
+	// DefaultPrefixConfigPath is the path of the default of
+	// [ConfigFieldPrefix], empty unless changed.
+	DefaultPrefixConfigPath = secrets.StoreDefaultsConfigPath + ".env.prefix"
+)
 
 const (
 	// Id is the id of the default store configured by the bundle returned
@@ -19,14 +29,6 @@ const (
 	// ConfigFieldPrefix is the field holding the string prefixed to the
 	// names of the variables, such as "APP_", empty for none.
 	ConfigFieldPrefix = "prefix"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// store configuration.
-const (
-	// DefaultPrefixConfigPath is the path of the default of
-	// [ConfigFieldPrefix], empty unless changed.
-	DefaultPrefixConfigPath = "flam.secrets.defaults.stores.env.prefix"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator and

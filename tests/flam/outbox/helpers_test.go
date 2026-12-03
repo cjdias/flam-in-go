@@ -11,6 +11,7 @@ import (
 
 	"go.uber.org/dig"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/broker"
@@ -88,6 +89,10 @@ type fakeBroker struct {
 
 	fail func(topic string, payload string) error
 
+	// block, when not nil, is called with the context of the publish
+	// before fail, failing it when it returns an error.
+	block func(ctx context.Context) error
+
 	mu       sync.Mutex
 	messages []published
 }
@@ -96,9 +101,12 @@ func (b *fakeBroker) Id() string { return "fake" }
 
 func (b *fakeBroker) Close() error { return nil }
 
-func (b *fakeBroker) Publish(_ context.Context, topic string, payload []byte, headers map[string]string) error {
+func (b *fakeBroker) Publish(ctx context.Context, topic string, payload []byte, headers map[string]string) error {
 	var err error
-	if b.fail != nil {
+	if b.block != nil {
+		err = b.block(ctx)
+	}
+	if err == nil && b.fail != nil {
 		err = b.fail(topic, string(payload))
 	}
 	b.mu.Lock()
@@ -268,13 +276,7 @@ func stop(t *testing.T, p flam.IWatchdogProcess, done <-chan error) {
 // eventually fails the test unless the condition holds within 10s.
 func eventually(t *testing.T, name string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s: condition not met in time", name)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	testutil.Eventually(t, name, 10*time.Second, cond)
 }
 
 // advance waits until the clock has a timer, then advances it.
@@ -308,6 +310,18 @@ func inject(t *testing.T, conn flam.IDatabaseConnection, kind string, name strin
 		err = callbacks.Delete().Before("gorm:delete").Register(name, fn)
 	}
 	testutil.NoError(t, err)
+}
+
+// where tells whether the conditions of the statement hold one of the
+// text.
+func where(db *gorm.DB, text string) bool {
+	conditions, _ := db.Statement.Clauses["WHERE"].Expression.(clause.Where)
+	for _, expr := range conditions.Exprs {
+		if e, ok := expr.(clause.Expr); ok && strings.Contains(e.SQL, text) {
+			return true
+		}
+	}
+	return false
 }
 
 // updates returns the values of the update statement, nil for another

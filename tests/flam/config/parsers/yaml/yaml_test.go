@@ -167,15 +167,21 @@ func Test_Creator(t *testing.T) {
 	c := creators(t)[0]
 
 	t.Run("should accept only its driver", func(t *testing.T) {
-		for driver, want := range map[string]bool{
-			yaml.Driver:                       true,
-			"":                                false,
-			"yaml":                            false,
-			"flam.config.parsers.driver.json": false,
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+			want   bool
+		}{
+			{"own driver", container.Bag{factory.ConfigFieldDriver: yaml.Driver}, true},
+			{"empty driver", container.Bag{factory.ConfigFieldDriver: ""}, false},
+			{"bare id", container.Bag{factory.ConfigFieldDriver: "yaml"}, false},
+			{"other driver", container.Bag{factory.ConfigFieldDriver: "flam.config.parsers.driver.json"}, false},
+			{"no driver", container.Bag{}, false},
 		} {
-			testutil.Equal(t, driver, c.Accept(container.Bag{factory.ConfigFieldDriver: driver}), want)
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Accept()", c.Accept(tc.fields), tc.want)
+			})
 		}
-		testutil.Equal(t, "no driver", c.Accept(container.Bag{}), false)
 	})
 
 	t.Run("should create a parser with the configured id", func(t *testing.T) {
@@ -359,16 +365,28 @@ func Test_Parse_Errors(t *testing.T) {
 		})
 	}
 
-	for _, content := range []string{`[]`, `- a: 1`, `1`, `x`, `true`, `|` + "\n  text"} {
-		t.Run("should refuse a document that is not a mapping: "+content, func(t *testing.T) {
-			bag, err := parse(t, content)
-			if bag != nil {
-				t.Fatal("Parse() returned a bag with an error")
-			}
-			testutil.Error(t, err, yaml.ErrNotMapping,
-				"unable to parse yaml config: yaml config document is not a mapping", map[string]any{"id": "yaml"})
-		})
-	}
+	t.Run("should refuse a document that is not a mapping", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			content string
+		}{
+			{"flow sequence", `[]`},
+			{"block sequence", `- a: 1`},
+			{"integer", `1`},
+			{"string", `x`},
+			{"bool", `true`},
+			{"block scalar", `|` + "\n  text"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				bag, err := parse(t, tc.content)
+				if bag != nil {
+					t.Fatal("Parse() returned a bag with an error")
+				}
+				testutil.Error(t, err, yaml.ErrNotMapping,
+					"unable to parse yaml config: yaml config document is not a mapping", map[string]any{"id": "yaml"})
+			})
+		}
+	})
 
 	t.Run("should return the error of the reader, wrapped", func(t *testing.T) {
 		boom := errors.New("boom")

@@ -1,7 +1,17 @@
 package requestid
 
+import "github.com/cjdias/flam-in-go/pkg/flam/rest"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.rest.middlewares.requestid"
+
+// Configuration paths of the values taken by the fields missing from a
+// middleware configuration.
+const (
+	// DefaultHeaderConfigPath is the path of the default of
+	// [ConfigFieldHeader], "X-Request-Id" unless changed.
+	DefaultHeaderConfigPath = rest.MiddlewareDefaultsConfigPath + ".requestid.header"
+)
 
 const (
 	// Id is the id of the middleware configured by the bundle returned
@@ -20,14 +30,6 @@ const (
 	// is read from, in the request, and set on, in the response, a
 	// non-empty string.
 	ConfigFieldHeader = "header"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// middleware configuration.
-const (
-	// DefaultHeaderConfigPath is the path of the default of
-	// [ConfigFieldHeader], "X-Request-Id" unless changed.
-	DefaultHeaderConfigPath = "flam.rest.defaults.middlewares.requestid.header"
 )
 
 // MaxLength is the maximum number of bytes of a valid request id read from

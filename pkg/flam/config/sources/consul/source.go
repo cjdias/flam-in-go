@@ -91,10 +91,10 @@ func (s *source) load(
 		}
 	}
 	if err != nil {
-		return nil, 0, newErrKey(ErrRequest, message, s.Id(), s.key, err)
+		return nil, 0, newErrRequest(message, s.Id(), s.key, err)
 	}
 	if !s.recursive && len(pairs) == 0 {
-		return nil, 0, newErrKey(ErrMissingKey, message, s.Id(), s.key, nil)
+		return nil, 0, newErrMissingKey(message, s.Id(), s.key)
 	}
 	if last != 0 && meta.LastIndex == last {
 		return nil, last, nil
@@ -120,8 +120,7 @@ func (s *source) parse(
 ) (flam.IBag, error) {
 	values, err := s.parser.Parse(bytes.NewReader(pair.Value))
 	if err != nil {
-		return nil, newErrKey(ErrParse, message, s.Id(), pair.Key, err).
-			With(ErrorFieldParser, s.parserID)
+		return nil, newErrParse(message, s.Id(), pair.Key, s.parserID, err)
 	}
 	return values, nil
 }
@@ -154,7 +153,7 @@ func (s *source) tree(
 			_, err = values.Merge(path, document)
 		}
 		if err != nil {
-			return nil, newErrKey(ErrTree, message, s.Id(), pair.Key, err)
+			return nil, newErrTree(message, s.Id(), pair.Key, err)
 		}
 	}
 	return values, nil

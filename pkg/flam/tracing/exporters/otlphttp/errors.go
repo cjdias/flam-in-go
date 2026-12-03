@@ -22,30 +22,25 @@ var (
 	ErrExporter = errors.New("unable to start otlphttp tracing exporter")
 )
 
-// newErrCreate returns the error wrapping the sentinel with the message and
-// the ErrorFieldID context field, and the ErrorFieldField one when field is
-// not empty.
-func newErrCreate(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
 	message string,
 	id string,
 	field string,
 ) *flam.Error {
-	e := flam.NewWrappedError(sentinel, message).
-		With(ErrorFieldID, id)
-	if field != "" {
-		e = e.With(ErrorFieldField, field)
-	}
-	return e
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
 }
 
-// newErrJoined returns the error wrapping the sentinel, joined with the
+// newErrExporter returns the error wrapping ErrExporter, joined with the
 // cause, with the message and the ErrorFieldID context field.
-func newErrJoined(
-	sentinel error,
+func newErrExporter(
 	message string,
 	id string,
 	cause error,
 ) *flam.Error {
-	return newErrCreate(fmt.Errorf("%w: %w", sentinel, cause), message, id, "")
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrExporter, cause), message).
+		With(ErrorFieldID, id)
 }

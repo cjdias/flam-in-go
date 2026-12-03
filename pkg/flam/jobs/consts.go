@@ -11,17 +11,77 @@ const bundleId = "flam.jobs"
 const (
 	// QueueConfigPath is the configuration path holding one queue
 	// configuration per queue id, as read by the queue factory.
-	QueueConfigPath = "flam.jobs.queues"
+	QueueConfigPath = bundleId + ".queues"
+
+	// QueueDefaultsConfigPath is the configuration path holding the defaults of the
+	// fields of the queues.
+	QueueDefaultsConfigPath = bundleId + ".defaults.queues"
 
 	// QueueCreatorGroup is the container group holding the
 	// [flam.IJobQueueCreator] values collected by the queue factory, among
 	// which the one of the bundle returned by [NewBundle].
-	QueueCreatorGroup = "flam.jobs.queues.creator"
+	QueueCreatorGroup = bundleId + ".queues.creator"
 
 	// HandlerGroup is the container group the application provides its
 	// [flam.IJobHandler] values in, each worker running the jobs of their
 	// kinds.
-	HandlerGroup = "flam.jobs.handlers"
+	HandlerGroup = bundleId + ".handlers"
+)
+
+// Configuration paths of the values taken by the fields missing from a
+// queue configuration.
+const (
+	// DefaultConnectionConfigPath is the path of the default of
+	// [ConfigFieldConnection], unset unless configured.
+	DefaultConnectionConfigPath = QueueDefaultsConfigPath + ".connection"
+
+	// DefaultPollConfigPath is the path of the default of
+	// [ConfigFieldPoll], 1s unless configured.
+	DefaultPollConfigPath = QueueDefaultsConfigPath + ".poll"
+
+	// DefaultConcurrencyConfigPath is the path of the default of
+	// [ConfigFieldConcurrency], 1 unless configured.
+	DefaultConcurrencyConfigPath = QueueDefaultsConfigPath + ".concurrency"
+
+	// DefaultLeaseConfigPath is the path of the default of
+	// [ConfigFieldLease], 5m unless configured.
+	DefaultLeaseConfigPath = QueueDefaultsConfigPath + ".lease"
+
+	// DefaultBackoffConfigPath is the path of the default of
+	// [ConfigFieldBackoff], 1s unless configured.
+	DefaultBackoffConfigPath = QueueDefaultsConfigPath + ".backoff"
+
+	// DefaultMaxBackoffConfigPath is the path of the default of
+	// [ConfigFieldMaxBackoff], 1h unless configured.
+	DefaultMaxBackoffConfigPath = QueueDefaultsConfigPath + ".max_backoff"
+
+	// DefaultMaxAttemptsConfigPath is the path of the default of
+	// [ConfigFieldMaxAttempts], 5 unless configured.
+	DefaultMaxAttemptsConfigPath = QueueDefaultsConfigPath + ".max_attempts"
+
+	// DefaultRetentionConfigPath is the path of the default of
+	// [ConfigFieldRetention], 24h unless configured.
+	DefaultRetentionConfigPath = QueueDefaultsConfigPath + ".retention"
+
+	// DefaultCleanupConfigPath is the path of the default of
+	// [ConfigFieldCleanup], 1m unless configured.
+	DefaultCleanupConfigPath = QueueDefaultsConfigPath + ".cleanup"
+
+	// DefaultStopTimeoutConfigPath is the path of the default of
+	// [ConfigFieldStopTimeout], 30s unless configured.
+	DefaultStopTimeoutConfigPath = QueueDefaultsConfigPath + ".stop_timeout"
+
+	// DefaultLockingConfigPath is the path of the default of
+	// [ConfigFieldLocking], [LockingAuto] unless configured.
+	DefaultLockingConfigPath = QueueDefaultsConfigPath + ".locking"
+
+	// DefaultMigrateConfigPath is the path of the default of
+	// [ConfigFieldMigrate], true unless configured.
+	DefaultMigrateConfigPath = QueueDefaultsConfigPath + ".migrate"
+
+	// DefaultBrokerConfigPath is the path of the default of
+	// [ConfigFieldBroker], none unless configured.
+	DefaultBrokerConfigPath = QueueDefaultsConfigPath + ".broker"
 )
 
 // Driver is the driver name of the queues created by the creator of the
@@ -79,7 +139,8 @@ const (
 
 	// ConfigFieldStopTimeout is the field holding the time the jobs
 	// running when the worker stops are given to end before their context
-	// is done, a duration.
+	// is done, a duration, a job failing then being released, pending
+	// again with its attempt not counted.
 	ConfigFieldStopTimeout = "stop_timeout"
 
 	// ConfigFieldLocking is the field holding how a worker locks the job
@@ -99,62 +160,6 @@ const (
 	// ConfigFieldTopic is the field holding the topic of the wakeup
 	// notifications, "flam.jobs." followed by the queue id unless set.
 	ConfigFieldTopic = "topic"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// queue configuration.
-const (
-	// DefaultConnectionConfigPath is the path of the default of
-	// [ConfigFieldConnection], unset unless configured.
-	DefaultConnectionConfigPath = "flam.jobs.defaults.queues.connection"
-
-	// DefaultPollConfigPath is the path of the default of
-	// [ConfigFieldPoll], 1s unless configured.
-	DefaultPollConfigPath = "flam.jobs.defaults.queues.poll"
-
-	// DefaultConcurrencyConfigPath is the path of the default of
-	// [ConfigFieldConcurrency], 1 unless configured.
-	DefaultConcurrencyConfigPath = "flam.jobs.defaults.queues.concurrency"
-
-	// DefaultLeaseConfigPath is the path of the default of
-	// [ConfigFieldLease], 5m unless configured.
-	DefaultLeaseConfigPath = "flam.jobs.defaults.queues.lease"
-
-	// DefaultBackoffConfigPath is the path of the default of
-	// [ConfigFieldBackoff], 1s unless configured.
-	DefaultBackoffConfigPath = "flam.jobs.defaults.queues.backoff"
-
-	// DefaultMaxBackoffConfigPath is the path of the default of
-	// [ConfigFieldMaxBackoff], 1h unless configured.
-	DefaultMaxBackoffConfigPath = "flam.jobs.defaults.queues.max_backoff"
-
-	// DefaultMaxAttemptsConfigPath is the path of the default of
-	// [ConfigFieldMaxAttempts], 5 unless configured.
-	DefaultMaxAttemptsConfigPath = "flam.jobs.defaults.queues.max_attempts"
-
-	// DefaultRetentionConfigPath is the path of the default of
-	// [ConfigFieldRetention], 24h unless configured.
-	DefaultRetentionConfigPath = "flam.jobs.defaults.queues.retention"
-
-	// DefaultCleanupConfigPath is the path of the default of
-	// [ConfigFieldCleanup], 1m unless configured.
-	DefaultCleanupConfigPath = "flam.jobs.defaults.queues.cleanup"
-
-	// DefaultStopTimeoutConfigPath is the path of the default of
-	// [ConfigFieldStopTimeout], 30s unless configured.
-	DefaultStopTimeoutConfigPath = "flam.jobs.defaults.queues.stop_timeout"
-
-	// DefaultLockingConfigPath is the path of the default of
-	// [ConfigFieldLocking], [LockingAuto] unless configured.
-	DefaultLockingConfigPath = "flam.jobs.defaults.queues.locking"
-
-	// DefaultMigrateConfigPath is the path of the default of
-	// [ConfigFieldMigrate], true unless configured.
-	DefaultMigrateConfigPath = "flam.jobs.defaults.queues.migrate"
-
-	// DefaultBrokerConfigPath is the path of the default of
-	// [ConfigFieldBroker], none unless configured.
-	DefaultBrokerConfigPath = "flam.jobs.defaults.queues.broker"
 )
 
 // Values of the [ConfigFieldLocking] field.

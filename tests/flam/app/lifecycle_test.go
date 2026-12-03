@@ -304,12 +304,20 @@ func Test_RegisterBundle(t *testing.T) {
 		})
 	})
 
-	for name, b := range map[string]flam.IBundle{"nil": nil, "typed nil": (*plainBundle)(nil)} {
-		t.Run("should refuse a "+name+" bundle", func(t *testing.T) {
-			testutil.Error(t, app.New(nil).RegisterBundle(b), app.ErrNilBundle,
-				"unable to register application bundle: nil application bundle", map[string]any{})
-		})
-	}
+	t.Run("should refuse a nil bundle", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			bundle flam.IBundle
+		}{
+			{"nil interface", nil},
+			{"typed nil", (*plainBundle)(nil)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Error(t, app.New(nil).RegisterBundle(tc.bundle), app.ErrNilBundle,
+					"unable to register application bundle: nil application bundle", map[string]any{})
+			})
+		}
+	})
 
 	t.Run("should refuse a duplicate id", func(t *testing.T) {
 		a := app.New(nil)
@@ -351,26 +359,34 @@ func Test_RegisterBundle(t *testing.T) {
 		testutil.Equal(t, "v", configOf(t, a).Int("v"), 1)
 	})
 
-	for name, taken := range map[string]bool{"before": false, "after": true} {
-		t.Run("should fail when the configuration refuses the defaults, "+name+" it is taken", func(t *testing.T) {
-			a := app.New(nil)
-			if taken {
-				configOf(t, a)
-			}
-			log := []string{}
-			err := a.RegisterBundle(&fullBundle{id: "b", log: &log, config: func(bag flam.IBag) error {
-				bag.(container.Bag)["x..y"] = 1
-				return bag.Set("ok", true)
-			}})
-			if !errors.Is(err, container.ErrInvalidPath) {
-				t.Fatalf("RegisterBundle() = %v, want container.ErrInvalidPath", err)
-			}
-			testutil.Context(t, asFlamError(t, err), map[string]any{app.ErrorFieldBundle: "b"})
-			testutil.Equal(t, "log", log, []string{"b.config"})
-			testutil.Equal(t, "HasBundle()", a.HasBundle("b"), true)
-			testutil.Equal(t, "Has(ok)", configOf(t, a).Has("ok"), false)
-		})
-	}
+	t.Run("should fail when the configuration refuses the defaults", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			taken bool
+		}{
+			{"before it is taken", false},
+			{"after it is taken", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				a := app.New(nil)
+				if tc.taken {
+					configOf(t, a)
+				}
+				log := []string{}
+				err := a.RegisterBundle(&fullBundle{id: "b", log: &log, config: func(bag flam.IBag) error {
+					bag.(container.Bag)["x..y"] = 1
+					return bag.Set("ok", true)
+				}})
+				if !errors.Is(err, container.ErrInvalidPath) {
+					t.Fatalf("RegisterBundle() = %v, want container.ErrInvalidPath", err)
+				}
+				testutil.Context(t, asFlamError(t, err), map[string]any{app.ErrorFieldBundle: "b"})
+				testutil.Equal(t, "log", log, []string{"b.config"})
+				testutil.Equal(t, "HasBundle()", a.HasBundle("b"), true)
+				testutil.Equal(t, "Has(ok)", configOf(t, a).Has("ok"), false)
+			})
+		}
+	})
 
 	t.Run("should keep a bundle whose Register fails", func(t *testing.T) {
 		boom := errors.New("boom")
@@ -437,21 +453,34 @@ func Test_Container(t *testing.T) {
 		{"Provide", "unable to provide application function", func(a flam.IApp, fn any) error { return a.Provide(fn) }},
 		{"Decorate", "unable to decorate application function", func(a flam.IApp, fn any) error { return a.Decorate(fn) }},
 	}
-	for _, m := range methods {
-		for name, fn := range map[string]any{"nil": nil, "nil function": (func())(nil), "non function": 42} {
-			t.Run(m.name+" should refuse a "+name, func(t *testing.T) {
-				testutil.Error(t, m.call(app.New(nil), fn), app.ErrInvalidFunction,
-					m.message+": invalid application function", map[string]any{})
+	t.Run("should refuse an invalid function", func(t *testing.T) {
+		for _, m := range methods {
+			for _, tc := range []struct {
+				name string
+				fn   any
+			}{
+				{"nil", nil},
+				{"nil function", (func())(nil)},
+				{"non function", 42},
+			} {
+				t.Run(m.name+" with a "+tc.name, func(t *testing.T) {
+					testutil.Error(t, m.call(app.New(nil), tc.fn), app.ErrInvalidFunction,
+						m.message+": invalid application function", map[string]any{})
+				})
+			}
+		}
+	})
+
+	t.Run("should fail once closed", func(t *testing.T) {
+		for _, m := range methods {
+			t.Run(m.name, func(t *testing.T) {
+				a := app.New(nil)
+				testutil.NoError(t, a.Close())
+				testutil.Error(t, m.call(a, func() *dep { return nil }), app.ErrClosed,
+					m.message+": application closed", map[string]any{})
 			})
 		}
-
-		t.Run(m.name+" should fail once closed", func(t *testing.T) {
-			a := app.New(nil)
-			testutil.NoError(t, a.Close())
-			testutil.Error(t, m.call(a, func() *dep { return nil }), app.ErrClosed,
-				m.message+": application closed", map[string]any{})
-		})
-	}
+	})
 
 	t.Run("should wrap the errors of the container", func(t *testing.T) {
 		a := app.New(nil)

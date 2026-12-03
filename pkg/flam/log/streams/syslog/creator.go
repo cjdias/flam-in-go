@@ -10,6 +10,7 @@ import (
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/settings"
 	"github.com/cjdias/flam-in-go/pkg/flam/log/streams/internal/base"
 )
 
@@ -54,14 +55,14 @@ func (c *creator) Create(
 ) (flam.ILogStream, error) {
 	id := bag.String(factory.ConfigFieldId)
 
-	settings, invalid := base.Read(c.config, bag, base.Defaults{
+	read, invalid := base.Read(c.config, bag, base.Defaults{
 		LevelPath:      DefaultLevelConfigPath,
 		Level:          defaultLevel,
 		SerializerPath: DefaultSerializerConfigPath,
 		Serializer:     defaultSerializer,
 	})
 	if invalid != "" {
-		return nil, base.NewErrInvalidField(sentinels, creatorCreateMessage, id, invalid)
+		return nil, newErrInvalidField(creatorCreateMessage, id, invalid)
 	}
 	texts := map[string]string{}
 	for _, field := range []struct{ name, path string }{
@@ -69,21 +70,21 @@ func (c *creator) Create(
 		{ConfigFieldAddress, DefaultAddressConfigPath},
 		{ConfigFieldTag, DefaultTagConfigPath},
 	} {
-		text, ok := base.Field(c.config, bag, field.name, field.path, "").(string)
+		text, ok := settings.Field(c.config, bag, field.name, field.path, "").(string)
 		if !ok {
-			return nil, base.NewErrInvalidField(sentinels, creatorCreateMessage, id, field.name)
+			return nil, newErrInvalidField(creatorCreateMessage, id, field.name)
 		}
 		texts[field.name] = text
 	}
-	name, _ := base.Field(c.config, bag, ConfigFieldFacility, DefaultFacilityConfigPath, defaultFacility).(string)
+	name, _ := settings.Field(c.config, bag, ConfigFieldFacility, DefaultFacilityConfigPath, defaultFacility).(string)
 	facility, ok := creatorFacilities[strings.ToLower(name)]
 	if !ok {
-		return nil, base.NewErrInvalidField(sentinels, creatorCreateMessage, id, ConfigFieldFacility)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldFacility)
 	}
 
-	serializer, err := base.Serializer(c.serializers, sentinels, creatorCreateMessage, id, settings.Serializer)
+	serializer, err := c.serializers.Get(read.Serializer)
 	if err != nil {
-		return nil, err
+		return nil, newErrSerializer(creatorCreateMessage, id, read.Serializer, err)
 	}
 	network, address := texts[ConfigFieldNetwork], texts[ConfigFieldAddress]
 	conn, err := syslog.Dial(network, address, facility|syslog.LOG_INFO, texts[ConfigFieldTag])
@@ -91,7 +92,7 @@ func (c *creator) Create(
 		return nil, newErrDial(creatorCreateMessage, id, network, address, err)
 	}
 	w := &writer{conn: conn}
-	return base.New(id, settings.Level, settings.Channels, leveled{serializer, w}, w, w), nil
+	return base.New(id, read.Level, read.Channels, leveled{serializer, w}, w, w), nil
 }
 
 // creatorCreateMessage is the message of the errors returned by Create.

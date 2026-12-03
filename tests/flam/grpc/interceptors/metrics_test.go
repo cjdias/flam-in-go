@@ -69,46 +69,62 @@ func series(f *dto.MetricFamily) map[string]*dto.Metric {
 }
 
 func Test_Metrics_Declarations(t *testing.T) {
-	for name, tc := range map[string][2]string{
-		"Id":                         {metrics.Id, "metrics"},
-		"Driver":                     {metrics.Driver, "flam.grpc.interceptors.driver.metrics"},
-		"ConfigFieldNamespace":       {metrics.ConfigFieldNamespace, "namespace"},
-		"ConfigFieldBuckets":         {metrics.ConfigFieldBuckets, "buckets"},
-		"DefaultNamespaceConfigPath": {metrics.DefaultNamespaceConfigPath, "flam.grpc.defaults.interceptors.metrics.namespace"},
-		"DefaultBucketsConfigPath":   {metrics.DefaultBucketsConfigPath, "flam.grpc.defaults.interceptors.metrics.buckets"},
-		"MetricHandled":              {metrics.MetricHandled, "server_handled_total"},
-		"MetricDuration":             {metrics.MetricDuration, "server_handling_seconds"},
-		"Subsystem":                  {metrics.Subsystem, "grpc"},
-		"LabelService":               {metrics.LabelService, "service"},
-		"LabelMethod":                {metrics.LabelMethod, "method"},
-		"LabelCode":                  {metrics.LabelCode, "code"},
-		"CodePanic":                  {metrics.CodePanic, "panic"},
-		"ErrorFieldID":               {metrics.ErrorFieldID, "id"},
-		"ErrorFieldField":            {metrics.ErrorFieldField, "field"},
-	} {
-		testutil.Equal(t, name, tc[0], tc[1])
-	}
-	testutil.Equal(t, "ErrInvalidField", metrics.ErrInvalidField.Error(), "invalid metrics grpc interceptor field")
-	testutil.Equal(t, "ErrMissingRegisterer", metrics.ErrMissingRegisterer.Error(), "metrics registerer not provided by the container")
-	testutil.Equal(t, "ErrRegister", metrics.ErrRegister.Error(), "unable to register metrics grpc interceptor metrics")
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, tc := range []struct{ name, got, want string }{
+			{"Id", metrics.Id, "metrics"},
+			{"Driver", metrics.Driver, "flam.grpc.interceptors.driver.metrics"},
+			{"ConfigFieldNamespace", metrics.ConfigFieldNamespace, "namespace"},
+			{"ConfigFieldBuckets", metrics.ConfigFieldBuckets, "buckets"},
+			{"DefaultNamespaceConfigPath", metrics.DefaultNamespaceConfigPath, "flam.grpc.defaults.interceptors.metrics.namespace"},
+			{"DefaultBucketsConfigPath", metrics.DefaultBucketsConfigPath, "flam.grpc.defaults.interceptors.metrics.buckets"},
+			{"MetricHandled", metrics.MetricHandled, "server_handled_total"},
+			{"MetricDuration", metrics.MetricDuration, "server_handling_seconds"},
+			{"Subsystem", metrics.Subsystem, "grpc"},
+			{"LabelService", metrics.LabelService, "service"},
+			{"LabelMethod", metrics.LabelMethod, "method"},
+			{"LabelCode", metrics.LabelCode, "code"},
+			{"CodePanic", metrics.CodePanic, "panic"},
+			{"ErrorFieldID", metrics.ErrorFieldID, "id"},
+			{"ErrorFieldField", metrics.ErrorFieldField, "field"},
+		} {
+			testutil.Equal(t, tc.name, tc.got, tc.want)
+		}
+	})
+
+	t.Run("should declare the sentinels with their messages", func(t *testing.T) {
+		testutil.Equal(t, "ErrInvalidField", metrics.ErrInvalidField.Error(), "invalid metrics grpc interceptor field")
+		testutil.Equal(t, "ErrMissingRegisterer", metrics.ErrMissingRegisterer.Error(), "metrics registerer not provided by the container")
+		testutil.Equal(t, "ErrRegister", metrics.ErrRegister.Error(), "unable to register metrics grpc interceptor metrics")
+	})
 }
 
 func Test_Metrics_Bundle(t *testing.T) {
 	b := metrics.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.grpc.interceptors.metrics")
 
-	bag := container.Bag{}
-	testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-	for path, want := range map[string]any{
-		flamgrpc.InterceptorConfigPath + "." + metrics.Id: container.Bag{factory.ConfigFieldDriver: metrics.Driver},
-		metrics.DefaultNamespaceConfigPath:                "flam",
-		metrics.DefaultBucketsConfigPath:                  []float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10},
-	} {
-		testutil.Equal(t, path, bag.Get(path), want)
-	}
-	if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
-		t.Fatal("Config() did not fail")
-	}
+	t.Run("should identify the bundle", func(t *testing.T) {
+		testutil.Equal(t, "Id()", b.Id(), "flam.grpc.interceptors.metrics")
+	})
+
+	t.Run("should configure the interceptor and its defaults", func(t *testing.T) {
+		bag := container.Bag{}
+		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{flamgrpc.InterceptorConfigPath + "." + metrics.Id, container.Bag{factory.ConfigFieldDriver: metrics.Driver}},
+			{metrics.DefaultNamespaceConfigPath, "flam"},
+			{metrics.DefaultBucketsConfigPath, []float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10}},
+		} {
+			testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+		}
+	})
+
+	t.Run("should fail to configure a conflicting bag", func(t *testing.T) {
+		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
+			t.Fatal("Config() did not fail")
+		}
+	})
 }
 
 func Test_Metrics_Interceptor(t *testing.T) {
@@ -131,14 +147,17 @@ func Test_Metrics_Interceptor(t *testing.T) {
 		handled := series(family(t, registry, "flam_grpc_server_handled_total"))
 		duration := series(family(t, registry, "flam_grpc_server_handling_seconds"))
 		testutil.Equal(t, "series", len(handled), 3)
-		for labels, count := range map[string]uint64{
-			"pkg.Users/Get/OK":       1,
-			"pkg.Users/Get/NotFound": 2,
-			"pkg.Users/Get/panic":    2,
+		for _, tc := range []struct {
+			labels string
+			count  uint64
+		}{
+			{"pkg.Users/Get/OK", 1},
+			{"pkg.Users/Get/NotFound", 2},
+			{"pkg.Users/Get/panic", 2},
 		} {
-			testutil.Equal(t, labels+" handled", handled[labels].GetCounter().GetValue(), float64(count))
-			testutil.Equal(t, labels+" count", duration[labels].GetHistogram().GetSampleCount(), count)
-			testutil.Equal(t, labels+" sum", duration[labels].GetHistogram().GetSampleSum(), float64(count))
+			testutil.Equal(t, tc.labels+" handled", handled[tc.labels].GetCounter().GetValue(), float64(tc.count))
+			testutil.Equal(t, tc.labels+" count", duration[tc.labels].GetHistogram().GetSampleCount(), tc.count)
+			testutil.Equal(t, tc.labels+" sum", duration[tc.labels].GetHistogram().GetSampleSum(), float64(tc.count))
 		}
 		testutil.Equal(t, "help", family(t, registry, "flam_grpc_server_handled_total").GetHelp(), handledHelp)
 		testutil.Equal(t, "buckets", len(duration["pkg.Users/Get/OK"].GetHistogram().GetBucket()), 11)
@@ -157,6 +176,18 @@ func Test_Metrics_Interceptor(t *testing.T) {
 		_, _ = unary(second, context.Background(), nil, nil, nil, false)
 		handled := series(family(t, registry, "flam_grpc_server_handled_total"))
 		testutil.Equal(t, "handled", handled["pkg.Users/Get/OK"].GetCounter().GetValue(), float64(2))
+	})
+
+	t.Run("should fail on a histogram of the namespace of other buckets", func(t *testing.T) {
+		registry, c := prometheus.NewRegistry(), newClock()
+		_, err := measuring(t, metrics.NewBundle(), container.Bag{metrics.ConfigFieldBuckets: []any{1, 2}}, nil, c, registry)
+		testutil.NoError(t, err)
+		i, err := measuring(t, metrics.NewBundle(), container.Bag{metrics.ConfigFieldBuckets: []any{1, 3}}, nil, c, registry)
+		testutil.Equal(t, "interceptor", i, nil)
+		testutil.Error(t, errors.Unwrap(err), metrics.ErrRegister,
+			"unable to create metrics grpc interceptor: unable to register metrics grpc interceptor metrics: "+
+				"histogram registered already with other buckets: [1 2], not [1 3]",
+			map[string]any{metrics.ErrorFieldID: "main"})
 	})
 
 	t.Run("should take the fields, then their defaults", func(t *testing.T) {
@@ -184,26 +215,29 @@ func Test_Metrics_Interceptor(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name  string
 			field string
 			value any
 		}{
-			"namespace":            {metrics.ConfigFieldNamespace, 1},
-			"buckets type":         {metrics.ConfigFieldBuckets, "1"},
-			"empty buckets":        {metrics.ConfigFieldBuckets, []float64{}},
-			"empty any buckets":    {metrics.ConfigFieldBuckets, []any{}},
-			"bucket type":          {metrics.ConfigFieldBuckets, []any{1, "2"}},
-			"decreasing buckets":   {metrics.ConfigFieldBuckets, []float64{2, 1}},
-			"repeated buckets":     {metrics.ConfigFieldBuckets, []any{1, 1.0}},
-			"not a number buckets": {metrics.ConfigFieldBuckets, []float64{math.NaN()}},
+			{"namespace", metrics.ConfigFieldNamespace, 1},
+			{"buckets type", metrics.ConfigFieldBuckets, "1"},
+			{"empty buckets", metrics.ConfigFieldBuckets, []float64{}},
+			{"empty any buckets", metrics.ConfigFieldBuckets, []any{}},
+			{"bucket type", metrics.ConfigFieldBuckets, []any{1, "2"}},
+			{"decreasing buckets", metrics.ConfigFieldBuckets, []float64{2, 1}},
+			{"repeated buckets", metrics.ConfigFieldBuckets, []any{1, 1.0}},
+			{"not a number buckets", metrics.ConfigFieldBuckets, []float64{math.NaN()}},
 		} {
-			_, err := measuring(t, metrics.NewBundle(), container.Bag{tc.field: tc.value}, nil, newClock(), prometheus.NewRegistry())
-			if !errors.Is(err, metrics.ErrInvalidField) {
-				t.Fatalf("%s: Get() = %v, want ErrInvalidField", name, err)
-			}
-			testutil.Error(t, errors.Unwrap(err), metrics.ErrInvalidField,
-				"unable to create metrics grpc interceptor: invalid metrics grpc interceptor field",
-				map[string]any{metrics.ErrorFieldID: "main", metrics.ErrorFieldField: tc.field})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := measuring(t, metrics.NewBundle(), container.Bag{tc.field: tc.value}, nil, newClock(), prometheus.NewRegistry())
+				if !errors.Is(err, metrics.ErrInvalidField) {
+					t.Fatalf("Get() = %v, want ErrInvalidField", err)
+				}
+				testutil.Error(t, errors.Unwrap(err), metrics.ErrInvalidField,
+					"unable to create metrics grpc interceptor: invalid metrics grpc interceptor field",
+					map[string]any{metrics.ErrorFieldID: "main", metrics.ErrorFieldField: tc.field})
+			})
 		}
 	})
 

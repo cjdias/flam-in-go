@@ -4,10 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"hash/maphash"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/cache"
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/value"
 )
 
@@ -23,7 +26,9 @@ import (
 // the error of the broker, when it cannot. It fails with ErrNilAdaptor or
 // ErrNilBroker when the wrapped adaptor or the broker is nil, with
 // ErrNotKeyed when the wrapped adaptor is not a
-// [flam.ICacheKeyedAdaptor], and with ErrInvalidField when the topic is
+// [flam.ICacheKeyedAdaptor], with ErrNotBroadcast when the broker is not
+// a [flam.IBrokerBroadcaster] broadcasting its messages, as every process
+// must receive the keys, and with ErrInvalidField when the topic is
 // empty.
 //
 // Closing the adaptor closes its subscription, but neither the wrapped
@@ -36,15 +41,16 @@ func NewAdaptor(
 	publishSet bool,
 ) (flam.ICacheKeyedAdaptor, error) {
 	if value.IsNil(wrapped) {
-		return nil, newErrNil(ErrNilAdaptor, adaptorNewMessage, id)
+		return nil, newErrNilAdaptor(adaptorNewMessage, id)
 	}
 	keyed, ok := wrapped.(flam.ICacheKeyedAdaptor)
 	switch {
 	case !ok:
-		return nil, newErrNil(ErrNotKeyed, adaptorNewMessage, id).
-			With(ErrorFieldAdaptor, wrapped.Id())
+		return nil, newErrNotKeyed(adaptorNewMessage, id, wrapped.Id())
 	case value.IsNil(broker):
-		return nil, newErrNil(ErrNilBroker, adaptorNewMessage, id)
+		return nil, newErrNilBroker(adaptorNewMessage, id)
+	case !broadcasts(broker):
+		return nil, newErrNotBroadcast(adaptorNewMessage, id, broker.Id())
 	case topic == "":
 		return nil, newErrInvalidField(adaptorNewMessage, id, ConfigFieldTopic)
 	}
@@ -56,10 +62,11 @@ func NewAdaptor(
 		topic:      topic,
 		publishSet: publishSet,
 		instance:   rand.Text(),
+		seed:       maphash.MakeSeed(),
 	}
 	sub, err := broker.Subscribe(context.Background(), topic, a.handle)
 	if err != nil {
-		return nil, newErrJoined(ErrSubscribe, adaptorNewMessage, id, ErrorFieldTopic, topic, err)
+		return nil, newErrSubscribe(adaptorNewMessage, id, topic, err)
 	}
 	a.subscription = sub
 	return a, nil
@@ -75,6 +82,8 @@ type adaptor struct {
 	publishSet   bool
 	instance     string // the random id of the adaptor, in HeaderInstance
 	subscription flam.IBrokerSubscription
+	seed         maphash.Seed
+	generations  [generationBuckets]atomic.Uint64 // of the invalidations, per bucket of keys
 
 	closeOnce sync.Once
 	closeErr  error
@@ -100,33 +109,44 @@ func (a *adaptor) Has(
 	return a.wrapped.Has(ctx, objects...)
 }
 
-// Get calls the Get method of the adaptor wrapped.
+// Get calls the Get method of the adaptor wrapped. Called by a cache
+// fill, as marked by [cache.NewFillContext], it first records on the fill
+// the generation of the invalidations of the keys of the objects.
 func (a *adaptor) Get(
 	ctx context.Context,
 	objects ...any,
 ) ([]any, error) {
+	if fill := cache.FillFromContext(ctx); fill != nil {
+		if keys, err := a.wrapped.Keys(objects...); err == nil { // else the Get below fails
+			for _, key := range keys {
+				fill.Mark(a, key, a.generation(key))
+			}
+		}
+	}
 	return a.wrapped.Get(ctx, objects...)
 }
 
 // Set stores the objects in the adaptor wrapped, then publishes their
-// keys, unless publishSet is false.
+// keys, unless publishSet is false. Called by a cache fill, it skips the
+// objects whose keys were invalidated since the fill read them.
 func (a *adaptor) Set(
 	ctx context.Context,
 	objects ...any,
 ) error {
-	return a.set(ctx, objects, func() error {
+	return a.set(ctx, objects, func(objects []any) error {
 		return a.wrapped.Set(ctx, objects...)
 	})
 }
 
 // SetEphemeral stores the objects in the adaptor wrapped, then publishes
-// their keys, unless publishSet is false.
+// their keys, unless publishSet is false. Called by a cache fill, it
+// skips the objects whose keys were invalidated since the fill read them.
 func (a *adaptor) SetEphemeral(
 	ctx context.Context,
 	ttl time.Duration,
 	objects ...any,
 ) error {
-	return a.set(ctx, objects, func() error {
+	return a.set(ctx, objects, func(objects []any) error {
 		return a.wrapped.SetEphemeral(ctx, ttl, objects...)
 	})
 }
@@ -157,6 +177,7 @@ func (a *adaptor) DelKeys(
 	ctx context.Context,
 	keys ...string,
 ) error {
+	a.invalidate(keys)
 	if err := a.wrapped.DelKeys(ctx, keys...); err != nil {
 		return err
 	}
@@ -172,24 +193,115 @@ const (
 	adaptorHandleMessage = "unable to handle invalidating cache keys"
 )
 
-// set takes the keys of the objects when publishing them, then stores
-// the objects with the store function and publishes their keys.
+// generationBuckets is the number of buckets the keys are hashed into to
+// count their invalidations, bounding the memory taken by the counters:
+// the keys sharing a bucket share their count, a fill of one being
+// skipped when another is invalidated, which only costs a later load.
+const generationBuckets = 1024
+
+// set takes the keys of the objects, then stores the objects with the
+// store function and publishes their keys, unless publishSet is false.
+// Other than for a cache fill, it first counts the keys as invalidated,
+// so that a fill under way does not store a value read before.
 func (a *adaptor) set(
 	ctx context.Context,
 	objects []any,
-	store func() error,
+	store func(objects []any) error,
 ) error {
-	if !a.publishSet {
-		return store()
-	}
 	keys, err := a.wrapped.Keys(objects...)
 	if err != nil {
 		return err
 	}
-	if err := store(); err != nil {
-		return err
+	if fill := cache.FillFromContext(ctx); fill != nil {
+		objects, keys = a.fresh(fill, objects, keys)
+		if len(objects) == 0 {
+			return nil
+		}
+		if err := store(objects); err != nil {
+			return err
+		}
+		if err := a.undo(ctx, fill, keys); err != nil {
+			return err
+		}
+	} else {
+		a.invalidate(keys)
+		if err := store(objects); err != nil {
+			return err
+		}
+	}
+	if !a.publishSet {
+		return nil
 	}
 	return a.publish(ctx, adaptorSetMessage, keys)
+}
+
+// fresh returns the objects, and their keys, not invalidated since the
+// fill read them, those the fill did not read being taken as fresh.
+func (a *adaptor) fresh(
+	fill *cache.Fill,
+	objects []any,
+	keys []string,
+) ([]any, []string) {
+	freshObjects, freshKeys := make([]any, 0, len(objects)), make([]string, 0, len(keys))
+	for i, key := range keys {
+		if !a.stale(fill, key) {
+			freshObjects, freshKeys = append(freshObjects, objects[i]), append(freshKeys, key)
+		}
+	}
+	return freshObjects, freshKeys
+}
+
+// undo removes from the adaptor wrapped the values of the keys stored by
+// the fill but invalidated while they were, the invalidation having
+// possibly removed them before they were stored.
+func (a *adaptor) undo(
+	ctx context.Context,
+	fill *cache.Fill,
+	keys []string,
+) error {
+	stale := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if a.stale(fill, key) {
+			stale = append(stale, key)
+		}
+	}
+	if len(stale) == 0 {
+		return nil
+	}
+	return a.wrapped.DelKeys(ctx, stale...)
+}
+
+// stale reports whether the key was invalidated since the fill read it.
+func (a *adaptor) stale(
+	fill *cache.Fill,
+	key string,
+) bool {
+	generation, ok := fill.Generation(a, key)
+	return ok && generation != a.generation(key)
+}
+
+// invalidate counts the keys as invalidated, before their values are
+// removed or replaced.
+func (a *adaptor) invalidate(
+	keys []string,
+) {
+	for _, key := range keys {
+		a.bucket(key).Add(1)
+	}
+}
+
+// generation returns the count of the invalidations of the key.
+func (a *adaptor) generation(
+	key string,
+) uint64 {
+	return a.bucket(key).Load()
+}
+
+// bucket returns the counter of the invalidations of the key.
+func (a *adaptor) bucket(
+	key string,
+) *atomic.Uint64 {
+	return &a.generations[maphash.String(a.seed, key)%generationBuckets]
 }
 
 // publish publishes the keys, if any, as a JSON array, with the instance
@@ -208,7 +320,7 @@ func (a *adaptor) publish(
 	payload, _ := json.Marshal(keys) // a []string always encodes
 	headers := map[string]string{HeaderInstance: a.instance}
 	if err := a.broker.Publish(ctx, a.topic, payload, headers); err != nil {
-		return newErrJoined(ErrPublish, message, a.id, ErrorFieldTopic, a.topic, err)
+		return newErrPublish(message, a.id, a.topic, err)
 	}
 	return nil
 }
@@ -224,7 +336,17 @@ func (a *adaptor) handle(
 	}
 	var keys []string
 	if err := json.Unmarshal(msg.Payload(), &keys); err != nil {
-		return newErrJoined(ErrDecode, adaptorHandleMessage, a.id, ErrorFieldTopic, msg.Topic(), err)
+		return newErrDecode(adaptorHandleMessage, a.id, msg.Topic(), err)
 	}
+	a.invalidate(keys)
 	return a.wrapped.DelKeys(ctx, keys...)
+}
+
+// broadcasts reports whether the broker delivers every message to every
+// subscription, false when it cannot tell.
+func broadcasts(
+	broker flam.IBroker,
+) bool {
+	b, ok := broker.(flam.IBrokerBroadcaster)
+	return ok && b.Broadcasts()
 }

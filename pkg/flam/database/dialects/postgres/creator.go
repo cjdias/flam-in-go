@@ -45,7 +45,7 @@ func (c *creator) Create(
 
 	server, invalid := base.ReadServer(c.config, bag, creatorFields)
 	if invalid != "" {
-		return nil, base.NewErrInvalidField(ErrInvalidField, creatorCreateMessage, id, invalid)
+		return nil, newErrInvalidField(creatorCreateMessage, id, invalid)
 	}
 
 	params := server.Params

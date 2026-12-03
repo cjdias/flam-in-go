@@ -4,10 +4,39 @@ import (
 	"time"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/log"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.log.streams.otlp"
+
+// Configuration paths of the values taken by the fields missing from a
+// stream configuration.
+const (
+	// DefaultLevelConfigPath is the path of the default of
+	// [ConfigFieldLevel], "info" unless changed.
+	DefaultLevelConfigPath = log.StreamDefaultsConfigPath + ".otlp.level"
+
+	// DefaultEndpointConfigPath is the path of the default of
+	// [ConfigFieldEndpoint], "localhost:4318" unless changed.
+	DefaultEndpointConfigPath = log.StreamDefaultsConfigPath + ".otlp.endpoint"
+
+	// DefaultInsecureConfigPath is the path of the default of
+	// [ConfigFieldInsecure], unset unless configured, then false.
+	DefaultInsecureConfigPath = log.StreamDefaultsConfigPath + ".otlp.insecure"
+
+	// DefaultHeadersConfigPath is the path of the default of
+	// [ConfigFieldHeaders], unset unless configured, then none.
+	DefaultHeadersConfigPath = log.StreamDefaultsConfigPath + ".otlp.headers"
+
+	// DefaultTimeoutConfigPath is the path of the default of
+	// [ConfigFieldTimeout], "10s" unless changed.
+	DefaultTimeoutConfigPath = log.StreamDefaultsConfigPath + ".otlp.timeout"
+
+	// DefaultServiceNameConfigPath is the path of the default of
+	// [ConfigFieldServiceName], unset unless configured, then empty.
+	DefaultServiceNameConfigPath = log.StreamDefaultsConfigPath + ".otlp.service_name"
+)
 
 // Driver is the driver name of the otlp streams, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -53,34 +82,6 @@ const (
 	// resource of the records, the empty string leaving the default of
 	// the OpenTelemetry SDK, such as "unknown_service:app".
 	ConfigFieldServiceName = "service_name"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// stream configuration.
-const (
-	// DefaultLevelConfigPath is the path of the default of
-	// [ConfigFieldLevel], "info" unless changed.
-	DefaultLevelConfigPath = "flam.log.defaults.streams.otlp.level"
-
-	// DefaultEndpointConfigPath is the path of the default of
-	// [ConfigFieldEndpoint], "localhost:4318" unless changed.
-	DefaultEndpointConfigPath = "flam.log.defaults.streams.otlp.endpoint"
-
-	// DefaultInsecureConfigPath is the path of the default of
-	// [ConfigFieldInsecure], unset unless configured, then false.
-	DefaultInsecureConfigPath = "flam.log.defaults.streams.otlp.insecure"
-
-	// DefaultHeadersConfigPath is the path of the default of
-	// [ConfigFieldHeaders], unset unless configured, then none.
-	DefaultHeadersConfigPath = "flam.log.defaults.streams.otlp.headers"
-
-	// DefaultTimeoutConfigPath is the path of the default of
-	// [ConfigFieldTimeout], "10s" unless changed.
-	DefaultTimeoutConfigPath = "flam.log.defaults.streams.otlp.timeout"
-
-	// DefaultServiceNameConfigPath is the path of the default of
-	// [ConfigFieldServiceName], unset unless configured, then empty.
-	DefaultServiceNameConfigPath = "flam.log.defaults.streams.otlp.service_name"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.

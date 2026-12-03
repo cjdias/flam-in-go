@@ -22,8 +22,9 @@
 // request, retries included, runs within a client span of its own, a
 // child of the span of the context of the request, named by its method,
 // such as "HTTP GET", and holding the attributes of the HTTP semantic
-// conventions of OpenTelemetry: the method, the full URL, its user and
-// password redacted, the address and port of the server, the number of
+// conventions of OpenTelemetry: the method, the full URL, its user,
+// password and sensitive query parameters redacted, the address and port
+// of the server, the number of
 // the retry, and the status of the response, or the type of the error, a
 // 4xx or 5xx status, or an error, setting the status of the span to an
 // error. The context of the span is injected into the headers of the copy
@@ -35,15 +36,27 @@
 // [github.com/cjdias/flam-in-go/pkg/flam/metrics], each attempt is also
 // counted on [MetricRequests] and its time, until its response headers
 // are received, observed on [MetricDuration], named after the namespace of
-// the client, "flam" unless set, such as "flam_client_requests_total".
-// They are labelled by the id of the client at [LabelClient], the method
-// at [LabelMethod] and the status of the response, or the type of the
-// error, at [LabelCode]. The clients of the same namespace share their
-// metrics. The tracing and the metrics of a client are disabled by its
-// [ConfigFieldTracing] and [ConfigFieldMetrics] fields:
+// the client, "flam" unless set, such as "flam_client_requests_total",
+// the latter of the buckets of [ConfigFieldBuckets], from 5ms to 10s
+// unless set. They are labelled by the id of the client at [LabelClient],
+// the method at [LabelMethod] and the status of the response, or the type
+// of the error, at [LabelCode]. The clients of the same namespace share
+// their metrics, and must then have the same buckets, the creation of a
+// client of other buckets failing with [ErrRegister]. The tracing and the
+// metrics of a client are disabled by its [ConfigFieldTracing] and
+// [ConfigFieldMetrics] fields:
 //
 //	flam:
 //	  client:
 //	    clients:
 //	      users: {driver: flam.client.clients.driver.standard, tracing: true, metrics: false}
+//
+// The URLs held by the spans and by the errors never hold the password of
+// their user, nor the values of their sensitive query parameters, those
+// of the signatures and credentials of the presigned URLs and of the API
+// keys and tokens, whatever their case: AWSAccessKeyId, Signature, sig,
+// X-Goog-Signature, X-Goog-Credential, X-Amz-Signature, X-Amz-Credential,
+// X-Amz-Security-Token, api_key, apikey, access_token and token, their
+// values being replaced by "REDACTED". The error of a URL that cannot be
+// parsed holds no URL at all.
 package standard

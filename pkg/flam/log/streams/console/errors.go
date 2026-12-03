@@ -2,8 +2,9 @@ package console
 
 import (
 	"errors"
+	"fmt"
 
-	"github.com/cjdias/flam-in-go/pkg/flam/log/streams/internal/base"
+	"github.com/cjdias/flam-in-go/pkg/flam"
 )
 
 var (
@@ -20,8 +21,28 @@ var (
 	ErrSerializer = errors.New("unable to get console log stream serializer")
 )
 
-// sentinels are the sentinel errors of the driver, for the base helpers.
-var sentinels = base.Sentinels{
-	InvalidField: ErrInvalidField,
-	Serializer:   ErrSerializer,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
+	message string,
+	id string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrSerializer returns the error wrapping ErrSerializer, joined with
+// the error of the factory, with the message and the ErrorFieldID and
+// ErrorFieldSerializer context fields.
+func newErrSerializer(
+	message string,
+	id string,
+	serializer string,
+	err error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrSerializer, err), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldSerializer, serializer)
 }

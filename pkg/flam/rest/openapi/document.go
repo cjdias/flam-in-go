@@ -307,7 +307,7 @@ func parameters(
 			t = t.Elem()
 		}
 		if t.Kind() == reflect.Struct {
-			fields = params(s, t, "")
+			fields = params(s, t, "", map[reflect.Type]bool{})
 		}
 	}
 
@@ -332,12 +332,23 @@ func parameters(
 }
 
 // params returns the parameters of the fields of the struct type, as
-// decoded by github.com/gorilla/schema, named after the prefix.
+// decoded by github.com/gorilla/schema, named after the prefix. The struct
+// types being visited, from the outermost one down, are skipped, so that
+// a type holding a field of its own type, such as a filter holding the
+// next one, ends rather than recursing endlessly: its recursive fields
+// have no parameter.
 func params(
 	s *schemas,
 	t reflect.Type,
 	prefix string,
+	visiting map[reflect.Type]bool,
 ) []*Parameter {
+	if visiting[t] {
+		return nil
+	}
+	visiting[t] = true
+	defer delete(visiting, t)
+
 	var parameters []*Parameter
 	for _, f := range fields(t, "schema") {
 		name := prefix + cmp.Or(f.name, f.field)
@@ -346,7 +357,7 @@ func params(
 			ft = ft.Elem()
 		}
 		if ft.Kind() == reflect.Struct && !reflect.PointerTo(ft).Implements(textUnmarshalerType) {
-			parameters = append(parameters, params(s, ft, name+".")...)
+			parameters = append(parameters, params(s, ft, name+".", visiting)...)
 			continue
 		}
 		parameters = append(parameters, &Parameter{

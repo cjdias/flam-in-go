@@ -1,7 +1,17 @@
 package envelope
 
+import "github.com/cjdias/flam-in-go/pkg/flam/validator"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.validator.converters.envelope"
+
+// Configuration paths of the values taken by the fields missing from a
+// converter configuration.
+const (
+	// DefaultStatusConfigPath is the path of the default of
+	// [ConfigFieldStatus], 400 unless changed.
+	DefaultStatusConfigPath = validator.ConverterDefaultsConfigPath + ".envelope.status"
+)
 
 const (
 	// Id is the id of the default converter configured by the bundle
@@ -19,14 +29,6 @@ const (
 	// ConfigFieldStatus is the field holding the HTTP status of the errors
 	// of the envelopes, an int in the 400 to 599 range.
 	ConfigFieldStatus = "status"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// converter configuration.
-const (
-	// DefaultStatusConfigPath is the path of the default of
-	// [ConfigFieldStatus], 400 unless changed.
-	DefaultStatusConfigPath = "flam.validator.defaults.converters.envelope.status"
 )
 
 // Context fields of the errors of the envelopes.

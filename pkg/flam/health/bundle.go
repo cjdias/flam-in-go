@@ -119,7 +119,7 @@ func (b *bundleImpl) addChecks(
 	})
 	for _, check := range checks {
 		if err := args.Registry.Add(check); err != nil {
-			return newErr(ErrCheck, bundleBootMessage, checkId(check), err)
+			return newErrCheck(bundleBootMessage, checkId(check), err)
 		}
 	}
 	for _, id := range args.Factory.Available() {
@@ -128,7 +128,7 @@ func (b *bundleImpl) addChecks(
 			err = args.Registry.Add(check)
 		}
 		if err != nil {
-			return newErr(ErrCheck, bundleBootMessage, id, err)
+			return newErrCheck(bundleBootMessage, id, err)
 		}
 	}
 	return nil

@@ -40,17 +40,95 @@ var (
 	ErrStatus = errors.New("unhealthy http status")
 )
 
-// newErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message and the ErrorFieldID context field.
-func newErr(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
 	message string,
 	id string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrNoFactory returns the error wrapping ErrNoFactory with the message
+// and the ErrorFieldID context field.
+func newErrNoFactory(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNoFactory, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrUnknownClient returns the error wrapping ErrUnknownClient with the
+// message and the ErrorFieldID and ErrorFieldClient context fields.
+func newErrUnknownClient(
+	message string,
+	id string,
+	client string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrUnknownClient, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldClient, client)
+}
+
+// newErrClient returns the error wrapping ErrClient, joined with the
+// cause, with the message and the ErrorFieldID and ErrorFieldClient
+// context fields.
+func newErrClient(
+	message string,
+	id string,
+	client string,
 	cause error,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message).
-		With(ErrorFieldID, id)
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrClient, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldClient, client)
+}
+
+// newErrRequest returns the error wrapping ErrRequest, joined with the
+// cause, with the message and the ErrorFieldID and ErrorFieldURL context
+// fields.
+func newErrRequest(
+	message string,
+	id string,
+	url string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrRequest, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldURL, url)
+}
+
+// newErrRequestClient returns the error wrapping ErrRequest, joined with
+// the cause, with the message and the ErrorFieldID, ErrorFieldClient and
+// ErrorFieldURL context fields.
+func newErrRequestClient(
+	message string,
+	id string,
+	client string,
+	url string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrRequest, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldClient, client).
+		With(ErrorFieldURL, url)
+}
+
+// newErrStatus returns the error wrapping ErrStatus, joined with the
+// status, with the message and the ErrorFieldID, ErrorFieldURL and
+// ErrorFieldStatus context fields.
+func newErrStatus(
+	message string,
+	id string,
+	url string,
+	status int,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %d", ErrStatus, status), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldURL, url).
+		With(ErrorFieldStatus, status)
 }

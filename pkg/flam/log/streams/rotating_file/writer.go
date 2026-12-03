@@ -2,23 +2,26 @@ package rotatingfile
 
 import (
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/spf13/afero"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
-	"github.com/cjdias/flam-in-go/pkg/flam/log/streams/internal/base"
 )
 
 // writer is the writer of a rotating file stream, appending each line to
 // the file of the day of its entry. It is not safe for concurrent use: its
 // stream serializes its writes and its Close.
 type writer struct {
-	id     string
-	diskID string
-	disk   flam.IDisk
-	path   string // holding DatePlaceholder
+	id       string
+	diskID   string
+	disk     flam.IDisk
+	path     string // holding DatePlaceholder
+	mode     os.FileMode
+	maxFiles int // zero to keep every file
 
 	file  afero.File // of the date below
 	year  int
@@ -60,14 +63,71 @@ func (w *writer) rotate(
 	now time.Time,
 ) error {
 	path := strings.Replace(w.path, DatePlaceholder, now.Format(DateFormat), 1)
-	file, err := w.disk.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	file, err := w.disk.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, w.mode)
 	if err != nil {
-		return base.NewErrOpen(sentinels, message, w.id, w.diskID, path, err)
+		return newErrOpen(message, w.id, w.diskID, path, err)
 	}
 	if w.file != nil {
 		_ = w.file.Close() // written already
 	}
 	w.file = file
 	w.year, w.month, w.day = now.Date()
+	w.prune(path)
 	return nil
+}
+
+// prune removes, when the maximum number of files is positive, the files
+// of the path of the oldest dates beyond that number, but the file opened
+// at the path given. The errors are dropped, as the entries are written
+// whatever the files kept: a file failing to be removed is removed by a
+// later prune.
+func (w *writer) prune(
+	opened string,
+) {
+	if w.maxFiles == 0 {
+		return
+	}
+	// the path is cleaned, as the names matched are
+	prefix, suffix, _ := strings.Cut(filepath.Clean(w.path), DatePlaceholder)
+	opened = filepath.Clean(opened)
+	// the pattern cannot be malformed, its special characters escaped
+	matches, _ := afero.Glob(w.disk, writerEscapeGlob(prefix)+writerDateGlob+writerEscapeGlob(suffix))
+
+	// the names are sorted by date, as the dates of the layout are sorted
+	// as strings
+	var files []string
+	for _, name := range matches {
+		date := strings.TrimSuffix(strings.TrimPrefix(name, prefix), suffix)
+		if _, err := time.Parse(DateFormat, date); err == nil {
+			files = append(files, name)
+		}
+	}
+	slices.Sort(files)
+	for _, name := range files[:max(len(files)-w.maxFiles, 0)] {
+		if name != opened {
+			_ = w.disk.Remove(name)
+		}
+	}
+}
+
+// writerDateGlob is the glob pattern of the dates of the DateFormat layout.
+const writerDateGlob = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]"
+
+// writerEscapeGlob returns the text with the special characters of the
+// glob patterns escaped as character classes, which works whatever the
+// path separator, a backslash being one on Windows.
+func writerEscapeGlob(
+	text string,
+) string {
+	var b strings.Builder
+	for _, r := range text {
+		if strings.ContainsRune("*?[", r) {
+			b.WriteByte('[')
+			b.WriteRune(r)
+			b.WriteByte(']')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }

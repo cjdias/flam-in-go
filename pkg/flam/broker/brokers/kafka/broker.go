@@ -25,11 +25,21 @@ type kafkaBroker struct {
 	telemetry    *base.Telemetry
 }
 
-// compile time check that *kafkaBroker implements IBroker
-var _ flam.IBroker = (*kafkaBroker)(nil)
+// compile time checks that *kafkaBroker implements IBroker and
+// IBrokerBroadcaster
+var (
+	_ flam.IBroker            = (*kafkaBroker)(nil)
+	_ flam.IBrokerBroadcaster = (*kafkaBroker)(nil)
+)
 
 func (b *kafkaBroker) Id() string {
 	return b.id
+}
+
+// Broadcasts reports false, as the subscriptions of a consumer group,
+// which every subscription joins, share the messages.
+func (b *kafkaBroker) Broadcasts() bool {
+	return false
 }
 
 // Publish writes the message on the topic, its [HeaderKey] header, if
@@ -55,7 +65,7 @@ func (b *kafkaBroker) Publish(
 			msg.Headers = append(msg.Headers, kafkago.Header{Key: name, Value: []byte(value)})
 		}
 		if err := b.writer.WriteMessages(ctx, msg); err != nil {
-			return base.NewErrTopic(broker.ErrPublish, brokerPublishMessage, b.id, topic, err)
+			return base.NewErrPublish(brokerPublishMessage, b.id, topic, err)
 		}
 		return nil
 	})
@@ -118,10 +128,26 @@ func (b *kafkaBroker) read(
 			case <-time.After(b.retryBackoff):
 			}
 		}
-		if err := reader.CommitMessages(ctx, m); err != nil {
+		if err := commit(ctx, reader, m); err != nil {
 			return base.ReceiveErr(ctx, brokerReceiveMessage, b.id, topic, err)
 		}
 	}
+}
+
+// commitTimeout bounds the commit of a message handled.
+const commitTimeout = 5 * time.Second
+
+// commit commits the offset of the message within commitTimeout, even
+// when the context is done, as when the subscription ends while its
+// handler runs, so that a message handled is not delivered again.
+func commit(
+	ctx context.Context,
+	reader flam.IBrokerKafkaReader,
+	m kafkago.Message,
+) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitTimeout)
+	defer cancel()
+	return reader.CommitMessages(ctx, m)
 }
 
 // message returns the message of the Kafka message, its id being its

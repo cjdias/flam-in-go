@@ -80,7 +80,7 @@ func (fakeCreator) Create(bag flam.IBag) (flam.IMongoConnection, error) {
 	if err != nil {
 		return nil, err
 	}
-	return mongo.NewConnection(bag.String(factory.ConfigFieldId), client, "app")
+	return mongo.NewConnection(bag.String(factory.ConfigFieldId), client, "app", 0)
 }
 
 // fakeBundle provides the fakeCreator.
@@ -103,21 +103,25 @@ func (failingConnection) Id() string   { return "bad" }
 func (failingConnection) Close() error { return errBoom }
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "ConnectionConfigPath", mongo.ConnectionConfigPath, "flam.mongo.connections")
-	testutil.Equal(t, "ConnectionCreatorGroup", mongo.ConnectionCreatorGroup, "flam.mongo.connections.creator")
-	testutil.Equal(t, "ErrorFieldID", mongo.ErrorFieldID, "id")
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "ConnectionConfigPath", mongo.ConnectionConfigPath, "flam.mongo.connections")
+		testutil.Equal(t, "ConnectionDefaultsConfigPath", mongo.ConnectionDefaultsConfigPath, "flam.mongo.defaults.connections")
+		testutil.Equal(t, "ConnectionCreatorGroup", mongo.ConnectionCreatorGroup, "flam.mongo.connections.creator")
+		testutil.Equal(t, "ErrorFieldID", mongo.ErrorFieldID, "id")
+		testutil.Equal(t, "DefaultCloseTimeout", mongo.DefaultCloseTimeout, 10*time.Second)
+	})
 }
 
 func Test_NewConnection(t *testing.T) {
 	t.Run("should fail with a nil client", func(t *testing.T) {
-		conn, err := mongo.NewConnection("main", nil, "app")
+		conn, err := mongo.NewConnection("main", nil, "app", 0)
 		testutil.Error(t, err, mongo.ErrNilClient, "unable to create mongo connection: nil mongo client",
 			map[string]any{mongo.ErrorFieldID: "main"})
 		testutil.Equal(t, "conn", conn, nil)
 	})
 
 	t.Run("should fail with an empty database name", func(t *testing.T) {
-		conn, err := mongo.NewConnection("main", newClient(t), "")
+		conn, err := mongo.NewConnection("main", newClient(t), "", 0)
 		testutil.Error(t, err, mongo.ErrEmptyDatabase, "unable to create mongo connection: empty mongo database name",
 			map[string]any{mongo.ErrorFieldID: "main"})
 		testutil.Equal(t, "conn", conn, nil)
@@ -125,7 +129,7 @@ func Test_NewConnection(t *testing.T) {
 
 	t.Run("should hold the client and its database", func(t *testing.T) {
 		client := newClient(t)
-		conn, err := mongo.NewConnection("main", client, "app")
+		conn, err := mongo.NewConnection("main", client, "app", 0)
 		testutil.NoError(t, err)
 
 		testutil.Equal(t, "Id()", conn.Id(), "main")
@@ -135,7 +139,7 @@ func Test_NewConnection(t *testing.T) {
 	})
 
 	t.Run("should fail to ping an unreachable deployment", func(t *testing.T) {
-		conn, err := mongo.NewConnection("main", newClient(t), "app")
+		conn, err := mongo.NewConnection("main", newClient(t), "app", 0)
 		testutil.NoError(t, err)
 
 		start := time.Now()
@@ -153,7 +157,7 @@ func Test_NewConnection(t *testing.T) {
 	})
 
 	t.Run("should stop pinging when the context ends", func(t *testing.T) {
-		conn, err := mongo.NewConnection("main", newClient(t), "app")
+		conn, err := mongo.NewConnection("main", newClient(t), "app", 0)
 		testutil.NoError(t, err)
 
 		ctx, cancel := context.WithCancel(context.Background())
@@ -163,8 +167,19 @@ func Test_NewConnection(t *testing.T) {
 		}
 	})
 
+	t.Run("should disconnect the client within the close timeout", func(t *testing.T) {
+		client := newClient(t)
+		conn, err := mongo.NewConnection("main", client, "app", time.Millisecond)
+		testutil.NoError(t, err)
+
+		testutil.NoError(t, conn.Close())
+		if err := client.Ping(context.Background(), nil); !errors.Is(err, gomongo.ErrClientDisconnected) {
+			t.Fatalf("Ping() after Close = %v, want ErrClientDisconnected", err)
+		}
+	})
+
 	t.Run("should disconnect the client when closed, once", func(t *testing.T) {
-		conn, err := mongo.NewConnection("main", newClient(t), "app")
+		conn, err := mongo.NewConnection("main", newClient(t), "app", 0)
 		testutil.NoError(t, err)
 
 		testutil.NoError(t, conn.Close())

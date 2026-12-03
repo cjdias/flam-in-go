@@ -3,6 +3,7 @@ package lockers
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,6 +13,19 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam/lock/lockers/memory"
 	"github.com/cjdias/flam-in-go/tests/flam/testutil"
 )
+
+// skewedClock is a fake clock whose Now runs ahead of its timers, and of
+// its Until, by the skew, so that the store of a memory locker reads a
+// time its locks have not reached yet.
+type skewedClock struct {
+	*testutil.Clock
+
+	skew atomic.Int64
+}
+
+func (c *skewedClock) Now() time.Time {
+	return c.Clock.Now().Add(time.Duration(c.skew.Load()))
+}
 
 func Test_Memory(t *testing.T) {
 	t.Run("should declare the driver and fields", func(t *testing.T) {
@@ -51,18 +65,22 @@ func Test_Memory(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for field, value := range map[string]any{
-			lock.ConfigFieldRetryInterval: "0s",
-			lock.ConfigFieldRetryJitter:   "-1s",
-			lock.ConfigFieldAutoRefresh:   "yes",
+		for _, c := range []struct {
+			name  string
+			field string
+			value any
+		}{
+			{"zero retry interval", lock.ConfigFieldRetryInterval, "0s"},
+			{"unparsable retry interval", lock.ConfigFieldRetryInterval, "x"},
+			{"negative retry jitter", lock.ConfigFieldRetryJitter, "-1s"},
+			{"non-boolean auto refresh", lock.ConfigFieldAutoRefresh, "yes"},
 		} {
-			_, err := newLocker(t, container.Bag{factory.ConfigFieldDriver: memory.Driver, field: value}, nil, testutil.NewClock(now), false)
-			testutil.Error(t, errors.Unwrap(err), memory.ErrInvalidField, "unable to create memory locker: invalid memory locker field",
-				map[string]any{lock.ErrorFieldID: "main", memory.ErrorFieldField: field})
+			t.Run(c.name, func(t *testing.T) {
+				_, err := newLocker(t, container.Bag{factory.ConfigFieldDriver: memory.Driver, c.field: c.value}, nil, testutil.NewClock(now), false)
+				testutil.Error(t, errors.Unwrap(err), memory.ErrInvalidField, "unable to create memory locker: invalid memory locker field",
+					map[string]any{lock.ErrorFieldID: "main", memory.ErrorFieldField: c.field})
+			})
 		}
-		_, err := newLocker(t, container.Bag{factory.ConfigFieldDriver: memory.Driver, lock.ConfigFieldRetryInterval: "x"}, nil, testutil.NewClock(now), false)
-		testutil.Error(t, errors.Unwrap(err), memory.ErrInvalidField, "unable to create memory locker: invalid memory locker field",
-			map[string]any{lock.ErrorFieldID: "main", memory.ErrorFieldField: lock.ConfigFieldRetryInterval})
 	})
 
 	t.Run("should fail without a clock", func(t *testing.T) {
@@ -106,6 +124,17 @@ func Test_Memory(t *testing.T) {
 		notAcquired(t, h.first, "job")
 		h.clock.Advance(ttl)
 		testutil.Equal(t, "Fence()", tryAcquire(t, h.first, "job").Fence(), int64(2))
+	})
+
+	t.Run("should lose a lock its store finds expired when refreshed", func(t *testing.T) {
+		clock := &skewedClock{Clock: testutil.NewClock(now)}
+		l, err := newLocker(t, container.Bag{factory.ConfigFieldDriver: memory.Driver, lock.ConfigFieldAutoRefresh: false}, nil, clock, false)
+		testutil.NoError(t, err)
+		held := tryAcquire(t, l, "job")
+		clock.skew.Store(int64(ttl))
+		err = held.Refresh(context.Background(), ttl)
+		testutil.Error(t, err, lock.ErrNotHeld, "unable to refresh lock: lock not held", keyErr("main", "job"))
+		waitLost(t, held)
 	})
 
 	t.Run("should lose a lock its automatic refresh finds expired", func(t *testing.T) {

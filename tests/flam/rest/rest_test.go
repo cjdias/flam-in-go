@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"go.uber.org/dig"
@@ -67,43 +68,51 @@ func serve(h http.Handler, method, target string, body io.Reader) *httptest.Resp
 }
 
 func Test_Declarations(t *testing.T) {
-	for name, tc := range map[string][2]string{
-		"ServerConfigPath":             {rest.ServerConfigPath, "flam.rest.servers"},
-		"ServerCreatorGroup":           {rest.ServerCreatorGroup, "flam.rest.servers.creator"},
-		"LoggerConfigPath":             {rest.LoggerConfigPath, "flam.rest.loggers"},
-		"LoggerCreatorGroup":           {rest.LoggerCreatorGroup, "flam.rest.loggers.creator"},
-		"MiddlewareConfigPath":         {rest.MiddlewareConfigPath, "flam.rest.middlewares"},
-		"MiddlewareCreatorGroup":       {rest.MiddlewareCreatorGroup, "flam.rest.middlewares.creator"},
-		"EndpointGroup":                {rest.EndpointGroup, "flam.rest.endpoints"},
-		"ServiceIdConfigPath":          {rest.ServiceIdConfigPath, "flam.rest.service_id"},
-		"DefaultLoggerConfigPath":      {rest.DefaultLoggerConfigPath, "flam.rest.defaults.servers.logger"},
-		"DefaultMiddlewaresConfigPath": {rest.DefaultMiddlewaresConfigPath, "flam.rest.defaults.servers.middlewares"},
-		"ErrorFieldID":                 {rest.ErrorFieldID, "id"},
-		"ErrorFieldEndpoint":           {rest.ErrorFieldEndpoint, "endpoint"},
-		"ErrorFieldPattern":            {rest.ErrorFieldPattern, "pattern"},
-		"ErrorFieldField":              {rest.ErrorFieldField, "field"},
-		"ErrorFieldSource":             {rest.ErrorFieldSource, "source"},
-		"SourcePath":                   {rest.SourcePath, "path"},
-		"SourceQuery":                  {rest.SourceQuery, "query"},
-		"SourceBody":                   {rest.SourceBody, "body"},
-	} {
-		testutil.Equal(t, name, tc[0], tc[1])
-	}
-	for name, err := range map[string]error{
-		"ErrNilMiddleware":    rest.ErrNilMiddleware,
-		"ErrInvalidEndpoint":  rest.ErrInvalidEndpoint,
-		"ErrMiddleware":       rest.ErrMiddleware,
-		"ErrNotFound":         rest.ErrNotFound,
-		"ErrMethodNotAllowed": rest.ErrMethodNotAllowed,
-		"ErrServer":           rest.ErrServer,
-		"ErrDecode":           rest.ErrDecode,
-		"ErrEncode":           rest.ErrEncode,
-		"ErrWrite":            rest.ErrWrite,
-	} {
-		if err == nil {
-			t.Errorf("%s = nil", name)
+	t.Run("should declare the constants", func(t *testing.T) {
+		for name, tc := range map[string][2]string{
+			"ServerConfigPath":             {rest.ServerConfigPath, "flam.rest.servers"},
+			"ServerDefaultsConfigPath":     {rest.ServerDefaultsConfigPath, "flam.rest.defaults.servers"},
+			"ServerCreatorGroup":           {rest.ServerCreatorGroup, "flam.rest.servers.creator"},
+			"LoggerConfigPath":             {rest.LoggerConfigPath, "flam.rest.loggers"},
+			"LoggerDefaultsConfigPath":     {rest.LoggerDefaultsConfigPath, "flam.rest.defaults.loggers"},
+			"LoggerCreatorGroup":           {rest.LoggerCreatorGroup, "flam.rest.loggers.creator"},
+			"MiddlewareConfigPath":         {rest.MiddlewareConfigPath, "flam.rest.middlewares"},
+			"MiddlewareDefaultsConfigPath": {rest.MiddlewareDefaultsConfigPath, "flam.rest.defaults.middlewares"},
+			"MiddlewareCreatorGroup":       {rest.MiddlewareCreatorGroup, "flam.rest.middlewares.creator"},
+			"EndpointGroup":                {rest.EndpointGroup, "flam.rest.endpoints"},
+			"ServiceIdConfigPath":          {rest.ServiceIdConfigPath, "flam.rest.service_id"},
+			"DefaultLoggerConfigPath":      {rest.DefaultLoggerConfigPath, "flam.rest.defaults.servers.logger"},
+			"DefaultMiddlewaresConfigPath": {rest.DefaultMiddlewaresConfigPath, "flam.rest.defaults.servers.middlewares"},
+			"ErrorFieldID":                 {rest.ErrorFieldID, "id"},
+			"ErrorFieldEndpoint":           {rest.ErrorFieldEndpoint, "endpoint"},
+			"ErrorFieldPattern":            {rest.ErrorFieldPattern, "pattern"},
+			"ErrorFieldField":              {rest.ErrorFieldField, "field"},
+			"ErrorFieldSource":             {rest.ErrorFieldSource, "source"},
+			"SourcePath":                   {rest.SourcePath, "path"},
+			"SourceQuery":                  {rest.SourceQuery, "query"},
+			"SourceBody":                   {rest.SourceBody, "body"},
+		} {
+			testutil.Equal(t, name, tc[0], tc[1])
 		}
-	}
+	})
+
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		for name, err := range map[string]error{
+			"ErrNilMiddleware":    rest.ErrNilMiddleware,
+			"ErrInvalidEndpoint":  rest.ErrInvalidEndpoint,
+			"ErrMiddleware":       rest.ErrMiddleware,
+			"ErrNotFound":         rest.ErrNotFound,
+			"ErrMethodNotAllowed": rest.ErrMethodNotAllowed,
+			"ErrServer":           rest.ErrServer,
+			"ErrDecode":           rest.ErrDecode,
+			"ErrEncode":           rest.ErrEncode,
+			"ErrWrite":            rest.ErrWrite,
+		} {
+			if err == nil {
+				t.Errorf("%s = nil", name)
+			}
+		}
+	})
 }
 
 func Test_NewRouter(t *testing.T) {
@@ -134,18 +143,19 @@ func Test_NewRouter(t *testing.T) {
 
 func Test_Router_Handle(t *testing.T) {
 	ok := http.HandlerFunc(handler)
-	for name, tc := range map[string]struct {
+	for _, tc := range []struct {
+		name     string
 		endpoint flam.RestEndpoint
 		handler  http.Handler
 		field    string
 	}{
-		"no pattern":  {flam.RestEndpoint{Id: 1}, ok, "pattern"},
-		"low status":  {flam.RestEndpoint{Id: 1, Pattern: "/a", Status: 199}, ok, "status"},
-		"high status": {flam.RestEndpoint{Id: 1, Pattern: "/a", Status: 600}, ok, "status"},
-		"nil handler": {flam.RestEndpoint{Id: 1, Pattern: "/a"}, nil, "handler"},
-		"nil func":    {flam.RestEndpoint{Id: 1, Pattern: "/a"}, http.HandlerFunc(nil), "handler"},
+		{"no pattern", flam.RestEndpoint{Id: 1}, ok, "pattern"},
+		{"low status", flam.RestEndpoint{Id: 1, Pattern: "/a", Status: 199}, ok, "status"},
+		{"high status", flam.RestEndpoint{Id: 1, Pattern: "/a", Status: 600}, ok, "status"},
+		{"nil handler", flam.RestEndpoint{Id: 1, Pattern: "/a"}, nil, "handler"},
+		{"nil func", flam.RestEndpoint{Id: 1, Pattern: "/a"}, http.HandlerFunc(nil), "handler"},
 	} {
-		t.Run("should fail with "+name, func(t *testing.T) {
+		t.Run("should fail with "+tc.name, func(t *testing.T) {
 			router, _ := rest.NewRouter(7)
 			err := router.Handle(tc.endpoint, tc.handler)
 			if !errors.Is(err, rest.ErrInvalidEndpoint) {
@@ -272,16 +282,23 @@ func Test_Router_Unmatched(t *testing.T) {
 }
 
 func Test_EndpointOf(t *testing.T) {
-	var nilCtx context.Context
-	for name, ctx := range map[string]context.Context{
-		"nil":       nilCtx,
-		"no value":  context.Background(),
-		"other key": context.WithValue(context.Background(), otherKey{}, "x"),
-	} {
-		endpoint, ok := rest.EndpointOf(ctx)
-		testutil.Equal(t, name+" endpoint", endpoint, flam.RestEndpoint{})
-		testutil.Equal(t, name+" ok", ok, false)
-	}
+	t.Run("should hold no endpoint in a nil or bare context", func(t *testing.T) {
+		var nilCtx context.Context
+		for _, tc := range []struct {
+			name string
+			ctx  context.Context
+		}{
+			{"nil", nilCtx},
+			{"no value", context.Background()},
+			{"other key", context.WithValue(context.Background(), otherKey{}, "x")},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				endpoint, ok := rest.EndpointOf(tc.ctx)
+				testutil.Equal(t, "endpoint", endpoint, flam.RestEndpoint{})
+				testutil.Equal(t, "ok", ok, false)
+			})
+		}
+	})
 }
 
 // params are the decoded parameters of a request.
@@ -371,22 +388,59 @@ func Test_DecodeJSON(t *testing.T) {
 		testutil.Equal(t, "params", p, params{Id: 3, Name: "x"})
 	})
 
-	for name, tc := range map[string]struct {
+	for _, tc := range []struct {
+		name string
 		req  *http.Request
 		text string
 	}{
-		"nil body":   {&http.Request{}, "unable to decode rest request: invalid rest request: EOF"},
-		"empty body": {httptest.NewRequest(http.MethodPost, "/", nil), "unable to decode rest request: invalid rest request: EOF"},
-		"invalid": {httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"Id": "x"}`)),
+		{"nil body", &http.Request{}, "unable to decode rest request: invalid rest request: EOF"},
+		{"empty body", httptest.NewRequest(http.MethodPost, "/", nil), "unable to decode rest request: invalid rest request: EOF"},
+		{"invalid", httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"Id": "x"}`)),
 			"unable to decode rest request: invalid rest request: json: cannot unmarshal string into Go struct field params.Id of type int"},
-		"trailing data": {httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{} {}`)),
+		{"trailing data", httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{} {}`)),
 			"unable to decode rest request: invalid rest request: data after the JSON value"},
+		{"trailing text", httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{} x`)),
+			"unable to decode rest request: invalid rest request: data after the JSON value"},
+		{"trailing closing brace", httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"Id": 1}}`)),
+			"unable to decode rest request: invalid rest request: data after the JSON value"},
+		{"trailing closing bracket", httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"Id": 1}]`)),
+			"unable to decode rest request: invalid rest request: data after the JSON value"},
+		{"a body failing after the value", httptest.NewRequest(http.MethodPost, "/",
+			io.MultiReader(strings.NewReader(`{"Id": 1}`), iotest.ErrReader(errBoom))),
+			"unable to decode rest request: invalid rest request: boom"},
 	} {
-		t.Run("should fail with "+name, func(t *testing.T) {
+		t.Run("should fail with "+tc.name, func(t *testing.T) {
 			testutil.Error(t, rest.DecodeJSON(tc.req, &params{}), rest.ErrDecode, tc.text,
 				map[string]any{rest.ErrorFieldSource: rest.SourceBody})
 		})
 	}
+}
+
+func Test_RequestBodyStatus(t *testing.T) {
+	tooLarge := &http.MaxBytesError{Limit: 4}
+	for _, tc := range []struct {
+		name   string
+		err    error
+		status int
+	}{
+		{"413 for a body longer than its limit", tooLarge, http.StatusRequestEntityTooLarge},
+		{"413 for a wrapped body longer than its limit", fmt.Errorf("decoding: %w", tooLarge), http.StatusRequestEntityTooLarge},
+		{"400 for another error", errBoom, http.StatusBadRequest},
+		{"400 for no error", nil, http.StatusBadRequest},
+	} {
+		t.Run("should answer "+tc.name, func(t *testing.T) {
+			testutil.Equal(t, "status", rest.RequestBodyStatus(tc.err), tc.status)
+		})
+	}
+
+	t.Run("should answer 413 for a body decoded past its limit", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.Body = http.MaxBytesReader(httptest.NewRecorder(), io.NopCloser(strings.NewReader(`{"Id": 1}   `)), 9)
+		err := rest.DecodeJSON(req, &params{})
+		testutil.Error(t, err, rest.ErrDecode, "unable to decode rest request: invalid rest request: http: request body too large",
+			map[string]any{rest.ErrorFieldSource: rest.SourceBody})
+		testutil.Equal(t, "status", rest.RequestBodyStatus(err), http.StatusRequestEntityTooLarge)
+	})
 }
 
 // failingWriter is a response writer failing to write.
@@ -404,38 +458,29 @@ func Test_WriteEnvelope(t *testing.T) {
 		return serve(router, http.MethodGet, "/a", nil)
 	}
 
-	for name, tc := range map[string]struct {
+	for _, tc := range []struct {
+		name        string
 		endpoint    flam.RestEndpoint
 		env         envelope.Envelope
 		status      int
 		contentType string
 		body        string
 	}{
-		"data": {
-			flam.RestEndpoint{Id: 2}, envelope.NewEnvelope("x"),
-			http.StatusOK, "application/json", `{"data":"x"}`,
-		},
-		"endpoint status": {
-			flam.RestEndpoint{Id: 2, Status: http.StatusCreated}, envelope.NewEnvelope("x"),
-			http.StatusCreated, "application/json", `{"data":"x"}`,
-		},
-		"no body": {
-			flam.RestEndpoint{Id: 2, Status: http.StatusNoContent}, envelope.NewEnvelope(),
-			http.StatusNoContent, "application/json", ``,
-		},
-		"error": {
-			flam.RestEndpoint{Id: 2, Status: http.StatusCreated},
+		{"data", flam.RestEndpoint{Id: 2}, envelope.NewEnvelope("x"),
+			http.StatusOK, "application/json", `{"data":"x"}`},
+		{"endpoint status", flam.RestEndpoint{Id: 2, Status: http.StatusCreated}, envelope.NewEnvelope("x"),
+			http.StatusCreated, "application/json", `{"data":"x"}`},
+		{"no body", flam.RestEndpoint{Id: 2, Status: http.StatusNoContent}, envelope.NewEnvelope(),
+			http.StatusNoContent, "application/json", ``},
+		{"error", flam.RestEndpoint{Id: 2, Status: http.StatusCreated},
 			envelope.NewEnvelope().WithNewError(http.StatusConflict, errBoom, map[string]any{"field": "name"}),
 			http.StatusConflict, "application/problem+json",
-			`{"detail":"boom","field":"name","id":"s:7.e:2","status":409,"title":"Conflict","type":"https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"}`,
-		},
-		"invalid error status": {
-			flam.RestEndpoint{Id: 2}, envelope.NewEnvelope().WithNewError(42, errBoom),
+			`{"detail":"boom","field":"name","id":"s:7.e:2","status":409,"title":"Conflict","type":"https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"}`},
+		{"invalid error status", flam.RestEndpoint{Id: 2}, envelope.NewEnvelope().WithNewError(42, errBoom),
 			http.StatusInternalServerError, "application/problem+json",
-			`{"detail":"boom","id":"s:7.e:2","status":500,"title":"Internal Server Error","type":"https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500"}`,
-		},
+			`{"detail":"boom","id":"s:7.e:2","status":500,"title":"Internal Server Error","type":"https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500"}`},
 	} {
-		t.Run("should write "+name, func(t *testing.T) {
+		t.Run("should write "+tc.name, func(t *testing.T) {
 			w := request(t, tc.endpoint, func(w http.ResponseWriter, req *http.Request) {
 				testutil.NoError(t, rest.WriteEnvelope(w, req, tc.env))
 			})
@@ -453,6 +498,38 @@ func Test_WriteEnvelope(t *testing.T) {
 			testutil.Equal(t, "status", w.Code, http.StatusInternalServerError)
 			testutil.Equal(t, "body", w.Body.String(),
 				`{"detail":"boom","status":500,"title":"Internal Server Error","type":"https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500"}`)
+		})
+	}
+
+	for _, tc := range []struct {
+		name    string
+		env     envelope.Envelope
+		removed []string
+		kept    []string
+	}{
+		{"the length and the encoding of the body written before data", envelope.NewEnvelope("x"),
+			[]string{"Content-Length", "Content-Encoding"}, []string{"ETag", "Last-Modified", "Content-Disposition"}},
+		{"the headers of the body written before an error", envelope.NewEnvelope().WithNewError(http.StatusConflict, errBoom),
+			[]string{"Content-Length", "Content-Encoding", "ETag", "Last-Modified", "Content-Disposition"}, nil},
+	} {
+		t.Run("should remove "+tc.name, func(t *testing.T) {
+			w := request(t, flam.RestEndpoint{Id: 2}, func(w http.ResponseWriter, req *http.Request) {
+				header := w.Header()
+				header.Set("Content-Length", "9999")
+				header.Set("Content-Encoding", "gzip")
+				header.Set("ETag", `"v1"`)
+				header.Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
+				header.Set("Content-Disposition", "attachment")
+				testutil.NoError(t, rest.WriteEnvelope(w, req, tc.env))
+			})
+			for _, name := range tc.removed {
+				testutil.Equal(t, name, w.Header().Get(name), "")
+			}
+			for _, name := range tc.kept {
+				if w.Header().Get(name) == "" {
+					t.Errorf("header %s removed", name)
+				}
+			}
 		})
 	}
 

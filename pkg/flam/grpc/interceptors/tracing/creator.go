@@ -53,7 +53,7 @@ func (c *creator) Create(
 ) (flam.IGrpcInterceptor, error) {
 	id := bag.String(factory.ConfigFieldId)
 	if c.provider == nil || c.propagator == nil {
-		return nil, newErrCreate(ErrMissingTracing, creatorCreateMessage, id)
+		return nil, newErrMissingTracing(creatorCreateMessage, id)
 	}
 	return &interceptor{
 		id:         id,

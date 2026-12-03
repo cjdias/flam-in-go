@@ -2,6 +2,7 @@ package standard
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -66,7 +67,7 @@ func (c *httpClient) Do(
 		if req != nil {
 			closeBody(req.Body)
 		}
-		return nil, newErr(ErrInvalidRequest, clientDoMessage, c.id, nil)
+		return nil, newErrInvalidRequest(clientDoMessage, c.id)
 	}
 	target := req.URL
 	if c.baseURL != nil {
@@ -74,7 +75,7 @@ func (c *httpClient) Do(
 	}
 	if !target.IsAbs() || target.Host == "" {
 		closeBody(req.Body)
-		return nil, c.newErrRequest(ErrInvalidRequest, req.Method, target, nil)
+		return nil, newErrInvalidRequestURL(clientDoMessage, c.id, requestMethod(req.Method), redactURL(target), nil)
 	}
 
 	retryable := c.retries > 0 &&
@@ -83,7 +84,7 @@ func (c *httpClient) Do(
 	for attempt := 0; ; attempt++ {
 		if attempt > 0 {
 			if err := c.wait(req.Context(), attempt); err != nil {
-				return nil, c.newErrRequest(ErrRequest, req.Method, target, err)
+				return nil, newErrRequest(clientDoMessage, c.id, requestMethod(req.Method), redactURL(target), err)
 			}
 		}
 		resp, failed, err := c.send(req, target, attempt)
@@ -99,18 +100,21 @@ func (c *httpClient) Do(
 // Request creates the request of the method, the URL and the body, under
 // the context, then sends it with Do, failing with ErrInvalidRequest when
 // it cannot be created, such as for a nil context, an invalid method or an
-// invalid URL.
+// invalid URL. The error of a URL that cannot be parsed holds neither the
+// URL nor the error of its parsing, as they may quote its credentials.
 func (c *httpClient) Request(
 	ctx context.Context,
 	method string,
 	rawURL string,
 	body io.Reader,
 ) (*http.Response, error) {
+	target, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, newErrInvalidRequestURL(clientDoMessage, c.id, method, "", errInvalidURL)
+	}
 	req, err := http.NewRequestWithContext(ctx, method, rawURL, body)
 	if err != nil {
-		return nil, newErr(ErrInvalidRequest, clientDoMessage, c.id, err).
-			With(ErrorFieldMethod, method).
-			With(ErrorFieldURL, rawURL)
+		return nil, newErrInvalidRequestURL(clientDoMessage, c.id, method, redactURL(target), err)
 	}
 	return c.Do(req)
 }
@@ -123,6 +127,10 @@ func (c *httpClient) Close() error {
 
 // clientDoMessage is the message of the errors returned by Do and Request.
 const clientDoMessage = "unable to do standard client request"
+
+// errInvalidURL is the cause of the ErrInvalidRequest error of a URL that
+// cannot be parsed, standing for the error of its parsing.
+var errInvalidURL = errors.New("invalid url")
 
 // send sends the attempt of the request to the target URL, within its
 // span, measured, and returns its response or error, and whether it
@@ -166,7 +174,7 @@ func (c *httpClient) transmit(
 	if attempt > 0 && req.GetBody != nil {
 		body, err := req.GetBody()
 		if err != nil {
-			return nil, false, c.newErrRequest(ErrRequest, req.Method, target, err)
+			return nil, false, newErrRequest(clientDoMessage, c.id, requestMethod(req.Method), redactURL(target), err)
 		}
 		out.Body = body
 	}
@@ -176,8 +184,7 @@ func (c *httpClient) transmit(
 		var ok bool
 		if generation, ok = c.breaker.Allow(); !ok {
 			closeBody(out.Body)
-			return nil, false, c.newErrRequest(ErrOpen, req.Method, target, nil).
-				With(ErrorFieldBreaker, c.breaker.Id())
+			return nil, false, newErrOpen(clientDoMessage, c.id, requestMethod(req.Method), redactURL(target), c.breaker.Id())
 		}
 	}
 
@@ -193,7 +200,7 @@ func (c *httpClient) transmit(
 		c.breaker.Done(generation, outcome)
 	}
 	if err != nil {
-		return nil, outcome == flam.ClientOutcomeFailure, c.newErrRequest(ErrRequest, req.Method, target, err)
+		return nil, outcome == flam.ClientOutcomeFailure, newErrRequest(clientDoMessage, c.id, requestMethod(req.Method), redactURL(target), err)
 	}
 	return resp, outcome == flam.ClientOutcomeFailure, nil
 }
@@ -224,21 +231,15 @@ func (c *httpClient) wait(
 	}
 }
 
-// newErrRequest returns the error wrapping the sentinel, joined with the
-// cause when not nil, with the ErrorFieldID, ErrorFieldMethod and
-// ErrorFieldURL context fields of the request.
-func (c *httpClient) newErrRequest(
-	sentinel error,
+// requestMethod returns the method of a request, an empty method being
+// GET, as held by the ErrorFieldMethod context field of its errors.
+func requestMethod(
 	method string,
-	target *url.URL,
-	cause error,
-) *flam.Error {
+) string {
 	if method == "" {
-		method = http.MethodGet
+		return http.MethodGet
 	}
-	return newErr(sentinel, clientDoMessage, c.id, cause).
-		With(ErrorFieldMethod, method).
-		With(ErrorFieldURL, target.Redacted())
+	return method
 }
 
 // isIdempotent reports whether the requests of the method can be sent

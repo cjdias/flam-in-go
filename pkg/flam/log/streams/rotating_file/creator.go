@@ -7,6 +7,7 @@ import (
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/settings"
 	"github.com/cjdias/flam-in-go/pkg/flam/log/streams/internal/base"
 )
 
@@ -54,43 +55,55 @@ func (c *creator) Accept(
 }
 
 // Create returns a stream appending to the file of the day, created when
-// missing, and closing it when closed.
+// missing with the mode, removing the oldest files beyond the maximum
+// number of files, and closing the file of the day when closed.
 func (c *creator) Create(
 	bag flam.IBag,
 ) (flam.ILogStream, error) {
 	id := bag.String(factory.ConfigFieldId)
 
-	settings, invalid := base.Read(c.config, bag, base.Defaults{
+	read, invalid := base.Read(c.config, bag, base.Defaults{
 		LevelPath:      DefaultLevelConfigPath,
 		Level:          defaultLevel,
 		SerializerPath: DefaultSerializerConfigPath,
 		Serializer:     defaultSerializer,
 	})
 	if invalid != "" {
-		return nil, base.NewErrInvalidField(sentinels, creatorCreateMessage, id, invalid)
+		return nil, newErrInvalidField(creatorCreateMessage, id, invalid)
 	}
-	diskID, ok := base.NonEmpty(base.Field(c.config, bag, ConfigFieldDisk, DefaultDiskConfigPath, defaultDisk))
+	diskID, ok := base.NonEmpty(settings.Field(c.config, bag, ConfigFieldDisk, DefaultDiskConfigPath, defaultDisk))
 	if !ok {
-		return nil, base.NewErrInvalidField(sentinels, creatorCreateMessage, id, ConfigFieldDisk)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldDisk)
 	}
 	path, ok := base.NonEmpty(bag.Get(ConfigFieldPath))
 	if !ok || strings.Count(path, DatePlaceholder) != 1 {
-		return nil, base.NewErrInvalidField(sentinels, creatorCreateMessage, id, ConfigFieldPath)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldPath)
+	}
+	mode, ok := base.Mode(settings.Field(c.config, bag, ConfigFieldMode, DefaultModeConfigPath, defaultMode))
+	if !ok {
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldMode)
+	}
+	maxFiles, ok := settings.Field(c.config, bag, ConfigFieldMaxFiles, DefaultMaxFilesConfigPath, defaultMaxFiles).(int)
+	if !ok || maxFiles < 0 {
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldMaxFiles)
 	}
 
-	serializer, err := base.Serializer(c.serializers, sentinels, creatorCreateMessage, id, settings.Serializer)
+	serializer, err := c.serializers.Get(read.Serializer)
 	if err != nil {
-		return nil, err
+		return nil, newErrSerializer(creatorCreateMessage, id, read.Serializer, err)
 	}
-	disk, err := base.Disk(c.disks, sentinels, creatorCreateMessage, id, diskID)
+	if c.disks == nil {
+		return nil, newErrDisk(creatorCreateMessage, id, diskID, ErrMissingFactory)
+	}
+	disk, err := c.disks.Get(diskID)
 	if err != nil {
-		return nil, err
+		return nil, newErrDisk(creatorCreateMessage, id, diskID, err)
 	}
-	w := &writer{id: id, diskID: diskID, disk: disk, path: path}
+	w := &writer{id: id, diskID: diskID, disk: disk, path: path, mode: mode, maxFiles: maxFiles}
 	if err := w.rotate(creatorCreateMessage, c.clock.Now()); err != nil {
 		return nil, err
 	}
-	return base.New(id, settings.Level, settings.Channels, serializer, w, w), nil
+	return base.New(id, read.Level, read.Channels, serializer, w, w), nil
 }
 
 // creatorCreateMessage is the message of the errors returned by Create.

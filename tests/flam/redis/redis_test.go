@@ -82,37 +82,43 @@ func (failingConnection) Id() string   { return "bad" }
 func (failingConnection) Close() error { return errBoom }
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "ConnectionConfigPath", redis.ConnectionConfigPath, "flam.redis.connections")
-	testutil.Equal(t, "ConnectionCreatorGroup", redis.ConnectionCreatorGroup, "flam.redis.connections.creator")
-	testutil.Equal(t, "ErrorFieldID", redis.ErrorFieldID, "id")
-	for got, want := range map[string]string{
-		redis.ConfigFieldUsername:              "username",
-		redis.ConfigFieldPassword:              "password",
-		redis.ConfigFieldDatabase:              "database",
-		redis.ConfigFieldProtocol:              "protocol",
-		redis.ConfigFieldClientName:            "client_name",
-		redis.ConfigFieldMaxRetries:            "max_retries",
-		redis.ConfigFieldMinRetryBackoff:       "min_retry_backoff",
-		redis.ConfigFieldMaxRetryBackoff:       "max_retry_backoff",
-		redis.ConfigFieldDialTimeout:           "dial_timeout",
-		redis.ConfigFieldReadTimeout:           "read_timeout",
-		redis.ConfigFieldWriteTimeout:          "write_timeout",
-		redis.ConfigFieldContextTimeoutEnabled: "context_timeout_enabled",
-		redis.ConfigFieldReadBufferSize:        "read_buffer_size",
-		redis.ConfigFieldWriteBufferSize:       "write_buffer_size",
-		redis.ConfigFieldPoolFIFO:              "pool_fifo",
-		redis.ConfigFieldPoolSize:              "pool_size",
-		redis.ConfigFieldPoolTimeout:           "pool_timeout",
-		redis.ConfigFieldMinIdleConns:          "min_idle_conns",
-		redis.ConfigFieldMaxIdleConns:          "max_idle_conns",
-		redis.ConfigFieldMaxActiveConns:        "max_active_conns",
-		redis.ConfigFieldConnMaxIdleTime:       "conn_max_idle_time",
-		redis.ConfigFieldConnMaxLifetime:       "conn_max_lifetime",
-		redis.ConfigFieldDisableIdentity:       "disable_identity",
-		redis.ConfigFieldIdentitySuffix:        "identity_suffix",
-	} {
-		testutil.Equal(t, "ConfigField", got, want)
-	}
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "ConnectionConfigPath", redis.ConnectionConfigPath, "flam.redis.connections")
+		testutil.Equal(t, "ConnectionDefaultsConfigPath", redis.ConnectionDefaultsConfigPath, "flam.redis.defaults.connections")
+		testutil.Equal(t, "ConnectionCreatorGroup", redis.ConnectionCreatorGroup, "flam.redis.connections.creator")
+		testutil.Equal(t, "ErrorFieldID", redis.ErrorFieldID, "id")
+	})
+
+	t.Run("should declare the shared config fields", func(t *testing.T) {
+		for _, d := range []struct{ got, want string }{
+			{redis.ConfigFieldUsername, "username"},
+			{redis.ConfigFieldPassword, "password"},
+			{redis.ConfigFieldDatabase, "database"},
+			{redis.ConfigFieldProtocol, "protocol"},
+			{redis.ConfigFieldClientName, "client_name"},
+			{redis.ConfigFieldMaxRetries, "max_retries"},
+			{redis.ConfigFieldMinRetryBackoff, "min_retry_backoff"},
+			{redis.ConfigFieldMaxRetryBackoff, "max_retry_backoff"},
+			{redis.ConfigFieldDialTimeout, "dial_timeout"},
+			{redis.ConfigFieldReadTimeout, "read_timeout"},
+			{redis.ConfigFieldWriteTimeout, "write_timeout"},
+			{redis.ConfigFieldContextTimeoutEnabled, "context_timeout_enabled"},
+			{redis.ConfigFieldReadBufferSize, "read_buffer_size"},
+			{redis.ConfigFieldWriteBufferSize, "write_buffer_size"},
+			{redis.ConfigFieldPoolFIFO, "pool_fifo"},
+			{redis.ConfigFieldPoolSize, "pool_size"},
+			{redis.ConfigFieldPoolTimeout, "pool_timeout"},
+			{redis.ConfigFieldMinIdleConns, "min_idle_conns"},
+			{redis.ConfigFieldMaxIdleConns, "max_idle_conns"},
+			{redis.ConfigFieldMaxActiveConns, "max_active_conns"},
+			{redis.ConfigFieldConnMaxIdleTime, "conn_max_idle_time"},
+			{redis.ConfigFieldConnMaxLifetime, "conn_max_lifetime"},
+			{redis.ConfigFieldDisableIdentity, "disable_identity"},
+			{redis.ConfigFieldIdentitySuffix, "identity_suffix"},
+		} {
+			testutil.Equal(t, d.want, d.got, d.want)
+		}
+	})
 }
 
 func Test_NewConnection(t *testing.T) {

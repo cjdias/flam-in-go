@@ -1,7 +1,26 @@
 package middleware
 
+import "github.com/cjdias/flam-in-go/pkg/flam/rest"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.metrics.middleware"
+
+// Configuration paths of the values taken by the fields missing from a
+// middleware configuration.
+const (
+	// DefaultNamespaceConfigPath is the path of the default of
+	// [ConfigFieldNamespace], "flam" unless changed.
+	DefaultNamespaceConfigPath = rest.MiddlewareDefaultsConfigPath + ".metrics.namespace"
+
+	// DefaultBucketsConfigPath is the path of the default of
+	// [ConfigFieldBuckets], the default buckets of the Prometheus client,
+	// from 5ms to 10s, unless changed.
+	DefaultBucketsConfigPath = rest.MiddlewareDefaultsConfigPath + ".metrics.buckets"
+
+	// DefaultCodeClassConfigPath is the path of the default of
+	// [ConfigFieldCodeClass], false unless changed.
+	DefaultCodeClassConfigPath = rest.MiddlewareDefaultsConfigPath + ".metrics.code_class"
+)
 
 const (
 	// Id is the id of the middleware configured by the bundle returned
@@ -30,23 +49,6 @@ const (
 	// [LabelCode] holds the class of the status, such as "4xx", rather
 	// than the status itself, so as to reduce the number of series.
 	ConfigFieldCodeClass = "code_class"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// middleware configuration.
-const (
-	// DefaultNamespaceConfigPath is the path of the default of
-	// [ConfigFieldNamespace], "flam" unless changed.
-	DefaultNamespaceConfigPath = "flam.rest.defaults.middlewares.metrics.namespace"
-
-	// DefaultBucketsConfigPath is the path of the default of
-	// [ConfigFieldBuckets], the default buckets of the Prometheus client,
-	// from 5ms to 10s, unless changed.
-	DefaultBucketsConfigPath = "flam.rest.defaults.middlewares.metrics.buckets"
-
-	// DefaultCodeClassConfigPath is the path of the default of
-	// [ConfigFieldCodeClass], false unless changed.
-	DefaultCodeClassConfigPath = "flam.rest.defaults.middlewares.metrics.code_class"
 )
 
 // Names of the metrics, following the namespace and the "rest" subsystem.

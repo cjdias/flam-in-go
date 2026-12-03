@@ -3,6 +3,7 @@ package brokers
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -66,17 +67,12 @@ func (tel *telemetry) setup(a *testutil.App) {
 // spans waits until n spans ended in the recorder, and returns them.
 func (tel *telemetry) spans(t *testing.T, n int) []sdktrace.ReadOnlySpan {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for {
-		spans := tel.recorder.Ended()
-		if len(spans) >= n {
-			return spans
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("spans = %d, want %d", len(spans), n)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	var spans []sdktrace.ReadOnlySpan
+	testutil.Eventually(t, strconv.Itoa(n)+" ended spans", timeout, func() bool {
+		spans = tel.recorder.Ended()
+		return len(spans) >= n
+	})
+	return spans
 }
 
 // named returns the spans of the name.
@@ -220,17 +216,18 @@ var (
 )
 
 func Test_Telemetry_Redis(t *testing.T) {
-	for _, mode := range []string{brokerredis.ModePubSub, brokerredis.ModeStreams} {
-		t.Run("should propagate the trace from the publisher to the handler in the "+mode+" mode", func(t *testing.T) {
-			tel := newTelemetry()
-			b := mustCreate(t, brokerredis.Driver, container.Bag{brokerredis.ConfigFieldMode: mode}, nil, tel.setup)
-			assertPropagated(t, tel, b, "orders", "orders", "redis")
-			tel.metrics(t, publishedHeader+`flam_broker_messages_published_total{broker="main",result="success",topic="orders"} 1
+	t.Run("should propagate the trace from the publisher to the handler", func(t *testing.T) {
+		for _, mode := range []string{brokerredis.ModePubSub, brokerredis.ModeStreams} {
+			t.Run(mode+" mode", func(t *testing.T) {
+				tel := newTelemetry()
+				b := mustCreate(t, brokerredis.Driver, container.Bag{brokerredis.ConfigFieldMode: mode}, nil, tel.setup)
+				assertPropagated(t, tel, b, "orders", "orders", "redis")
+				tel.metrics(t, publishedHeader+`flam_broker_messages_published_total{broker="main",result="success",topic="orders"} 1
 `+processedHeader+`flam_broker_messages_processed_total{broker="main",result="success",topic="orders"} 1
 `, "flam_broker_messages_published_total", "flam_broker_messages_processed_total")
-		})
-	}
-
+			})
+		}
+	})
 }
 
 func Test_Telemetry_Nats(t *testing.T) {
@@ -287,20 +284,7 @@ func Test_Telemetry_Kafka(t *testing.T) {
 		b := mustCreate(t, brokerkafka.Driver, container.Bag{}, nil, tel.setup, func(a *testutil.App) {
 			testutil.NoError(t, a.Provide(func() flam.IBrokerKafkaClient { return k }))
 		})
-		k.onReader = func(*fakeReader) {
-			go func() {
-				for {
-					k.writer.mu.Lock()
-					n := len(k.writer.messages)
-					k.writer.mu.Unlock()
-					if n > 0 {
-						deliver(t, k)
-						return
-					}
-					time.Sleep(time.Millisecond)
-				}
-			}()
-		}
+		k.writer.onWrite = func() { deliver(t, k) }
 		assertPropagated(t, tel, b, "orders", "orders", "kafka")
 	})
 
@@ -364,7 +348,7 @@ flam_broker_messages_processed_total{broker="main",result="success",topic="order
 		span := tel.spans(t, 1)[0]
 		testutil.Equal(t, "status", span.Status(), sdktrace.Status{Code: codes.Error, Description: err.Error()})
 		testutil.Equal(t, "error type", attrs(span)["error.type"].AsString(), broker.ResultError)
-		testutil.Equal(t, "key", string(k.writer.messages[0].Key), "k")
+		testutil.Equal(t, "key", string(k.writer.written()[0].Key), "k")
 		tel.metrics(t, publishedHeader+`flam_broker_messages_published_total{broker="main",result="error",topic="orders"} 1
 `, "flam_broker_messages_published_total")
 	})
@@ -412,21 +396,23 @@ app_broker_messages_published_total{broker="main",result="success",topic=""} 1
 
 	t.Run("should not trace without a propagator or a tracer provider", func(t *testing.T) {
 		for _, missing := range []string{"propagator", "provider"} {
-			tel := newTelemetry()
-			if missing == "propagator" {
-				tel.propagator = nil
-			} else {
-				tel.provider = nil
-			}
-			tel.registry = nil
-			s := natsServer(t, nil)
-			b := mustCreate(t, brokernats.Driver, container.Bag{brokernats.ConfigFieldURL: s.ClientURL()}, nil, tel.setup)
-			handler, ch := tracing(nil)
-			_, err := b.Subscribe(ctx, "orders", handler)
-			testutil.NoError(t, err)
-			testutil.NoError(t, b.Publish(ctx, "orders", nil, nil))
-			testutil.Equal(t, missing+" headers", nextTraced(t, ch).msg.Headers(), map[string]string{})
-			testutil.Equal(t, missing+" spans", len(tel.recorder.Ended()), 0)
+			t.Run("no "+missing, func(t *testing.T) {
+				tel := newTelemetry()
+				if missing == "propagator" {
+					tel.propagator = nil
+				} else {
+					tel.provider = nil
+				}
+				tel.registry = nil
+				s := natsServer(t, nil)
+				b := mustCreate(t, brokernats.Driver, container.Bag{brokernats.ConfigFieldURL: s.ClientURL()}, nil, tel.setup)
+				handler, ch := tracing(nil)
+				_, err := b.Subscribe(ctx, "orders", handler)
+				testutil.NoError(t, err)
+				testutil.NoError(t, b.Publish(ctx, "orders", nil, nil))
+				testutil.Equal(t, "headers", nextTraced(t, ch).msg.Headers(), map[string]string{})
+				testutil.Equal(t, "spans", len(tel.recorder.Ended()), 0)
+			})
 		}
 	})
 
@@ -441,44 +427,62 @@ app_broker_messages_published_total{broker="main",result="success",topic=""} 1
 `, "flam_broker_messages_published_total")
 	})
 
-	for driver, fields := range map[string]container.Bag{
-		brokerredis.Driver: {},
-		brokernats.Driver:  {brokernats.ConfigFieldURL: "nats://127.0.0.1:1"},
-		brokerkafka.Driver: {},
-	} {
-		t.Run("should refuse the invalid telemetry fields of "+driver, func(t *testing.T) {
-			for field, value := range map[string]any{
-				broker.ConfigFieldTracing:    "yes",
-				broker.ConfigFieldMetrics:    1,
-				broker.ConfigFieldNamespace:  1,
-				broker.ConfigFieldTopicLabel: "no",
-			} {
-				bag := container.Bag{field: value}
-				for k, v := range fields {
+	drivers := []struct {
+		name   string
+		driver string
+		fields container.Bag
+	}{
+		{"redis", brokerredis.Driver, container.Bag{}},
+		{"nats", brokernats.Driver, container.Bag{brokernats.ConfigFieldURL: "nats://127.0.0.1:1"}},
+		{"kafka", brokerkafka.Driver, container.Bag{}},
+	}
+
+	t.Run("should refuse the invalid telemetry fields", func(t *testing.T) {
+		for _, d := range drivers {
+			t.Run(d.name, func(t *testing.T) {
+				for _, tc := range []struct {
+					name  string
+					field string
+					value any
+				}{
+					{"non-boolean tracing", broker.ConfigFieldTracing, "yes"},
+					{"non-boolean metrics", broker.ConfigFieldMetrics, 1},
+					{"non-string namespace", broker.ConfigFieldNamespace, 1},
+					{"non-boolean topic label", broker.ConfigFieldTopicLabel, "no"},
+				} {
+					t.Run(tc.name, func(t *testing.T) {
+						bag := container.Bag{tc.field: tc.value}
+						for k, v := range d.fields {
+							bag[k] = v
+						}
+						_, err := create(t, d.driver, bag, nil)
+						var e *flam.Error
+						if !errors.As(errors.Unwrap(err), &e) {
+							t.Fatalf("Get() = %v, want a *flam.Error", err)
+						}
+						testutil.Context(t, e, map[string]any{"id": "main", "field": tc.field})
+					})
+				}
+			})
+		}
+	})
+
+	t.Run("should fail to register the metrics of an invalid namespace", func(t *testing.T) {
+		for _, d := range drivers {
+			t.Run(d.name, func(t *testing.T) {
+				bag := container.Bag{broker.ConfigFieldNamespace: "\xff"}
+				for k, v := range d.fields {
 					bag[k] = v
 				}
-				_, err := create(t, driver, bag, nil)
+				_, err := create(t, d.driver, bag, nil, newTelemetry().setup)
 				var e *flam.Error
-				if !errors.As(errors.Unwrap(err), &e) {
-					t.Fatalf("%s: Get() = %v, want a *flam.Error", field, err)
+				if !errors.Is(err, broker.ErrRegister) || !errors.As(errors.Unwrap(err), &e) {
+					t.Fatalf("Get() = %v, want ErrRegister", err)
 				}
-				testutil.Context(t, e, map[string]any{"id": "main", "field": field})
-			}
-		})
-
-		t.Run("should fail to register the metrics of an invalid namespace with "+driver, func(t *testing.T) {
-			bag := container.Bag{broker.ConfigFieldNamespace: "\xff"}
-			for k, v := range fields {
-				bag[k] = v
-			}
-			_, err := create(t, driver, bag, nil, newTelemetry().setup)
-			var e *flam.Error
-			if !errors.Is(err, broker.ErrRegister) || !errors.As(errors.Unwrap(err), &e) {
-				t.Fatalf("Get() = %v, want ErrRegister", err)
-			}
-			testutil.Context(t, e, map[string]any{"id": "main"})
-		})
-	}
+				testutil.Context(t, e, map[string]any{"id": "main"})
+			})
+		}
+	})
 
 	t.Run("should unregister the metrics registered when one cannot be", func(t *testing.T) {
 		tel := newTelemetry()

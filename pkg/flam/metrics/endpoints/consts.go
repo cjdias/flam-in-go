@@ -8,15 +8,15 @@ const bundleId = "flam.metrics.endpoints"
 const (
 	// GroupConfigPath is the configuration path of the group of the
 	// servers serving the endpoint, "metrics" unless set.
-	GroupConfigPath = "flam.metrics.endpoint.group"
+	GroupConfigPath = bundleId + ".group"
 
 	// PathConfigPath is the configuration path of the path of the
 	// endpoint, served to the GET requests, "/metrics" unless set.
-	PathConfigPath = "flam.metrics.endpoint.path"
+	PathConfigPath = bundleId + ".path"
 
 	// IdConfigPath is the configuration path of the id of the endpoint,
 	// a whole number, 0 unless set.
-	IdConfigPath = "flam.metrics.endpoint.id"
+	IdConfigPath = bundleId + ".id"
 )
 
 // Defaults of the endpoint configuration.

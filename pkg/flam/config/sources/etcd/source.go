@@ -87,10 +87,10 @@ func (s *source) load(
 
 	response, err := s.client.Get(ctx, s.key, options...)
 	if err != nil {
-		return nil, nil, newErrKey(ErrRequest, message, s.Id(), s.key, err)
+		return nil, nil, newErrRequest(message, s.Id(), s.key, err)
 	}
 	if !s.recursive && len(response.Kvs) == 0 {
-		return nil, nil, newErrKey(ErrMissingKey, message, s.Id(), s.key, nil)
+		return nil, nil, newErrMissingKey(message, s.Id(), s.key)
 	}
 	stamp := &sourceStamp{count: len(response.Kvs)}
 	for _, kv := range response.Kvs {
@@ -120,8 +120,7 @@ func (s *source) parse(
 ) (flam.IBag, error) {
 	values, err := s.parser.Parse(bytes.NewReader(kv.Value))
 	if err != nil {
-		return nil, newErrKey(ErrParse, message, s.Id(), string(kv.Key), err).
-			With(ErrorFieldParser, s.parserID)
+		return nil, newErrParse(message, s.Id(), string(kv.Key), s.parserID, err)
 	}
 	return values, nil
 }
@@ -154,7 +153,7 @@ func (s *source) tree(
 			_, err = values.Merge(path, document)
 		}
 		if err != nil {
-			return nil, newErrKey(ErrTree, message, s.Id(), string(kv.Key), err)
+			return nil, newErrTree(message, s.Id(), string(kv.Key), err)
 		}
 	}
 	return values, nil

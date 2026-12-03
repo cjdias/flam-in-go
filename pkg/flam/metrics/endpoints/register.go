@@ -60,7 +60,7 @@ func (r *register) Register(
 	router flam.IRestRouter,
 ) error {
 	if r.gatherer == nil {
-		return newErrRegister(ErrMissingGatherer, registerRegisterMessage)
+		return newErrMissingGatherer(registerRegisterMessage)
 	}
 	return router.Handle(flam.RestEndpoint{
 		Id:      r.id,

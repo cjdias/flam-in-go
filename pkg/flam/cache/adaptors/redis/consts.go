@@ -1,7 +1,17 @@
 package redis
 
+import "github.com/cjdias/flam-in-go/pkg/flam/cache"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.cache.adaptors.redis"
+
+// Configuration paths of the values taken by the fields missing from an
+// adaptor configuration.
+const (
+	// DefaultConnectionConfigPath is the path of the default of
+	// [ConfigFieldConnection], unset unless configured.
+	DefaultConnectionConfigPath = cache.AdaptorDefaultsConfigPath + ".redis.connection"
+)
 
 // Driver is the driver name of the redis adaptors, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -16,14 +26,6 @@ const (
 	// of the adaptor, in the
 	// [github.com/cjdias/flam-in-go/pkg/flam.IRedisConnectionFactory].
 	ConfigFieldConnection = "connection"
-)
-
-// Configuration paths of the values taken by the fields missing from an
-// adaptor configuration.
-const (
-	// DefaultConnectionConfigPath is the path of the default of
-	// [ConfigFieldConnection], unset unless configured.
-	DefaultConnectionConfigPath = "flam.cache.defaults.adaptors.redis.connection"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator and

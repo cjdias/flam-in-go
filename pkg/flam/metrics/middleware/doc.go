@@ -25,10 +25,11 @@
 // [ConfigFieldCodeClass], or [CodePanic] for a handler that panicked
 // before writing a response, whose panic then goes on.
 //
-// The middlewares of the same namespace share their metrics, of the
-// buckets of the first one created, so that their requests are measured
-// together: configure another namespace for the middlewares whose metrics
-// must be told apart.
+// The middlewares of the same namespace share their metrics, so that their
+// requests are measured together, and must then have the same buckets, the
+// creation of a middleware of other buckets failing with [ErrRegister]:
+// configure another namespace for the middlewares whose metrics must be
+// told apart.
 // List the middleware first among the middlewares of a server to measure
 // the time they take too, after the envelope middleware of
 // [github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares/envelope] to

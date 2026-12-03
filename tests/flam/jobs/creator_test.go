@@ -29,26 +29,32 @@ func assertCause(t *testing.T, err error, sentinel error, ctx map[string]any) {
 
 func Test_Creator(t *testing.T) {
 	t.Run("should refuse the invalid fields", func(t *testing.T) {
-		for field, value := range map[string]any{
-			jobs.ConfigFieldConnection:  "",
-			jobs.ConfigFieldProcess:     "",
-			jobs.ConfigFieldTopic:       1,
-			jobs.ConfigFieldPoll:        "0s",
-			jobs.ConfigFieldConcurrency: 0,
-			jobs.ConfigFieldLease:       "-1s",
-			jobs.ConfigFieldBackoff:     "x",
-			jobs.ConfigFieldMaxBackoff:  "1ms",
-			jobs.ConfigFieldMaxAttempts: 0,
-			jobs.ConfigFieldRetention:   "-1s",
-			jobs.ConfigFieldCleanup:     "0s",
-			jobs.ConfigFieldStopTimeout: true,
-			jobs.ConfigFieldLocking:     "other",
-			jobs.ConfigFieldMigrate:     "yes",
-			jobs.ConfigFieldBroker:      1,
+		for _, tc := range []struct {
+			name  string
+			field string
+			value any
+		}{
+			{"empty connection", jobs.ConfigFieldConnection, ""},
+			{"empty process", jobs.ConfigFieldProcess, ""},
+			{"non-string topic", jobs.ConfigFieldTopic, 1},
+			{"zero poll", jobs.ConfigFieldPoll, "0s"},
+			{"zero concurrency", jobs.ConfigFieldConcurrency, 0},
+			{"negative lease", jobs.ConfigFieldLease, "-1s"},
+			{"unparsable backoff", jobs.ConfigFieldBackoff, "x"},
+			{"max backoff under the backoff", jobs.ConfigFieldMaxBackoff, "1ms"},
+			{"zero max attempts", jobs.ConfigFieldMaxAttempts, 0},
+			{"negative retention", jobs.ConfigFieldRetention, "-1s"},
+			{"zero cleanup", jobs.ConfigFieldCleanup, "0s"},
+			{"non-duration stop timeout", jobs.ConfigFieldStopTimeout, true},
+			{"unknown locking", jobs.ConfigFieldLocking, "other"},
+			{"non-boolean migrate", jobs.ConfigFieldMigrate, "yes"},
+			{"non-string broker", jobs.ConfigFieldBroker, 1},
 		} {
-			e := newEnv(t, options{queue: container.Bag{field: value}})
-			_, err := e.queues(t).Get("main")
-			assertCause(t, errors.Unwrap(err), jobs.ErrInvalidField, map[string]any{"id": "main", "field": field})
+			t.Run(tc.name, func(t *testing.T) {
+				e := newEnv(t, options{queue: container.Bag{tc.field: tc.value}})
+				_, err := e.queues(t).Get("main")
+				assertCause(t, errors.Unwrap(err), jobs.ErrInvalidField, map[string]any{"id": "main", "field": tc.field})
+			})
 		}
 	})
 

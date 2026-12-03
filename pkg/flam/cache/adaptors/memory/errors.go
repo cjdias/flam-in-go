@@ -55,31 +55,81 @@ func newErrInvalidField(
 		With(ErrorFieldField, field)
 }
 
-// newErrJoined returns the error wrapping the sentinel, joined with the
-// error of a factory, with the message and the ErrorFieldID context field
-// and the field of the id taken from the factory.
-func newErrJoined(
-	sentinel error,
+// newErrSerializer returns the error wrapping ErrSerializer, joined with
+// the cause, the error of the serializer factory, with the message and the
+// ErrorFieldID and ErrorFieldSerializer context fields.
+func newErrSerializer(
 	message string,
 	id string,
-	field string,
-	value string,
-	err error,
+	serializerID string,
+	cause error,
 ) *flam.Error {
-	return flam.NewWrappedError(fmt.Errorf("%w: %w", sentinel, err), message).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrSerializer, cause), message).
 		With(ErrorFieldID, id).
-		With(field, value)
+		With(ErrorFieldSerializer, serializerID)
 }
 
-// newErrNil returns the error wrapping the sentinel of a nil argument, of
-// an invalid ttl or of a missing clock, with the message and the
+// newErrKeyGenerator returns the error wrapping ErrKeyGenerator, joined
+// with the cause, the error of the key generator factory, with the message
+// and the ErrorFieldID and ErrorFieldKeyGenerator context fields.
+func newErrKeyGenerator(
+	message string,
+	id string,
+	keyGeneratorID string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrKeyGenerator, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKeyGenerator, keyGeneratorID)
+}
+
+// newErrClock returns the error wrapping ErrClock with the message and the
 // ErrorFieldID context field.
-func newErrNil(
-	sentinel error,
+func newErrClock(
 	message string,
 	id string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrClock, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrNilKeyGenerator returns the error wrapping ErrNilKeyGenerator with
+// the message and the ErrorFieldID context field.
+func newErrNilKeyGenerator(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilKeyGenerator, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrNilSerializer returns the error wrapping ErrNilSerializer with the
+// message and the ErrorFieldID context field.
+func newErrNilSerializer(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilSerializer, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrNilClock returns the error wrapping ErrNilClock with the message
+// and the ErrorFieldID context field.
+func newErrNilClock(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilClock, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrInvalidTTL returns the error wrapping ErrInvalidTTL with the
+// message and the ErrorFieldID context field.
+func newErrInvalidTTL(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidTTL, message).
 		With(ErrorFieldID, id)
 }
 

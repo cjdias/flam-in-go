@@ -1,7 +1,17 @@
 package bodylimit
 
+import "github.com/cjdias/flam-in-go/pkg/flam/rest"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.rest.middlewares.bodylimit"
+
+// Configuration paths of the values taken by the fields missing from a
+// middleware configuration.
+const (
+	// DefaultMaxBytesConfigPath is the path of the default of
+	// [ConfigFieldMaxBytes], 1048576, 1 MiB, unless changed.
+	DefaultMaxBytesConfigPath = rest.MiddlewareDefaultsConfigPath + ".bodylimit.max_bytes"
+)
 
 const (
 	// Id is the id of the middleware configured by the bundle returned
@@ -19,14 +29,6 @@ const (
 	// ConfigFieldMaxBytes is the field holding the int maximum number of
 	// bytes of the body of a request, more than 0.
 	ConfigFieldMaxBytes = "max_bytes"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// middleware configuration.
-const (
-	// DefaultMaxBytesConfigPath is the path of the default of
-	// [ConfigFieldMaxBytes], 1048576, 1 MiB, unless changed.
-	DefaultMaxBytesConfigPath = "flam.rest.defaults.middlewares.bodylimit.max_bytes"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.

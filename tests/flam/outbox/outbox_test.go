@@ -20,45 +20,53 @@ import (
 )
 
 func Test_Declarations(t *testing.T) {
-	for _, pair := range [][2]string{
-		{outbox.RelayConfigPath, "flam.outbox.relays"},
-		{outbox.ConfigFieldConnection, "connection"},
-		{outbox.ConfigFieldBroker, "broker"},
-		{outbox.ConfigFieldProcess, "process"},
-		{outbox.ConfigFieldPoll, "poll"},
-		{outbox.ConfigFieldBatch, "batch"},
-		{outbox.ConfigFieldLease, "lease"},
-		{outbox.ConfigFieldBackoff, "backoff"},
-		{outbox.ConfigFieldMaxBackoff, "max_backoff"},
-		{outbox.ConfigFieldDelete, "delete"},
-		{outbox.ConfigFieldRetention, "retention"},
-		{outbox.ConfigFieldCleanup, "cleanup"},
-		{outbox.ConfigFieldMigrate, "migrate"},
-		{outbox.DefaultConnectionConfigPath, "flam.outbox.defaults.relays.connection"},
-		{outbox.DefaultBrokerConfigPath, "flam.outbox.defaults.relays.broker"},
-		{outbox.DefaultPollConfigPath, "flam.outbox.defaults.relays.poll"},
-		{outbox.DefaultBatchConfigPath, "flam.outbox.defaults.relays.batch"},
-		{outbox.DefaultLeaseConfigPath, "flam.outbox.defaults.relays.lease"},
-		{outbox.DefaultBackoffConfigPath, "flam.outbox.defaults.relays.backoff"},
-		{outbox.DefaultMaxBackoffConfigPath, "flam.outbox.defaults.relays.max_backoff"},
-		{outbox.DefaultDeleteConfigPath, "flam.outbox.defaults.relays.delete"},
-		{outbox.DefaultRetentionConfigPath, "flam.outbox.defaults.relays.retention"},
-		{outbox.DefaultCleanupConfigPath, "flam.outbox.defaults.relays.cleanup"},
-		{outbox.DefaultMigrateConfigPath, "flam.outbox.defaults.relays.migrate"},
-		{outbox.Table, "flam_outbox"},
-		{outbox.LogChannel, "flam.outbox"},
-		{outbox.ErrorFieldID, "id"},
-		{outbox.ErrorFieldField, "field"},
-		{outbox.ErrorFieldConnection, "connection"},
-		{outbox.ErrorFieldBroker, "broker"},
-		{outbox.ErrorFieldTopic, "topic"},
-		{outbox.ErrorFieldMessage, "message"},
-	} {
-		if pair[0] != pair[1] {
-			t.Errorf("constant = %q, want %q", pair[0], pair[1])
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, pair := range [][2]string{
+			{outbox.RelayConfigPath, "flam.outbox.relays"},
+			{outbox.RelayDefaultsConfigPath, "flam.outbox.defaults.relays"},
+			{outbox.ConfigFieldConnection, "connection"},
+			{outbox.ConfigFieldBroker, "broker"},
+			{outbox.ConfigFieldProcess, "process"},
+			{outbox.ConfigFieldPoll, "poll"},
+			{outbox.ConfigFieldBatch, "batch"},
+			{outbox.ConfigFieldLease, "lease"},
+			{outbox.ConfigFieldBackoff, "backoff"},
+			{outbox.ConfigFieldMaxBackoff, "max_backoff"},
+			{outbox.ConfigFieldDelete, "delete"},
+			{outbox.ConfigFieldRetention, "retention"},
+			{outbox.ConfigFieldCleanup, "cleanup"},
+			{outbox.ConfigFieldMigrate, "migrate"},
+			{outbox.ConfigFieldStopTimeout, "stop_timeout"},
+			{outbox.DefaultConnectionConfigPath, "flam.outbox.defaults.relays.connection"},
+			{outbox.DefaultBrokerConfigPath, "flam.outbox.defaults.relays.broker"},
+			{outbox.DefaultPollConfigPath, "flam.outbox.defaults.relays.poll"},
+			{outbox.DefaultBatchConfigPath, "flam.outbox.defaults.relays.batch"},
+			{outbox.DefaultLeaseConfigPath, "flam.outbox.defaults.relays.lease"},
+			{outbox.DefaultBackoffConfigPath, "flam.outbox.defaults.relays.backoff"},
+			{outbox.DefaultMaxBackoffConfigPath, "flam.outbox.defaults.relays.max_backoff"},
+			{outbox.DefaultDeleteConfigPath, "flam.outbox.defaults.relays.delete"},
+			{outbox.DefaultRetentionConfigPath, "flam.outbox.defaults.relays.retention"},
+			{outbox.DefaultCleanupConfigPath, "flam.outbox.defaults.relays.cleanup"},
+			{outbox.DefaultMigrateConfigPath, "flam.outbox.defaults.relays.migrate"},
+			{outbox.DefaultStopTimeoutConfigPath, "flam.outbox.defaults.relays.stop_timeout"},
+			{outbox.Table, "flam_outbox"},
+			{outbox.LogChannel, "flam.outbox"},
+			{outbox.ErrorFieldID, "id"},
+			{outbox.ErrorFieldField, "field"},
+			{outbox.ErrorFieldConnection, "connection"},
+			{outbox.ErrorFieldBroker, "broker"},
+			{outbox.ErrorFieldTopic, "topic"},
+			{outbox.ErrorFieldMessage, "message"},
+		} {
+			if pair[0] != pair[1] {
+				t.Errorf("constant = %q, want %q", pair[0], pair[1])
+			}
 		}
-	}
-	testutil.Equal(t, "TableName()", outbox.Row{}.TableName(), "flam_outbox")
+	})
+
+	t.Run("should name the outbox table", func(t *testing.T) {
+		testutil.Equal(t, "TableName()", outbox.Row{}.TableName(), "flam_outbox")
+	})
 }
 
 // assertCause fails the test unless err wraps the sentinel and holds the
@@ -111,26 +119,33 @@ func Test_Bundle(t *testing.T) {
 	})
 
 	t.Run("should refuse the invalid fields", func(t *testing.T) {
-		for field, value := range map[string]any{
-			outbox.ConfigFieldConnection: "",
-			outbox.ConfigFieldBroker:     "",
-			outbox.ConfigFieldProcess:    1,
-			outbox.ConfigFieldPoll:       "0s",
-			outbox.ConfigFieldBatch:      0,
-			outbox.ConfigFieldLease:      "x",
-			outbox.ConfigFieldBackoff:    "-1s",
-			outbox.ConfigFieldMaxBackoff: "1ms",
-			outbox.ConfigFieldDelete:     "yes",
-			outbox.ConfigFieldRetention:  "-1s",
-			outbox.ConfigFieldCleanup:    "0s",
-			outbox.ConfigFieldMigrate:    1,
+		for _, tc := range []struct {
+			name  string
+			field string
+			value any
+		}{
+			{"empty connection", outbox.ConfigFieldConnection, ""},
+			{"empty broker", outbox.ConfigFieldBroker, ""},
+			{"non-string process", outbox.ConfigFieldProcess, 1},
+			{"zero poll", outbox.ConfigFieldPoll, "0s"},
+			{"zero batch", outbox.ConfigFieldBatch, 0},
+			{"unparsable lease", outbox.ConfigFieldLease, "x"},
+			{"negative backoff", outbox.ConfigFieldBackoff, "-1s"},
+			{"max backoff under the backoff", outbox.ConfigFieldMaxBackoff, "1ms"},
+			{"non-boolean delete", outbox.ConfigFieldDelete, "yes"},
+			{"negative retention", outbox.ConfigFieldRetention, "-1s"},
+			{"zero cleanup", outbox.ConfigFieldCleanup, "0s"},
+			{"non-boolean migrate", outbox.ConfigFieldMigrate, 1},
+			{"negative stop timeout", outbox.ConfigFieldStopTimeout, "-1s"},
 		} {
-			e := newEnv(t, options{relay: container.Bag{field: value}})
-			_, err := processes(e.app)
-			assertCause(t, err, outbox.ErrInvalidField, map[string]any{"id": "main", "field": field})
-			if !strings.HasSuffix(err.Error(), "unable to create outbox relay: invalid outbox relay field") {
-				t.Errorf("error = %v", err)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				e := newEnv(t, options{relay: container.Bag{tc.field: tc.value}})
+				_, err := processes(e.app)
+				assertCause(t, err, outbox.ErrInvalidField, map[string]any{"id": "main", "field": tc.field})
+				if !strings.HasSuffix(err.Error(), "unable to create outbox relay: invalid outbox relay field") {
+					t.Errorf("error = %v", err)
+				}
+			})
 		}
 	})
 
@@ -250,17 +265,49 @@ func Test_Migrate(t *testing.T) {
 		testutil.NoError(t, e.conn.Exec("CREATE VIEW flam_outbox AS SELECT 1 AS id").Error)
 		assertCause(t, outbox.Migrate(e.conn.Gorm()), outbox.ErrMigrate, map[string]any{})
 	})
+
+	t.Run("should index the topic, the send time and the id, replacing the index of the topic alone", func(t *testing.T) {
+		e := newEnv(t, options{})
+		testutil.NoError(t, e.conn.Exec("CREATE TABLE flam_outbox (id integer PRIMARY KEY, topic text)").Error)
+		testutil.NoError(t, e.conn.Exec("CREATE INDEX idx_flam_outbox_topic ON flam_outbox (topic)").Error)
+		testutil.NoError(t, outbox.Migrate(e.conn.Gorm()))
+		testutil.NoError(t, outbox.Migrate(e.conn.Gorm()))
+
+		var columns []string
+		testutil.NoError(t, e.conn.Raw("SELECT name FROM pragma_index_info('idx_flam_outbox_topic_sent') ORDER BY seqno").
+			Scan(&columns).Error)
+		testutil.Equal(t, "columns", columns, []string{"topic", "sent_at", "id"})
+		testutil.Equal(t, "former index", e.conn.Migrator().HasIndex(&outbox.Row{}, "idx_flam_outbox_topic"), false)
+	})
+
+	t.Run("should fail when the former index cannot be dropped", func(t *testing.T) {
+		e := newEnv(t, options{})
+		testutil.NoError(t, outbox.Migrate(e.conn.Gorm()))
+		testutil.NoError(t, e.conn.Exec("CREATE INDEX idx_flam_outbox_topic ON flam_outbox (topic)").Error)
+		testutil.NoError(t, e.conn.Gorm().Callback().Raw().Before("gorm:raw").Register("fail", func(db *gorm.DB) {
+			if strings.HasPrefix(db.Statement.SQL.String(), "DROP INDEX") {
+				_ = db.AddError(errors.New("boom"))
+			}
+		}))
+		assertCause(t, outbox.Migrate(e.conn.Gorm()), outbox.ErrMigrate, map[string]any{})
+	})
 }
 
 func Test_NewMigration(t *testing.T) {
-	e := newEnv(t, options{})
-	m := outbox.NewMigration("001", "main")
-	testutil.Equal(t, "Id()", m.Id(), "001")
-	testutil.Equal(t, "Group()", m.Group(), "main")
-	testutil.Equal(t, "Dependencies()", m.Dependencies(), []string(nil))
-	testutil.Equal(t, "Description()", m.Description(), "create the flam_outbox table")
-	testutil.NoError(t, m.Up(e.conn))
-	testutil.Equal(t, "HasTable()", e.conn.Migrator().HasTable(outbox.Table), true)
-	testutil.NoError(t, m.Down(e.conn))
-	testutil.Equal(t, "HasTable()", e.conn.Migrator().HasTable(outbox.Table), false)
+	t.Run("should describe the migration", func(t *testing.T) {
+		m := outbox.NewMigration("001", "main")
+		testutil.Equal(t, "Id()", m.Id(), "001")
+		testutil.Equal(t, "Group()", m.Group(), "main")
+		testutil.Equal(t, "Dependencies()", m.Dependencies(), []string(nil))
+		testutil.Equal(t, "Description()", m.Description(), "create the flam_outbox table")
+	})
+
+	t.Run("should create and drop the table", func(t *testing.T) {
+		e := newEnv(t, options{})
+		m := outbox.NewMigration("001", "main")
+		testutil.NoError(t, m.Up(e.conn))
+		testutil.Equal(t, "HasTable()", e.conn.Migrator().HasTable(outbox.Table), true)
+		testutil.NoError(t, m.Down(e.conn))
+		testutil.Equal(t, "HasTable()", e.conn.Migrator().HasTable(outbox.Table), false)
+	})
 }

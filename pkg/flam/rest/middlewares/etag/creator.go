@@ -49,11 +49,11 @@ func (c *creator) Create(
 
 	maxSize, ok := settings.Field(c.config, bag, ConfigFieldMaxSize, DefaultMaxSizeConfigPath, defaultMaxSize).(int)
 	if !ok || maxSize < 1 {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldMaxSize)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldMaxSize)
 	}
 	strong, ok := settings.Field(c.config, bag, ConfigFieldStrong, DefaultStrongConfigPath, defaultStrong).(bool)
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldStrong)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldStrong)
 	}
 
 	return &middleware{

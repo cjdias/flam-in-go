@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -199,20 +198,26 @@ func Test_Creator(t *testing.T) {
 		testutil.Equal(t, "stdout", read(), "2026-11-02T09:43:00.000+0000 [INFO] m\n")
 	})
 
-	for name, fields := range map[string]container.Bag{
-		"level":      {console.ConfigFieldLevel: 9},
-		"channels":   {console.ConfigFieldChannels: 1},
-		"serializer": {console.ConfigFieldSerializer: ""},
-		"output":     {console.ConfigFieldOutput: "file"},
-		"output ":    {console.ConfigFieldOutput: 1},
-	} {
-		t.Run("should refuse an invalid "+name, func(t *testing.T) {
-			_, err := creator(t, newApp(t, nil, console.NewBundle())).Create(streamConfig(fields))
-			testutil.Error(t, err, console.ErrInvalidField,
-				"unable to create console log stream: invalid console log stream field",
-				map[string]any{console.ErrorFieldID: "s", console.ErrorFieldField: strings.TrimSpace(name)})
-		})
-	}
+	t.Run("should refuse an invalid field", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			field  string
+			fields container.Bag
+		}{
+			{"level out of range", "level", container.Bag{console.ConfigFieldLevel: 9}},
+			{"channels not a list", "channels", container.Bag{console.ConfigFieldChannels: 1}},
+			{"empty serializer", "serializer", container.Bag{console.ConfigFieldSerializer: ""}},
+			{"unknown output", "output", container.Bag{console.ConfigFieldOutput: "file"}},
+			{"output not a string", "output", container.Bag{console.ConfigFieldOutput: 1}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := creator(t, newApp(t, nil, console.NewBundle())).Create(streamConfig(tc.fields))
+				testutil.Error(t, err, console.ErrInvalidField,
+					"unable to create console log stream: invalid console log stream field",
+					map[string]any{console.ErrorFieldID: "s", console.ErrorFieldField: tc.field})
+			})
+		}
+	})
 
 	t.Run("should fail for an unknown serializer", func(t *testing.T) {
 		_, err := creator(t, newApp(t, nil, console.NewBundle())).Create(

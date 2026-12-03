@@ -260,18 +260,23 @@ func Test_Provider(t *testing.T) {
 		testutil.Equal(t, "exported", names, []string{"work"})
 		testutil.Equal(t, "shutdowns", shutdowns, 1)
 		attrs := attributes(mem.last(t))
-		for key, want := range map[attribute.Key]attribute.Value{
-			"service.name":                attribute.StringValue("api"),
-			"service.version":             attribute.StringValue("1.2.0"),
-			"team":                        attribute.StringValue("core"),
-			"replicas":                    attribute.IntValue(3),
-			"shard":                       attribute.Int64Value(4),
-			"weight":                      attribute.Float64Value(0.5),
-			"canary":                      attribute.BoolValue(true),
-			"deployment.environment.name": attribute.StringValue("production"),
-			"telemetry.sdk.name":          attribute.StringValue("opentelemetry"),
+		for _, tc := range []struct {
+			key  attribute.Key
+			want attribute.Value
+		}{
+			{"service.name", attribute.StringValue("api")},
+			{"service.version", attribute.StringValue("1.2.0")},
+			{"team", attribute.StringValue("core")},
+			{"replicas", attribute.IntValue(3)},
+			{"shard", attribute.Int64Value(4)},
+			{"weight", attribute.Float64Value(0.5)},
+			{"canary", attribute.BoolValue(true)},
+			{"deployment.environment.name", attribute.StringValue("production")},
+			{"telemetry.sdk.name", attribute.StringValue("opentelemetry")},
 		} {
-			testutil.Equal(t, string(key), attrs[key], want)
+			t.Run(string(tc.key), func(t *testing.T) {
+				testutil.Equal(t, "attribute", attrs[tc.key], tc.want)
+			})
 		}
 	})
 
@@ -303,27 +308,30 @@ func Test_Provider(t *testing.T) {
 	})
 
 	t.Run("should sample as configured", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name   string
 			values map[string]any
 			root   bool
 			child  bool
 		}{
-			"never":                  {map[string]any{tracing.SamplerConfigPath: tracing.SamplerNever}, false, true},
-			"never, not parent":      {map[string]any{tracing.SamplerConfigPath: tracing.SamplerNever, tracing.SamplerParentBasedConfigPath: false}, false, false},
-			"always, not parent":     {map[string]any{tracing.SamplerParentBasedConfigPath: false}, true, true},
-			"ratio 0":                {map[string]any{tracing.SamplerConfigPath: tracing.SamplerRatio, tracing.SamplerRatioConfigPath: 0}, false, true},
-			"ratio 1":                {map[string]any{tracing.SamplerConfigPath: tracing.SamplerRatio, tracing.SamplerRatioConfigPath: 1.0}, true, true},
-			"ratio default":          {map[string]any{tracing.SamplerConfigPath: tracing.SamplerRatio}, true, true},
-			"ratio 0, not parent":    {map[string]any{tracing.SamplerConfigPath: tracing.SamplerRatio, tracing.SamplerRatioConfigPath: 0, tracing.SamplerParentBasedConfigPath: false}, false, false},
-			"always explicitly set":  {map[string]any{tracing.SamplerConfigPath: tracing.SamplerAlways}, true, true},
-			"ratio 1, parent based":  {map[string]any{tracing.SamplerConfigPath: tracing.SamplerRatio, tracing.SamplerRatioConfigPath: 1}, true, true},
-			"always, parent default": {map[string]any{}, true, true},
+			{"always, parent default", map[string]any{}, true, true},
+			{"always explicitly set", map[string]any{tracing.SamplerConfigPath: tracing.SamplerAlways}, true, true},
+			{"always, not parent", map[string]any{tracing.SamplerParentBasedConfigPath: false}, true, true},
+			{"never", map[string]any{tracing.SamplerConfigPath: tracing.SamplerNever}, false, true},
+			{"never, not parent", map[string]any{tracing.SamplerConfigPath: tracing.SamplerNever, tracing.SamplerParentBasedConfigPath: false}, false, false},
+			{"ratio default", map[string]any{tracing.SamplerConfigPath: tracing.SamplerRatio}, true, true},
+			{"ratio 0", map[string]any{tracing.SamplerConfigPath: tracing.SamplerRatio, tracing.SamplerRatioConfigPath: 0}, false, true},
+			{"ratio 0, not parent", map[string]any{tracing.SamplerConfigPath: tracing.SamplerRatio, tracing.SamplerRatioConfigPath: 0, tracing.SamplerParentBasedConfigPath: false}, false, false},
+			{"ratio 1", map[string]any{tracing.SamplerConfigPath: tracing.SamplerRatio, tracing.SamplerRatioConfigPath: 1.0}, true, true},
+			{"ratio 1, parent based", map[string]any{tracing.SamplerConfigPath: tracing.SamplerRatio, tracing.SamplerRatioConfigPath: 1}, true, true},
 		} {
-			app, _ := newApp(t, tc.values)
-			p := sdkProvider(t, app)
-			testutil.Equal(t, name+" root", spanOf(p, context.Background(), "root").IsSampled(), tc.root)
-			testutil.Equal(t, name+" child", spanOf(p, remote(true), "child").IsSampled(), tc.child)
-			testutil.NoError(t, closeApp(app))
+			t.Run(tc.name, func(t *testing.T) {
+				app, _ := newApp(t, tc.values)
+				p := sdkProvider(t, app)
+				testutil.Equal(t, "root sampled", spanOf(p, context.Background(), "root").IsSampled(), tc.root)
+				testutil.Equal(t, "child sampled", spanOf(p, remote(true), "child").IsSampled(), tc.child)
+				testutil.NoError(t, closeApp(app))
+			})
 		}
 	})
 
@@ -341,52 +349,70 @@ func Test_Provider(t *testing.T) {
 	})
 
 	t.Run("should fail on an invalid field", func(t *testing.T) {
-		for path, value := range map[string]any{
-			tracing.EnabledConfigPath:            "yes",
-			tracing.SamplerConfigPath:            "sometimes",
-			tracing.SamplerRatioConfigPath:       1.5,
-			tracing.SamplerParentBasedConfigPath: "yes",
-			tracing.ResourceConfigPath:           "team",
-			tracing.ServiceNameConfigPath:        1,
-			tracing.ServiceVersionConfigPath:     true,
-			tracing.BatchConfigPath:              "yes",
-			tracing.ExportConfigPath:             "mem",
+		for _, tc := range []struct {
+			name  string
+			path  string
+			value any
+		}{
+			{"enabled not a bool", tracing.EnabledConfigPath, "yes"},
+			{"unknown sampler", tracing.SamplerConfigPath, "sometimes"},
+			{"ratio above one", tracing.SamplerRatioConfigPath, 1.5},
+			{"parent based not a bool", tracing.SamplerParentBasedConfigPath, "yes"},
+			{"resource not a bag", tracing.ResourceConfigPath, "team"},
+			{"service name not a string", tracing.ServiceNameConfigPath, 1},
+			{"service version not a string", tracing.ServiceVersionConfigPath, true},
+			{"batch not a bool", tracing.BatchConfigPath, "yes"},
+			{"export not a list", tracing.ExportConfigPath, "mem"},
 		} {
-			values := map[string]any{path: value}
-			if path == tracing.SamplerRatioConfigPath {
-				values[tracing.SamplerConfigPath] = tracing.SamplerRatio
-			}
-			app, _ := newApp(t, values)
-			_, err := provider(app)
-			testutil.Error(t, err, tracing.ErrInvalidField, "unable to create tracer provider: invalid tracing field",
-				map[string]any{tracing.ErrorFieldField: path})
+			t.Run(tc.name, func(t *testing.T) {
+				values := map[string]any{tc.path: tc.value}
+				if tc.path == tracing.SamplerRatioConfigPath {
+					values[tracing.SamplerConfigPath] = tracing.SamplerRatio
+				}
+				app, _ := newApp(t, values)
+				_, err := provider(app)
+				testutil.Error(t, err, tracing.ErrInvalidField, "unable to create tracer provider: invalid tracing field",
+					map[string]any{tracing.ErrorFieldField: tc.path})
+			})
 		}
 	})
 
 	t.Run("should fail on an invalid ratio", func(t *testing.T) {
-		for _, ratio := range []any{-0.1, 2, "half"} {
-			app, _ := newApp(t, map[string]any{
-				tracing.SamplerConfigPath:      tracing.SamplerRatio,
-				tracing.SamplerRatioConfigPath: ratio,
+		for _, tc := range []struct {
+			name  string
+			ratio any
+		}{
+			{"negative", -0.1}, {"above one", 2}, {"not a number", "half"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				app, _ := newApp(t, map[string]any{
+					tracing.SamplerConfigPath:      tracing.SamplerRatio,
+					tracing.SamplerRatioConfigPath: tc.ratio,
+				})
+				_, err := provider(app)
+				testutil.Error(t, err, tracing.ErrInvalidField, "unable to create tracer provider: invalid tracing field",
+					map[string]any{tracing.ErrorFieldField: tracing.SamplerRatioConfigPath})
 			})
-			_, err := provider(app)
-			testutil.Error(t, err, tracing.ErrInvalidField, "unable to create tracer provider: invalid tracing field",
-				map[string]any{tracing.ErrorFieldField: tracing.SamplerRatioConfigPath})
 		}
 	})
 
 	t.Run("should fail on an invalid resource attribute", func(t *testing.T) {
-		for name, attrs := range map[string]container.Bag{
-			"list":        {"tags": []any{"a"}},
-			"nil":         {"tag": nil},
-			"nested list": {"deployment": container.Bag{"tags": []string{"a"}}},
+		for _, tc := range []struct {
+			name  string
+			attrs container.Bag
+		}{
+			{"list", container.Bag{"tags": []any{"a"}}},
+			{"nil", container.Bag{"tag": nil}},
+			{"nested list", container.Bag{"deployment": container.Bag{"tags": []string{"a"}}}},
 		} {
-			app, _ := newApp(t, map[string]any{tracing.ResourceConfigPath: attrs})
-			_, err := provider(app)
-			if !errors.Is(err, tracing.ErrInvalidField) {
-				t.Fatalf("%s: error = %v, want ErrInvalidField", name, err)
-			}
-			testutil.Context(t, err.(*flam.Error), map[string]any{tracing.ErrorFieldField: tracing.ResourceConfigPath})
+			t.Run(tc.name, func(t *testing.T) {
+				app, _ := newApp(t, map[string]any{tracing.ResourceConfigPath: tc.attrs})
+				_, err := provider(app)
+				if !errors.Is(err, tracing.ErrInvalidField) {
+					t.Fatalf("error = %v, want ErrInvalidField", err)
+				}
+				testutil.Context(t, err.(*flam.Error), map[string]any{tracing.ErrorFieldField: tracing.ResourceConfigPath})
+			})
 		}
 	})
 

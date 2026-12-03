@@ -110,17 +110,22 @@ func Test_Declarations(t *testing.T) {
 	})
 
 	t.Run("should declare the config creators and factories as aliases", func(t *testing.T) {
-		for name, pair := range map[string][2]reflect.Type{
-			"IConfigParserCreator": {reflect.TypeFor[flam.IConfigParserCreator](),
+		for _, tc := range []struct {
+			name      string
+			got, want reflect.Type
+		}{
+			{"IConfigParserCreator", reflect.TypeFor[flam.IConfigParserCreator](),
 				reflect.TypeFor[flam.IResourceCreator[flam.IConfigParser]]()},
-			"IConfigParserFactory": {reflect.TypeFor[flam.IConfigParserFactory](),
+			{"IConfigParserFactory", reflect.TypeFor[flam.IConfigParserFactory](),
 				reflect.TypeFor[flam.IFactory[flam.IConfigParser]]()},
-			"IConfigSourceCreator": {reflect.TypeFor[flam.IConfigSourceCreator](),
+			{"IConfigSourceCreator", reflect.TypeFor[flam.IConfigSourceCreator](),
 				reflect.TypeFor[flam.IResourceCreator[flam.IConfigSource]]()},
-			"IConfigSourceFactory": {reflect.TypeFor[flam.IConfigSourceFactory](),
+			{"IConfigSourceFactory", reflect.TypeFor[flam.IConfigSourceFactory](),
 				reflect.TypeFor[flam.IFactory[flam.IConfigSource]]()},
 		} {
-			testutil.Equal(t, name, pair[0], pair[1])
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, tc.name, tc.got, tc.want)
+			})
 		}
 	})
 

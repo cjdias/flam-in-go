@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
-	"github.com/cjdias/flam-in-go/pkg/flam/secrets"
 )
 
 // store is the env [flam.ISecretStore], reading the process environment.
@@ -35,12 +34,12 @@ func (s *store) Get(
 	key string,
 ) (string, error) {
 	if key == "" {
-		return "", newErrKey(secrets.ErrInvalidKey, storeGetMessage, s.id, key, "")
+		return "", newErrInvalidKey(storeGetMessage, s.id, key)
 	}
 	name := s.prefix + storeName(key)
 	text, ok := os.LookupEnv(name)
 	if !ok {
-		return "", newErrKey(secrets.ErrNotFound, storeGetMessage, s.id, key, name)
+		return "", newErrNotFound(storeGetMessage, s.id, key, name)
 	}
 	return text, nil
 }
@@ -59,7 +58,7 @@ func (s *store) GetMap(
 		start += storeName(path) + "_"
 	}
 	if start == "" {
-		return nil, newErrKey(secrets.ErrInvalidKey, storeGetMapMessage, s.id, path, "")
+		return nil, newErrInvalidKey(storeGetMapMessage, s.id, path)
 	}
 
 	values := map[string]string{}
@@ -70,7 +69,7 @@ func (s *store) GetMap(
 		}
 	}
 	if len(values) == 0 {
-		return nil, newErrKey(secrets.ErrNotFound, storeGetMapMessage, s.id, path, start)
+		return nil, newErrNotFound(storeGetMapMessage, s.id, path, start)
 	}
 	return values, nil
 }

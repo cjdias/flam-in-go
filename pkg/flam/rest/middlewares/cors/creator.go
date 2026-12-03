@@ -66,22 +66,22 @@ func (c *creator) Create(
 	} {
 		list, ok := creatorList(c.field(bag, field, def.path, def.builtIn))
 		if !ok {
-			return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, field)
+			return nil, newErrInvalidField(creatorCreateMessage, id, field)
 		}
 		lists[field] = list
 	}
 	credentials, ok := c.field(bag, ConfigFieldAllowCredentials, DefaultAllowCredentialsConfigPath, defaultAllowCredentials).(bool)
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldAllowCredentials)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldAllowCredentials)
 	}
 	maxAge, ok := settings.Duration(c.field(bag, ConfigFieldMaxAge, DefaultMaxAgeConfigPath, defaultMaxAge))
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldMaxAge)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldMaxAge)
 	}
 	if credentials {
 		for _, field := range []string{ConfigFieldAllowedOrigins, ConfigFieldExposedHeaders} {
 			if slices.Contains(lists[field], Wildcard) {
-				return nil, newErrCreate(ErrWildcardCredentials, creatorCreateMessage, id, field)
+				return nil, newErrWildcardCredentials(creatorCreateMessage, id, field)
 			}
 		}
 	}

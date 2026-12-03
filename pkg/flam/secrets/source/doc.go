@@ -39,7 +39,9 @@
 // Every secret is read when the source is created, which fails when one of
 // them cannot be read, and again on each reload, which keeps the previous
 // values when one of them fails. The values are the strings of the
-// secrets.
+// secrets. The secrets of a source are read within a minute, a backstop
+// for a store that would not bound its reads, after which the reading
+// fails with the error of the context.
 //
 // # Order
 //

@@ -53,7 +53,7 @@ func (c *creator) Create(
 ) (flam.IRestMiddleware, error) {
 	id := bag.String(factory.ConfigFieldId)
 	if c.provider == nil || c.propagator == nil {
-		return nil, newErrCreate(ErrMissingTracing, creatorCreateMessage, id)
+		return nil, newErrMissingTracing(creatorCreateMessage, id)
 	}
 	return &middleware{
 		id:         id,

@@ -2,6 +2,7 @@ package mongo
 
 import (
 	"context"
+	"time"
 
 	gomongo "go.mongodb.org/mongo-driver/v2/mongo"
 
@@ -10,28 +11,34 @@ import (
 
 // NewConnection returns the [flam.IMongoConnection] of the id over the
 // client, working by default in the database of the name, for the
-// connection creators. Closing the connection disconnects the client. It
-// fails with ErrNilClient when client is nil and ErrEmptyDatabase when
-// database is empty.
+// connection creators. Closing the connection disconnects the client,
+// waiting for the close timeout at most, [DefaultCloseTimeout] when 0 or
+// less. It fails with ErrNilClient when client is nil and ErrEmptyDatabase
+// when database is empty.
 func NewConnection(
 	id string,
 	client *gomongo.Client,
 	database string,
+	closeTimeout time.Duration,
 ) (flam.IMongoConnection, error) {
 	if client == nil {
-		return nil, newErrNew(ErrNilClient, id)
+		return nil, newErrNilClient(connectionNewMessage, id)
 	}
 	if database == "" {
-		return nil, newErrNew(ErrEmptyDatabase, id)
+		return nil, newErrEmptyDatabase(connectionNewMessage, id)
 	}
-	return &connection{id: id, client: client, database: client.Database(database)}, nil
+	if closeTimeout <= 0 {
+		closeTimeout = DefaultCloseTimeout
+	}
+	return &connection{id: id, client: client, database: client.Database(database), closeTimeout: closeTimeout}, nil
 }
 
 // connection is the [flam.IMongoConnection] returned by [NewConnection].
 type connection struct {
-	id       string
-	client   *gomongo.Client
-	database *gomongo.Database
+	id           string
+	client       *gomongo.Client
+	database     *gomongo.Database
+	closeTimeout time.Duration
 }
 
 func (c *connection) Id() string {
@@ -55,11 +62,14 @@ func (c *connection) Ping(
 }
 
 // Close disconnects the client, waiting for its connections in use to be
-// returned to its pool. It fails with the error of the client, such as
+// returned to its pool until the close timeout elapses, after which they
+// are closed at once. It fails with the error of the client, such as
 // [gomongo.ErrClientDisconnected] once disconnected, wrapped with the
 // ErrorFieldID context field.
 func (c *connection) Close() error {
-	return c.wrap(connectionCloseMessage, c.client.Disconnect(context.Background()))
+	ctx, cancel := context.WithTimeout(context.Background(), c.closeTimeout)
+	defer cancel()
+	return c.wrap(connectionCloseMessage, c.client.Disconnect(ctx))
 }
 
 // wrap returns the error of the client, wrapped with the message and the

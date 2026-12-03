@@ -52,24 +52,20 @@ func (c *creator) Create(
 
 	kind, ok := health.ParseKind(settings.Field(c.config, bag, health.ConfigFieldKind, health.DefaultKindConfigPath, defaultKind))
 	if !ok {
-		return nil, newErr(ErrInvalidField, creatorCreateMessage, id, nil).
-			With(ErrorFieldField, health.ConfigFieldKind)
+		return nil, newErrInvalidField(creatorCreateMessage, id, health.ConfigFieldKind)
 	}
 	topic, ok := bag.Get(ConfigFieldTopic, defaultTopic).(string)
 	if !ok {
-		return nil, newErr(ErrInvalidField, creatorCreateMessage, id, nil).
-			With(ErrorFieldField, ConfigFieldTopic)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldTopic)
 	}
 	brokerId, ok := settings.Field(c.config, bag, ConfigFieldBroker, "", id).(string)
 	switch {
 	case !ok || brokerId == "":
-		return nil, newErr(ErrInvalidField, creatorCreateMessage, id, nil).
-			With(ErrorFieldField, ConfigFieldBroker)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldBroker)
 	case c.brokers == nil:
-		return nil, newErr(ErrNoFactory, creatorCreateMessage, id, nil)
+		return nil, newErrNoFactory(creatorCreateMessage, id)
 	case !c.brokers.Has(brokerId):
-		return nil, newErr(ErrUnknownBroker, creatorCreateMessage, id, nil).
-			With(ErrorFieldBroker, brokerId)
+		return nil, newErrUnknownBroker(creatorCreateMessage, id, brokerId)
 	}
 
 	return health.NewCheck(id, kind, func(ctx context.Context) error {
@@ -96,13 +92,11 @@ func (c *creator) check(
 ) error {
 	b, err := c.brokers.Get(brokerId)
 	if err != nil {
-		return newErr(ErrBroker, checkMessage, id, err).
-			With(ErrorFieldBroker, brokerId)
+		return newErrBroker(checkMessage, id, brokerId, err)
 	}
 	if pinger, ok := b.(flam.IHealthPinger); ok {
 		if err := pinger.Ping(ctx); err != nil {
-			return newErr(ErrPing, checkMessage, id, err).
-				With(ErrorFieldBroker, brokerId)
+			return newErrPing(checkMessage, id, brokerId, err)
 		}
 		return nil
 	}
@@ -110,9 +104,7 @@ func (c *creator) check(
 		return nil
 	}
 	if err := b.Publish(ctx, topic, []byte{}, nil); err != nil {
-		return newErr(ErrPublish, checkMessage, id, err).
-			With(ErrorFieldBroker, brokerId).
-			With(ErrorFieldTopic, topic)
+		return newErrPublish(checkMessage, id, brokerId, topic, err)
 	}
 	return nil
 }

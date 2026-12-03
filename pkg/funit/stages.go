@@ -37,7 +37,7 @@ func (r *Runner) Run() (err error) {
 	case r.err != nil:
 		return r.err
 	case r.ran:
-		return newErr(ErrRan, runMessage, nil)
+		return newErrRan(runMessage)
 	}
 	r.ran = true
 
@@ -88,7 +88,7 @@ func (r *Runner) arrange() error {
 	r.logger.Stage(StageBoot)
 	if err := r.app.Boot(); err != nil {
 		r.logger.Error(StageBoot, "", err)
-		return newErr(ErrBoot, runMessage, err)
+		return newErrBoot(runMessage, err)
 	}
 
 	r.logger.Stage(StageArrange)
@@ -127,7 +127,7 @@ func (r *Runner) addConfig(
 
 	src := &source{id: id, priority: reg.priority, values: values}
 	if err := r.app.Invoke(func(config flam.IConfig) error { return config.AddSource(src) }); err != nil {
-		return newErr(ErrConfig, runMessage, err).With(ErrorFieldFile, reg.file)
+		return newErrConfig(runMessage, reg.file, err)
 	}
 	r.added = append(r.added, src)
 	return nil
@@ -153,8 +153,7 @@ func (r *Runner) readConfig(
 		return err
 	})
 	if err != nil {
-		return nil, newErr(ErrConfig, runMessage, err).
-			With(ErrorFieldFile, reg.file).
+		return nil, newErrConfig(runMessage, reg.file, err).
 			With(ErrorFieldParser, reg.parser)
 	}
 	return values, nil
@@ -180,7 +179,7 @@ func (r *Runner) activate() error {
 		return nil
 	})
 	if err != nil {
-		return newErr(ErrProcess, runMessage, err).With(ErrorFieldProcess, process)
+		return newErrProcess(runMessage, process, err)
 	}
 	return nil
 }
@@ -197,7 +196,7 @@ func (r *Runner) start() error {
 
 	if args.Kennel == nil {
 		if err := r.app.Run(); err != nil {
-			return newErr(ErrRun, runMessage, err)
+			return newErrRun(runMessage, err)
 		}
 		return nil
 	}
@@ -218,16 +217,14 @@ func (r *Runner) start() error {
 			r.done = nil
 			switch {
 			case err != nil:
-				return newErr(ErrRun, runMessage, err)
+				return newErrRun(runMessage, err)
 			case len(r.processes) > 0:
 				// the act would call processes not running
-				return newErr(ErrNotRunning, runMessage, nil).
-					With(ErrorFieldProcess, r.processes)
+				return newErrNotRunning(runMessage, r.processes)
 			}
 			return nil
 		case <-deadline.C:
-			return newErr(ErrStartTimeout, runMessage, nil).
-				With(ErrorFieldTimeout, r.startTimeout)
+			return newErrStartTimeout(runMessage, r.startTimeout)
 		case <-poll.C:
 			if r.started() {
 				return nil
@@ -273,7 +270,7 @@ func (r *Runner) end() error {
 	}
 	if r.tx != nil {
 		if err := r.tx.Rollback().Error; err != nil {
-			errs = append(errs, newErr(ErrRollback, runMessage, err))
+			errs = append(errs, newErrRollback(runMessage, err))
 		}
 	}
 	for _, topic := range r.topics {
@@ -284,7 +281,7 @@ func (r *Runner) end() error {
 	}
 	for _, id := range r.activated {
 		if err := r.kennel.Deactivate(id); err != nil {
-			errs = append(errs, newErr(ErrProcess, runMessage, err).With(ErrorFieldProcess, id))
+			errs = append(errs, newErrProcess(runMessage, id, err))
 		}
 	}
 	if len(r.added) > 0 {
@@ -320,12 +317,11 @@ func (r *Runner) stop() (bool, error) {
 	case err := <-r.done:
 		r.done = nil
 		if err != nil {
-			errs = append(errs, newErr(ErrRun, runMessage, err))
+			errs = append(errs, newErrRun(runMessage, err))
 		}
 		return true, errors.Join(errs...)
 	case <-timer.C:
-		errs = append(errs, newErr(ErrStopTimeout, runMessage, nil).
-			With(ErrorFieldTimeout, r.stopTimeout))
+		errs = append(errs, newErrStopTimeout(runMessage, r.stopTimeout))
 		return false, errors.Join(errs...)
 	}
 }
@@ -339,7 +335,7 @@ func (r *Runner) invoke(
 	r.logger.Step(name, s.id)
 	if err := r.app.Invoke(s.function); err != nil {
 		r.logger.Error(name, s.id, err)
-		return newErr(ErrStage, runMessage, err).With(ErrorFieldStage, s.id)
+		return newErrStage(runMessage, s.id, err)
 	}
 	return nil
 }

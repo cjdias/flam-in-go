@@ -145,33 +145,49 @@ func Test_Reloader_Boot(t *testing.T) {
 		testutil.Equal(t, "observing", observing(cfg), true)
 	})
 
-	for name, value := range map[string]any{
-		"zero": time.Duration(0), "negative": -time.Second, "not a period": "soon", "not a duration": 30,
-	} {
-		t.Run("should not reload with a "+name+" period", func(t *testing.T) {
-			triggers := &fakeTriggers{}
-			app, _, b := newReloadApp(t, period(value), triggers)
-			testutil.NoError(t, bootBundle(app, b))
-			testutil.Equal(t, "running", triggers.running(), []time.Duration{})
-		})
-	}
+	t.Run("should not reload with an invalid period", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			value any
+		}{
+			{"zero", time.Duration(0)},
+			{"negative", -time.Second},
+			{"unparsable string", "soon"},
+			{"integer", 30},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				triggers := &fakeTriggers{}
+				app, _, b := newReloadApp(t, period(tc.value), triggers)
+				testutil.NoError(t, bootBundle(app, b))
+				testutil.Equal(t, "running", triggers.running(), []time.Duration{})
+			})
+		}
+	})
 
-	for name, value := range map[string]any{"duration": 30 * time.Second, "string": "30s"} {
-		t.Run("should reload the sources at a "+name+" period", func(t *testing.T) {
-			triggers := &fakeTriggers{}
-			app, cfg, b := newReloadApp(t, period(value), triggers)
-			testutil.NoError(t, cfg.AddSource(reloadable("s", 0, container.Bag{"v": 1}, container.Bag{"v": 2})))
-			testutil.NoError(t, bootBundle(app, b))
+	t.Run("should reload the sources at the period", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			value any
+		}{
+			{"duration", 30 * time.Second},
+			{"string", "30s"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				triggers := &fakeTriggers{}
+				app, cfg, b := newReloadApp(t, period(tc.value), triggers)
+				testutil.NoError(t, cfg.AddSource(reloadable("s", 0, container.Bag{"v": 1}, container.Bag{"v": 2})))
+				testutil.NoError(t, bootBundle(app, b))
 
-			created := triggers.all()
-			testutil.Equal(t, "created", len(created), 1)
-			testutil.Equal(t, "Id()", created[0].Id(), config.ReloaderTriggerID)
-			testutil.Equal(t, "running", triggers.running(), []time.Duration{30 * time.Second})
+				created := triggers.all()
+				testutil.Equal(t, "created", len(created), 1)
+				testutil.Equal(t, "Id()", created[0].Id(), config.ReloaderTriggerID)
+				testutil.Equal(t, "running", triggers.running(), []time.Duration{30 * time.Second})
 
-			testutil.NoError(t, created[0].fire())
-			testutil.Equal(t, "v", cfg.Int("v"), 2)
-		})
-	}
+				testutil.NoError(t, created[0].fire())
+				testutil.Equal(t, "v", cfg.Int("v"), 2)
+			})
+		}
+	})
 
 	t.Run("should return the errors of the reload to the trigger", func(t *testing.T) {
 		boom := errors.New("boom")
@@ -269,16 +285,25 @@ func Test_Reloader_Period(t *testing.T) {
 		testutil.Equal(t, "running", triggers.running(), []time.Duration{30 * time.Second})
 	})
 
-	for name, value := range map[string]any{"zero": "0s", "negative": "-1s", "not a period": "soon"} {
-		t.Run("should stop reloading on a "+name+" period", func(t *testing.T) {
-			triggers := &fakeTriggers{}
-			app, cfg, b := newReloadApp(t, period("30s"), triggers)
-			testutil.NoError(t, bootBundle(app, b))
+	t.Run("should stop reloading on an invalid period", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			value any
+		}{
+			{"zero", "0s"},
+			{"negative", "-1s"},
+			{"unparsable string", "soon"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				triggers := &fakeTriggers{}
+				app, cfg, b := newReloadApp(t, period("30s"), triggers)
+				testutil.NoError(t, bootBundle(app, b))
 
-			testutil.NoError(t, cfg.Set(config.ReloadPeriodConfigPath, value))
-			testutil.Equal(t, "running", triggers.running(), []time.Duration{})
-		})
-	}
+				testutil.NoError(t, cfg.Set(config.ReloadPeriodConfigPath, tc.value))
+				testutil.Equal(t, "running", triggers.running(), []time.Duration{})
+			})
+		}
+	})
 
 	t.Run("should start reloading on a positive period", func(t *testing.T) {
 		triggers := &fakeTriggers{}

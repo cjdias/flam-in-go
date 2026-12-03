@@ -2,10 +2,48 @@ package idempotency
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/rest"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.rest.middlewares.idempotency"
+
+// Configuration paths of the values taken by the fields missing from a
+// middleware configuration.
+const (
+	// DefaultCacheConfigPath is the path of the default of
+	// [ConfigFieldCache], unset unless set by the application.
+	DefaultCacheConfigPath = rest.MiddlewareDefaultsConfigPath + ".idempotency.cache"
+
+	// DefaultHeaderConfigPath is the path of the default of
+	// [ConfigFieldHeader], "Idempotency-Key" unless changed.
+	DefaultHeaderConfigPath = rest.MiddlewareDefaultsConfigPath + ".idempotency.header"
+
+	// DefaultMethodsConfigPath is the path of the default of
+	// [ConfigFieldMethods], "POST" and "PATCH" unless changed.
+	DefaultMethodsConfigPath = rest.MiddlewareDefaultsConfigPath + ".idempotency.methods"
+
+	// DefaultRequiredConfigPath is the path of the default of
+	// [ConfigFieldRequired], false unless changed.
+	DefaultRequiredConfigPath = rest.MiddlewareDefaultsConfigPath + ".idempotency.required"
+
+	// DefaultTTLConfigPath is the path of the default of [ConfigFieldTTL],
+	// "24h0m0s" unless changed.
+	DefaultTTLConfigPath = rest.MiddlewareDefaultsConfigPath + ".idempotency.ttl"
+
+	// DefaultLockTTLConfigPath is the path of the default of
+	// [ConfigFieldLockTTL], "1m0s" unless changed.
+	DefaultLockTTLConfigPath = rest.MiddlewareDefaultsConfigPath + ".idempotency.lock_ttl"
+
+	// DefaultMaxBodySizeConfigPath is the path of the default of
+	// [ConfigFieldMaxBodySize], 1048576, a MiB, unless changed.
+	DefaultMaxBodySizeConfigPath = rest.MiddlewareDefaultsConfigPath + ".idempotency.max_body_size"
+
+	// DefaultHeadersConfigPath is the path of the default of
+	// [ConfigFieldHeaders], "Content-Type" and "Location" unless changed.
+	DefaultHeadersConfigPath = rest.MiddlewareDefaultsConfigPath + ".idempotency.headers"
+)
 
 const (
 	// Id is the id of the middleware configured by the bundle returned
@@ -57,44 +95,9 @@ const (
 
 	// ConfigFieldHeaders is the field holding the list of the names of
 	// the response headers stored along with a response, and replayed, a
-	// []string or a []any of non-empty strings.
+	// []string or a []any of non-empty strings. The Content-Encoding and
+	// Vary headers are always stored, as they describe the body stored.
 	ConfigFieldHeaders = "headers"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// middleware configuration.
-const (
-	// DefaultCacheConfigPath is the path of the default of
-	// [ConfigFieldCache], unset unless set by the application.
-	DefaultCacheConfigPath = "flam.rest.defaults.middlewares.idempotency.cache"
-
-	// DefaultHeaderConfigPath is the path of the default of
-	// [ConfigFieldHeader], "Idempotency-Key" unless changed.
-	DefaultHeaderConfigPath = "flam.rest.defaults.middlewares.idempotency.header"
-
-	// DefaultMethodsConfigPath is the path of the default of
-	// [ConfigFieldMethods], "POST" and "PATCH" unless changed.
-	DefaultMethodsConfigPath = "flam.rest.defaults.middlewares.idempotency.methods"
-
-	// DefaultRequiredConfigPath is the path of the default of
-	// [ConfigFieldRequired], false unless changed.
-	DefaultRequiredConfigPath = "flam.rest.defaults.middlewares.idempotency.required"
-
-	// DefaultTTLConfigPath is the path of the default of [ConfigFieldTTL],
-	// "24h0m0s" unless changed.
-	DefaultTTLConfigPath = "flam.rest.defaults.middlewares.idempotency.ttl"
-
-	// DefaultLockTTLConfigPath is the path of the default of
-	// [ConfigFieldLockTTL], "1m0s" unless changed.
-	DefaultLockTTLConfigPath = "flam.rest.defaults.middlewares.idempotency.lock_ttl"
-
-	// DefaultMaxBodySizeConfigPath is the path of the default of
-	// [ConfigFieldMaxBodySize], 1048576, a MiB, unless changed.
-	DefaultMaxBodySizeConfigPath = "flam.rest.defaults.middlewares.idempotency.max_body_size"
-
-	// DefaultHeadersConfigPath is the path of the default of
-	// [ConfigFieldHeaders], "Content-Type" and "Location" unless changed.
-	DefaultHeadersConfigPath = "flam.rest.defaults.middlewares.idempotency.headers"
 )
 
 // MaxKeyLength is the maximum number of bytes of an idempotency key: a

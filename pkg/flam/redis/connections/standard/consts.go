@@ -1,7 +1,40 @@
 package standard
 
+import "github.com/cjdias/flam-in-go/pkg/flam/redis"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.redis.connections.standard"
+
+// Configuration paths of the values taken by the fields missing from a
+// connection configuration.
+const (
+	// DefaultNetworkConfigPath is the path of the default of
+	// [ConfigFieldNetwork], "tcp" unless changed.
+	DefaultNetworkConfigPath = redis.ConnectionDefaultsConfigPath + ".standard.network"
+
+	// DefaultHostConfigPath is the path of the default of
+	// [ConfigFieldHost], "127.0.0.1" unless changed.
+	DefaultHostConfigPath = redis.ConnectionDefaultsConfigPath + ".standard.host"
+
+	// DefaultPortConfigPath is the path of the default of
+	// [ConfigFieldPort], 6379 unless changed.
+	DefaultPortConfigPath = redis.ConnectionDefaultsConfigPath + ".standard.port"
+
+	// DefaultUsernameConfigPath is the path of the default of the
+	// [github.com/cjdias/flam-in-go/pkg/flam/redis.ConfigFieldUsername]
+	// field, empty unless changed.
+	DefaultUsernameConfigPath = redis.ConnectionDefaultsConfigPath + ".standard.username"
+
+	// DefaultPasswordConfigPath is the path of the default of the
+	// [github.com/cjdias/flam-in-go/pkg/flam/redis.ConfigFieldPassword]
+	// field, empty unless changed.
+	DefaultPasswordConfigPath = redis.ConnectionDefaultsConfigPath + ".standard.password" //nolint:gosec // a configuration path, not a credential
+
+	// DefaultDatabaseConfigPath is the path of the default of the
+	// [github.com/cjdias/flam-in-go/pkg/flam/redis.ConfigFieldDatabase]
+	// field, 0 unless changed.
+	DefaultDatabaseConfigPath = redis.ConnectionDefaultsConfigPath + ".standard.database"
+)
 
 // Driver is the driver name of the standard connections, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -23,37 +56,6 @@ const (
 	// ConfigFieldPort is the field holding the port of the server, a whole
 	// number or a string holding one, unused for the "unix" network.
 	ConfigFieldPort = "port"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// connection configuration.
-const (
-	// DefaultNetworkConfigPath is the path of the default of
-	// [ConfigFieldNetwork], "tcp" unless changed.
-	DefaultNetworkConfigPath = "flam.redis.defaults.connections.standard.network"
-
-	// DefaultHostConfigPath is the path of the default of
-	// [ConfigFieldHost], "127.0.0.1" unless changed.
-	DefaultHostConfigPath = "flam.redis.defaults.connections.standard.host"
-
-	// DefaultPortConfigPath is the path of the default of
-	// [ConfigFieldPort], 6379 unless changed.
-	DefaultPortConfigPath = "flam.redis.defaults.connections.standard.port"
-
-	// DefaultUsernameConfigPath is the path of the default of the
-	// [github.com/cjdias/flam-in-go/pkg/flam/redis.ConfigFieldUsername]
-	// field, empty unless changed.
-	DefaultUsernameConfigPath = "flam.redis.defaults.connections.standard.username"
-
-	// DefaultPasswordConfigPath is the path of the default of the
-	// [github.com/cjdias/flam-in-go/pkg/flam/redis.ConfigFieldPassword]
-	// field, empty unless changed.
-	DefaultPasswordConfigPath = "flam.redis.defaults.connections.standard.password" //nolint:gosec // a configuration path, not a credential
-
-	// DefaultDatabaseConfigPath is the path of the default of the
-	// [github.com/cjdias/flam-in-go/pkg/flam/redis.ConfigFieldDatabase]
-	// field, 0 unless changed.
-	DefaultDatabaseConfigPath = "flam.redis.defaults.connections.standard.database"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.

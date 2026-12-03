@@ -132,8 +132,7 @@ func (m *migrationImpl) Down(
 	connection flam.IDatabaseConnection,
 ) error {
 	if m.down == nil {
-		return flam.NewWrappedError(ErrIrreversible, migrationDownMessage).
-			With(ErrorFieldMigration, m.id)
+		return newErrIrreversible(migrationDownMessage, m.id)
 	}
 	return m.down(connection)
 }

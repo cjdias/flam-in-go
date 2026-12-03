@@ -12,19 +12,21 @@ import (
 // ---------------------------------------------------------------------------
 
 func Test_Declarations(t *testing.T) {
-	sentinels := []error{
-		config.ErrInvalidTarget, config.ErrMissingPath, config.ErrNilObserver,
-		config.ErrDuplicateObserver, config.ErrUnknownObserver,
-		config.ErrNilSource, config.ErrDuplicateSource, config.ErrUnknownSource,
-		config.ErrMissingTriggerFactory,
-	}
-	for i, err := range sentinels {
-		for j, other := range sentinels {
-			if i != j && errors.Is(err, other) {
-				t.Errorf("%q matches %q", err, other)
+	t.Run("should declare sentinels matching none of the others", func(t *testing.T) {
+		sentinels := []error{
+			config.ErrInvalidTarget, config.ErrMissingPath, config.ErrNilObserver,
+			config.ErrDuplicateObserver, config.ErrUnknownObserver,
+			config.ErrNilSource, config.ErrDuplicateSource, config.ErrUnknownSource,
+			config.ErrMissingTriggerFactory,
+		}
+		for i, err := range sentinels {
+			for j, other := range sentinels {
+				if i != j && errors.Is(err, other) {
+					t.Errorf("%q matches %q", err, other)
+				}
 			}
 		}
-	}
+	})
 }
 
 func Test_Sentinels(t *testing.T) {
@@ -64,6 +66,7 @@ func Test_Constants(t *testing.T) {
 		{"ParserConfigPath", config.ParserConfigPath, "flam.config.parsers"},
 		{"ParserCreatorGroup", config.ParserCreatorGroup, "flam.config.parsers.creator"},
 		{"SourceConfigPath", config.SourceConfigPath, "flam.config.sources"},
+		{"SourceDefaultsConfigPath", config.SourceDefaultsConfigPath, "flam.config.defaults.sources"},
 		{"SourceCreatorGroup", config.SourceCreatorGroup, "flam.config.sources.creator"},
 		{"BootConfigPath", config.BootConfigPath, "flam.config.boot"},
 		{"ReloadPeriodConfigPath", config.ReloadPeriodConfigPath, "flam.config.reloader.period"},

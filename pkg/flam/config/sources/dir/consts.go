@@ -1,11 +1,39 @@
 package dir
 
 import (
+	"github.com/cjdias/flam-in-go/pkg/flam/config"
 	"github.com/cjdias/flam-in-go/pkg/flam/disk/disks/local"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.config.sources.dir"
+
+// Configuration paths of the values taken by the fields missing from a
+// source configuration.
+const (
+	// DefaultPriorityConfigPath is the path of the default of
+	// [ConfigFieldPriority], 0 unless changed.
+	DefaultPriorityConfigPath = config.SourceDefaultsConfigPath + ".dir.priority"
+
+	// DefaultReloadConfigPath is the path of the default of
+	// [ConfigFieldReload], true unless changed.
+	DefaultReloadConfigPath = config.SourceDefaultsConfigPath + ".dir.reload"
+
+	// DefaultDiskConfigPath is the path of the default of
+	// [ConfigFieldDisk], the disk of
+	// [github.com/cjdias/flam-in-go/pkg/flam/disk/disks/local.Id] unless
+	// changed.
+	DefaultDiskConfigPath = config.SourceDefaultsConfigPath + ".dir.disk"
+
+	// DefaultRecursiveConfigPath is the path of the default of
+	// [ConfigFieldRecursive], false unless changed.
+	DefaultRecursiveConfigPath = config.SourceDefaultsConfigPath + ".dir.recursive"
+
+	// DefaultParserConfigPath is the path of the default of
+	// [ConfigFieldParser], empty, so named after the file extensions, unless
+	// changed.
+	DefaultParserConfigPath = config.SourceDefaultsConfigPath + ".dir.parser"
+)
 
 // Driver is the driver name of the dir sources, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -40,33 +68,6 @@ const (
 	// file. When empty, each file is parsed with the parser named after its
 	// extension.
 	ConfigFieldParser = "parser"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// source configuration.
-const (
-	// DefaultPriorityConfigPath is the path of the default of
-	// [ConfigFieldPriority], 0 unless changed.
-	DefaultPriorityConfigPath = "flam.config.defaults.sources.dir.priority"
-
-	// DefaultReloadConfigPath is the path of the default of
-	// [ConfigFieldReload], true unless changed.
-	DefaultReloadConfigPath = "flam.config.defaults.sources.dir.reload"
-
-	// DefaultDiskConfigPath is the path of the default of
-	// [ConfigFieldDisk], the disk of
-	// [github.com/cjdias/flam-in-go/pkg/flam/disk/disks/local.Id] unless
-	// changed.
-	DefaultDiskConfigPath = "flam.config.defaults.sources.dir.disk"
-
-	// DefaultRecursiveConfigPath is the path of the default of
-	// [ConfigFieldRecursive], false unless changed.
-	DefaultRecursiveConfigPath = "flam.config.defaults.sources.dir.recursive"
-
-	// DefaultParserConfigPath is the path of the default of
-	// [ConfigFieldParser], empty, so named after the file extensions, unless
-	// changed.
-	DefaultParserConfigPath = "flam.config.defaults.sources.dir.parser"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator and

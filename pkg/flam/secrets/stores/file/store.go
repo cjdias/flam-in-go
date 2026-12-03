@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
-	"github.com/cjdias/flam-in-go/pkg/flam/secrets"
 )
 
 // store is the file [flam.ISecretStore], reading the files of its
@@ -42,7 +41,7 @@ func (s *store) Get(
 ) (string, error) {
 	name := storeName(key)
 	if name == "." || !fs.ValidPath(name) {
-		return "", newErrKey(secrets.ErrInvalidKey, storeGetMessage, s.id, key, nil)
+		return "", newErrInvalidKey(storeGetMessage, s.id, key)
 	}
 
 	root, err := os.OpenRoot(s.dir)
@@ -74,7 +73,7 @@ func (s *store) GetMap(
 		dir = storeName(key)
 	}
 	if (key != "" && dir == ".") || !fs.ValidPath(dir) {
-		return nil, newErrKey(secrets.ErrInvalidKey, storeGetMapMessage, s.id, key, nil)
+		return nil, newErrInvalidKey(storeGetMapMessage, s.id, key)
 	}
 
 	root, err := os.OpenRoot(s.dir)
@@ -122,9 +121,9 @@ func (s *store) fail(
 	err error,
 ) error {
 	if errors.Is(err, fs.ErrNotExist) {
-		return newErrKey(secrets.ErrNotFound, message, s.id, key, nil)
+		return newErrNotFound(message, s.id, key)
 	}
-	return newErrKey(ErrRead, message, s.id, key, err)
+	return newErrRead(message, s.id, key, err)
 }
 
 // value returns the value of the content of a file, without its trailing

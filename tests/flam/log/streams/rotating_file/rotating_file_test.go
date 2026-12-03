@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -173,6 +174,8 @@ func Test_Bundle(t *testing.T) {
 		testutil.Equal(t, "level", bag.Get(rotatingfile.DefaultLevelConfigPath), "info")
 		testutil.Equal(t, "serializer", bag.Get(rotatingfile.DefaultSerializerConfigPath), json.Id)
 		testutil.Equal(t, "disk", bag.Get(rotatingfile.DefaultDiskConfigPath), local.Id)
+		testutil.Equal(t, "mode", bag.Get(rotatingfile.DefaultModeConfigPath), "0600")
+		testutil.Equal(t, "max files", bag.Get(rotatingfile.DefaultMaxFilesConfigPath), 0)
 		testutil.Equal(t, "streams", bag.Has(log.StreamConfigPath), false)
 	})
 
@@ -242,23 +245,69 @@ func Test_Creator(t *testing.T) {
 			`{"level":"INFO","message":"m","time":"2026-11-02T23:00:00.000+0000"}`+"\n")
 	})
 
-	for name, fields := range map[string]container.Bag{
-		"level":             {rotatingfile.ConfigFieldLevel: "verbose"},
-		"channels":          {rotatingfile.ConfigFieldChannels: []any{""}},
-		"serializer":        {rotatingfile.ConfigFieldSerializer: 1},
-		"disk":              {rotatingfile.ConfigFieldDisk: ""},
-		"path":              {rotatingfile.ConfigFieldPath: nil},
-		"path without date": {rotatingfile.ConfigFieldPath: "app.log"},
-		"path with 2 dates": {rotatingfile.ConfigFieldPath: "%s/app-%s.log"},
-	} {
-		t.Run("should refuse an invalid "+name, func(t *testing.T) {
-			app := newApp(t, nil, false, rotatingfile.NewBundle())
-			_, err := creator(t, app).Create(streamConfig(fields))
-			testutil.Error(t, err, rotatingfile.ErrInvalidField,
-				"unable to create rotating file log stream: invalid rotating file log stream field",
-				map[string]any{rotatingfile.ErrorFieldID: "s", rotatingfile.ErrorFieldField: strings.Fields(name)[0]})
-		})
-	}
+	t.Run("should create the files with the mode", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			values map[string]any
+			fields container.Bag
+			bundle flam.IBundle
+			want   os.FileMode
+		}{
+			{"of the built-in default", nil, nil, bare{rotatingfile.NewBundle()}, 0o600},
+			{"of the default of the bundle", nil, nil, rotatingfile.NewBundle(), 0o600},
+			{"of the default of the configuration", map[string]any{rotatingfile.DefaultModeConfigPath: "0640"}, nil, rotatingfile.NewBundle(), 0o640},
+			{"of the field", nil, container.Bag{rotatingfile.ConfigFieldMode: 0o640}, rotatingfile.NewBundle(), 0o640},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				app := newApp(t, tc.values, false, tc.bundle)
+				dir := t.TempDir()
+				fields := container.Bag{
+					factory.ConfigFieldId: "s", rotatingfile.ConfigFieldDisk: local.Id,
+					rotatingfile.ConfigFieldPath: filepath.Join(dir, "app-%s.log"),
+				}
+				for k, v := range tc.fields {
+					fields[k] = v
+				}
+				s, err := creator(t, app).Create(fields)
+				testutil.NoError(t, err)
+				testutil.NoError(t, s.Broadcast(ts.Add(2*time.Hour), flam.LogInfo, "m"))
+				testutil.NoError(t, s.Close())
+				for _, name := range []string{"app-2026-11-02.log", "app-2026-11-03.log"} {
+					info, err := os.Stat(filepath.Join(dir, name))
+					testutil.NoError(t, err)
+					testutil.Equal(t, name, info.Mode().Perm(), tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("should refuse an invalid field", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			field  string
+			fields container.Bag
+		}{
+			{"unknown level", "level", container.Bag{rotatingfile.ConfigFieldLevel: "verbose"}},
+			{"empty channel", "channels", container.Bag{rotatingfile.ConfigFieldChannels: []any{""}}},
+			{"serializer not a string", "serializer", container.Bag{rotatingfile.ConfigFieldSerializer: 1}},
+			{"empty disk", "disk", container.Bag{rotatingfile.ConfigFieldDisk: ""}},
+			{"nil path", "path", container.Bag{rotatingfile.ConfigFieldPath: nil}},
+			{"path without a date", "path", container.Bag{rotatingfile.ConfigFieldPath: "app.log"}},
+			{"path with two dates", "path", container.Bag{rotatingfile.ConfigFieldPath: "%s/app-%s.log"}},
+			{"mode beyond the permission bits", "mode", container.Bag{rotatingfile.ConfigFieldMode: "1777"}},
+			{"mode of another type", "mode", container.Bag{rotatingfile.ConfigFieldMode: true}},
+			{"negative max files", "max_files", container.Bag{rotatingfile.ConfigFieldMaxFiles: -1}},
+			{"max files not an int", "max_files", container.Bag{rotatingfile.ConfigFieldMaxFiles: "2"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				app := newApp(t, nil, false, rotatingfile.NewBundle())
+				_, err := creator(t, app).Create(streamConfig(tc.fields))
+				testutil.Error(t, err, rotatingfile.ErrInvalidField,
+					"unable to create rotating file log stream: invalid rotating file log stream field",
+					map[string]any{rotatingfile.ErrorFieldID: "s", rotatingfile.ErrorFieldField: tc.field})
+			})
+		}
+	})
 
 	t.Run("should fail for an unknown serializer", func(t *testing.T) {
 		app := newApp(t, nil, false, rotatingfile.NewBundle())
@@ -367,6 +416,104 @@ func Test_Stream(t *testing.T) {
 		data, err := afero.ReadFile(failing, "app-2026-11-03.log")
 		testutil.NoError(t, err)
 		testutil.Equal(t, "content", string(data), line(next, "m"))
+	})
+
+	t.Run("should keep the most recent files beyond the maximum, removing the oldest", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			path     string
+			values   map[string]any
+			fields   container.Bag
+			existing []string
+			want     []string
+		}{
+			{
+				name: "of the field", path: "app-%s.log",
+				fields:   container.Bag{rotatingfile.ConfigFieldMaxFiles: 2},
+				existing: []string{"app-2026-10-30.log", "app-2026-10-31.log", "app-2026-11-01.log"},
+				want:     []string{"app-2026-11-01.log", "app-2026-11-02.log"},
+			},
+			{
+				name: "of the default of the configuration", path: "logs/app-%s.log",
+				values:   map[string]any{rotatingfile.DefaultMaxFilesConfigPath: 1},
+				existing: []string{"logs/app-2026-10-30.log", "logs/app-2026-11-01.log"},
+				want:     []string{"logs/app-2026-11-02.log"},
+			},
+			{
+				name: "but the files of other names", path: "app-%s.log",
+				fields: container.Bag{rotatingfile.ConfigFieldMaxFiles: 1},
+				existing: []string{
+					"app-2026-11-01.log", "app-latest.log", "app-2026-13-01.log", "other-2026-10-01.log", "app-2026-10-01.log.gz",
+				},
+				want: []string{
+					"app-2026-11-02.log", "app-latest.log", "app-2026-13-01.log", "other-2026-10-01.log", "app-2026-10-01.log.gz",
+				},
+			},
+			{
+				name: "of a path holding glob characters", path: "l[o]g*?-%s.log",
+				fields:   container.Bag{rotatingfile.ConfigFieldMaxFiles: 1},
+				existing: []string{"l[o]g*?-2026-11-01.log", "log*?-2026-11-01.log", "l[o]gxy-2026-11-01.log"},
+				want:     []string{"l[o]g*?-2026-11-02.log", "log*?-2026-11-01.log", "l[o]gxy-2026-11-01.log"},
+			},
+			{
+				name: "of a path to clean", path: "./logs//app-%s.log",
+				fields:   container.Bag{rotatingfile.ConfigFieldMaxFiles: 1},
+				existing: []string{"logs/app-2026-11-01.log"},
+				want:     []string{"logs/app-2026-11-02.log"},
+			},
+			{
+				name: "none with no maximum", path: "app-%s.log",
+				existing: []string{"app-2026-10-30.log", "app-2026-11-01.log"},
+				want:     []string{"app-2026-10-30.log", "app-2026-11-01.log", "app-2026-11-02.log"},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				app := newApp(t, tc.values, false, rotatingfile.NewBundle())
+				d := memDisk(t, app)
+				for _, name := range tc.existing {
+					testutil.NoError(t, afero.WriteFile(d, name, []byte("old\n"), 0o600))
+				}
+				fields := container.Bag{rotatingfile.ConfigFieldPath: tc.path}
+				for k, v := range tc.fields {
+					fields[k] = v
+				}
+				_, err := creator(t, app).Create(streamConfig(fields))
+				testutil.NoError(t, err)
+				for _, name := range append(tc.existing, tc.want...) {
+					exists, err := afero.Exists(d, name)
+					testutil.NoError(t, err)
+					testutil.Equal(t, name, exists, slices.Contains(tc.want, name))
+				}
+			})
+		}
+	})
+
+	t.Run("should keep the file opened, even among the oldest", func(t *testing.T) {
+		s, app := newStream(t, container.Bag{rotatingfile.ConfigFieldMaxFiles: 1})
+		testutil.NoError(t, s.Broadcast(ts.Add(-24*time.Hour), flam.LogInfo, "m"))
+		d := memDisk(t, app)
+		for _, name := range []string{"app-2026-11-01.log", "app-2026-11-02.log"} {
+			t.Run("before, "+name, func(t *testing.T) {
+				exists, err := afero.Exists(d, name)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "exists", exists, true)
+			})
+		}
+		testutil.NoError(t, s.Broadcast(ts.Add(2*time.Hour), flam.LogInfo, "m"))
+		for _, tc := range []struct {
+			name   string
+			exists bool
+		}{
+			{"app-2026-11-01.log", false},
+			{"app-2026-11-02.log", false},
+			{"app-2026-11-03.log", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				exists, err := afero.Exists(d, tc.name)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "exists", exists, tc.exists)
+			})
+		}
 	})
 
 	t.Run("should close the file of the day once", func(t *testing.T) {

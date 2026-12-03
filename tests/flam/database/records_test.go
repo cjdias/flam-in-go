@@ -51,6 +51,19 @@ func newRecordStore(t *testing.T) flam.IDatabaseStore {
 	return s
 }
 
+// tableStore is the store whose sessions select the column of the table,
+// such as for the records of a kind gorm cannot parse, of no schema.
+type tableStore struct {
+	flam.IDatabaseStore
+	table  string
+	column string
+}
+
+// DB returns the session of the store, on the table, selecting the column.
+func (s tableStore) DB(ctx context.Context) *gorm.DB {
+	return s.IDatabaseStore.DB(ctx).Table(s.table).Select(s.column)
+}
+
 // addOwners stores the owners of the names, in order.
 func addOwners(t *testing.T, s flam.IDatabaseStore, names ...string) []owner {
 	t.Helper()
@@ -105,11 +118,19 @@ func Test_Find(t *testing.T) {
 		tags := make([]tag, database.FindMaxLimit+1)
 		testutil.NoError(t, s.DB(context.Background()).CreateInBatches(tags, 100).Error)
 
-		for name, limit := range map[string]*int{"none": nil, "greater": intPtr(database.FindMaxLimit + 1)} {
-			list, total, err := database.Find[tag](context.Background(), s, &database.Request{Limit: limit})
-			testutil.NoError(t, err)
-			testutil.Equal(t, name+" list", len(list), database.FindMaxLimit)
-			testutil.Equal(t, name+" total", total, int64(database.FindMaxLimit+1))
+		for _, tc := range []struct {
+			name  string
+			limit *int
+		}{
+			{name: "no limit", limit: nil},
+			{name: "a greater limit", limit: intPtr(database.FindMaxLimit + 1)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				list, total, err := database.Find[tag](context.Background(), s, &database.Request{Limit: tc.limit})
+				testutil.NoError(t, err)
+				testutil.Equal(t, "list", len(list), database.FindMaxLimit)
+				testutil.Equal(t, "total", total, int64(database.FindMaxLimit+1))
+			})
 		}
 	})
 
@@ -145,6 +166,20 @@ func Test_Find(t *testing.T) {
 		list, _, err := database.Find[pair](context.Background(), s, r)
 		testutil.NoError(t, err)
 		testutil.Equal(t, "list", list, []pair{{A: 1, B: 2, Name: "y"}, {A: 2, B: 1, Name: "x"}})
+	})
+
+	t.Run("should not sort by a primary key a kind gorm cannot parse, such as of a table the store names", func(t *testing.T) {
+		s := newRecordStore(t)
+		for _, name := range []string{"b", "a"} {
+			testutil.NoError(t, s.DB(context.Background()).Create(&tag{Name: name}).Error)
+		}
+		r := &database.Request{}
+		r.AddFilter("name", "<>", "z")
+
+		list, total, err := database.Find[string](context.Background(), tableStore{IDatabaseStore: s, table: "tags", column: "name"}, r)
+		testutil.NoError(t, err)
+		testutil.Equal(t, "list", list, []string{"b", "a"})
+		testutil.Equal(t, "total", total, int64(2))
 	})
 
 	t.Run("should leave the soft deleted records out, unless asked", func(t *testing.T) {
@@ -209,25 +244,30 @@ func Test_Exists(t *testing.T) {
 	owners := addOwners(t, s, "a", "b")
 	testutil.NoError(t, s.DB(context.Background()).Delete(&owners[1]).Error)
 
-	for name, tc := range map[string]struct {
-		filters     [][3]any
-		softDeleted bool
-		want        bool
-	}{
-		"a record":                    {filters: [][3]any{{"name", "=", "a"}}, want: true},
-		"no record":                   {filters: [][3]any{{"name", "=", "z"}}},
-		"the record left out":         {filters: [][3]any{{"name", "=", "a"}, {"id", "<>", owners[0].ID}}},
-		"a soft deleted record":       {filters: [][3]any{{"name", "=", "b"}}},
-		"a soft deleted record asked": {filters: [][3]any{{"name", "=", "b"}}, softDeleted: true, want: true},
-	} {
-		r := &database.Request{SoftDeleted: tc.softDeleted}
-		for _, f := range tc.filters {
-			r.AddFilter(f[0].(string), f[1].(string), f[2])
+	t.Run("should tell whether the filters select a record", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			filters     [][3]any
+			softDeleted bool
+			want        bool
+		}{
+			{name: "a record", filters: [][3]any{{"name", "=", "a"}}, want: true},
+			{name: "no record", filters: [][3]any{{"name", "=", "z"}}},
+			{name: "the record left out", filters: [][3]any{{"name", "=", "a"}, {"id", "<>", owners[0].ID}}},
+			{name: "a soft deleted record", filters: [][3]any{{"name", "=", "b"}}},
+			{name: "a soft deleted record asked", filters: [][3]any{{"name", "=", "b"}}, softDeleted: true, want: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r := &database.Request{SoftDeleted: tc.softDeleted}
+				for _, f := range tc.filters {
+					r.AddFilter(f[0].(string), f[1].(string), f[2])
+				}
+				got, err := database.Exists[owner](context.Background(), s, r)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "exists", got, tc.want)
+			})
 		}
-		got, err := database.Exists[owner](context.Background(), s, r)
-		testutil.NoError(t, err)
-		testutil.Equal(t, name, got, tc.want)
-	}
+	})
 
 	t.Run("should fail with the error of the database", func(t *testing.T) {
 		got, err := database.Exists[owner](canceled(), s, &database.Request{})
@@ -349,6 +389,13 @@ func Test_Update(t *testing.T) {
 		var stored tag
 		testutil.NoError(t, s.DB(context.Background()).First(&stored, tg.ID).Error)
 		testutil.Equal(t, "name", stored.Name, "a")
+	})
+
+	t.Run("should take a kind gorm cannot parse as of no update time", func(t *testing.T) {
+		value := 1
+
+		testutil.NoError(t, database.Update(context.Background(), newRecordStore(t), &value, nil))
+		testutil.Equal(t, "value", value, 1)
 	})
 
 	t.Run("should fail with ErrNoRecord for a record stored no more", func(t *testing.T) {

@@ -81,13 +81,22 @@ func getDisk(t *testing.T, app *testutil.App, id string) flam.IDisk {
 // ---------------------------------------------------------------------------
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "DiskConfigPath", disk.DiskConfigPath, "flam.disk.disks")
-	testutil.Equal(t, "DiskCreatorGroup", disk.DiskCreatorGroup, "flam.disk.disks.creator")
-	testutil.Equal(t, "memory.Id", memory.Id, "memory")
-	testutil.Equal(t, "memory.Driver", memory.Driver, "flam.disk.disks.driver.memory")
-	testutil.Equal(t, "local.Id", local.Id, "local")
-	testutil.Equal(t, "local.Driver", local.Driver, "flam.disk.disks.driver.local")
-	testutil.Equal(t, "local.ConfigFieldRoot", local.ConfigFieldRoot, "root")
+	t.Run("should declare the disk constants", func(t *testing.T) {
+		testutil.Equal(t, "DiskConfigPath", disk.DiskConfigPath, "flam.disk.disks")
+		testutil.Equal(t, "DiskDefaultsConfigPath", disk.DiskDefaultsConfigPath, "flam.disk.defaults.disks")
+		testutil.Equal(t, "DiskCreatorGroup", disk.DiskCreatorGroup, "flam.disk.disks.creator")
+	})
+
+	t.Run("should declare the memory driver constants", func(t *testing.T) {
+		testutil.Equal(t, "memory.Id", memory.Id, "memory")
+		testutil.Equal(t, "memory.Driver", memory.Driver, "flam.disk.disks.driver.memory")
+	})
+
+	t.Run("should declare the local driver constants", func(t *testing.T) {
+		testutil.Equal(t, "local.Id", local.Id, "local")
+		testutil.Equal(t, "local.Driver", local.Driver, "flam.disk.disks.driver.local")
+		testutil.Equal(t, "local.ConfigFieldRoot", local.ConfigFieldRoot, "root")
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -375,14 +384,22 @@ func Test_DiskBundle_Provider(t *testing.T) {
 
 	t.Run("should return the error of the application on Register", func(t *testing.T) {
 		cause := errors.New("boom")
-		for name, b := range map[string]flam.IBundle{
-			"disk": disk.NewBundle(), "disks": disks.NewBundle(), "memory": memory.NewBundle(), "local": local.NewBundle(),
+		for _, tc := range []struct {
+			name   string
+			bundle flam.IBundle
+		}{
+			{"disk bundle", disk.NewBundle()},
+			{"disks bundle", disks.NewBundle()},
+			{"memory bundle", memory.NewBundle()},
+			{"local bundle", local.NewBundle()},
 		} {
-			app := testutil.NewApp()
-			app.Fail = func(string) error { return cause }
-			if err := b.Register(app); !errors.Is(err, cause) {
-				t.Errorf("%s Register() = %v, want it to wrap the application error", name, err)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				app := testutil.NewApp()
+				app.Fail = func(string) error { return cause }
+				if err := tc.bundle.Register(app); !errors.Is(err, cause) {
+					t.Errorf("Register() = %v, want it to wrap the application error", err)
+				}
+			})
 		}
 	})
 
@@ -532,15 +549,16 @@ func Test_DisksBundle_Registration(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func Test_DriverBundles_Config(t *testing.T) {
-	for name, s := range map[string]struct {
+	for _, s := range []struct {
+		name   string
 		bundle func() flam.IBundle
 		diskID string
 		driver string
 	}{
-		"memory": {memory.NewBundle, memory.Id, memory.Driver},
-		"local":  {local.NewBundle, local.Id, local.Driver},
+		{"memory", memory.NewBundle, memory.Id, memory.Driver},
+		{"local", local.NewBundle, local.Id, local.Driver},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(s.name, func(t *testing.T) {
 			t.Run("should keep the other disk configurations", func(t *testing.T) {
 				bag := container.Bag{}
 				other := container.Bag{factory.ConfigFieldDriver: "other"}
@@ -617,14 +635,22 @@ func Test_LocalDisk_Root(t *testing.T) {
 		}, disk.NewBundle(), local.NewBundle())
 		dir := t.TempDir()
 
-		for _, id := range []string{local.Id, "empty"} {
-			d := getDisk(t, app, id)
-			testutil.Equal(t, "Name()", d.Name(), "OsFs")
-			path := filepath.Join(dir, id+".txt")
-			testutil.NoError(t, afero.WriteFile(d, path, []byte(id), 0o644))
-			content, err := os.ReadFile(path)
-			testutil.NoError(t, err)
-			testutil.Equal(t, "content", string(content), id)
+		for _, tc := range []struct {
+			name string
+			id   string
+		}{
+			{"without root", local.Id},
+			{"with an empty root", "empty"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				d := getDisk(t, app, tc.id)
+				testutil.Equal(t, "Name()", d.Name(), "OsFs")
+				path := filepath.Join(dir, tc.id+".txt")
+				testutil.NoError(t, afero.WriteFile(d, path, []byte(tc.id), 0o644))
+				content, err := os.ReadFile(path)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "content", string(content), tc.id)
+			})
 		}
 	})
 
@@ -637,10 +663,19 @@ func Test_LocalDisk_Root(t *testing.T) {
 		testutil.Equal(t, "Name()", d.Name(), "BasePathFs")
 
 		testutil.NoError(t, os.WriteFile(filepath.Join(root, "file.txt"), []byte("hello"), 0o644))
-		for _, path := range []string{"file.txt", "/file.txt", "dir/../file.txt"} {
-			content, err := afero.ReadFile(d, path)
-			testutil.NoError(t, err)
-			testutil.Equal(t, "content of "+path, string(content), "hello")
+		for _, tc := range []struct {
+			name string
+			path string
+		}{
+			{"relative path", "file.txt"},
+			{"absolute path", "/file.txt"},
+			{"path through a parent", "dir/../file.txt"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				content, err := afero.ReadFile(d, tc.path)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "content", string(content), "hello")
+			})
 		}
 	})
 
@@ -654,17 +689,28 @@ func Test_LocalDisk_Root(t *testing.T) {
 		}, disk.NewBundle(), local.NewBundle())
 		d := getDisk(t, app, "rooted")
 
-		for _, path := range []string{"../outside.txt", "../../outside.txt", filepath.Join(dir, "outside.txt")} {
-			if _, err := d.Stat(path); !errors.Is(err, os.ErrNotExist) {
-				t.Errorf("Stat(%q) outside the root = %v, want os.ErrNotExist", path, err)
+		for _, tc := range []struct {
+			name string
+			path string
+		}{
+			{"stat of the parent", "../outside.txt"},
+			{"stat of the grandparent", "../../outside.txt"},
+			{"stat of an absolute path", filepath.Join(dir, "outside.txt")},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if _, err := d.Stat(tc.path); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("Stat(%q) outside the root = %v, want os.ErrNotExist", tc.path, err)
+				}
+			})
+		}
+		t.Run("write to the parent", func(t *testing.T) {
+			if err := afero.WriteFile(d, "../escaped.txt", nil, 0o644); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("WriteFile() outside the root = %v, want os.ErrNotExist", err)
 			}
-		}
-		if err := afero.WriteFile(d, "../escaped.txt", nil, 0o644); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("WriteFile() outside the root = %v, want os.ErrNotExist", err)
-		}
-		if _, err := os.Stat(filepath.Join(dir, "escaped.txt")); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("a file was written outside the root: %v", err)
-		}
+			if _, err := os.Stat(filepath.Join(dir, "escaped.txt")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("a file was written outside the root: %v", err)
+			}
+		})
 	})
 
 	t.Run("should give each configured disk its own root", func(t *testing.T) {
@@ -676,10 +722,19 @@ func Test_LocalDisk_Root(t *testing.T) {
 
 		testutil.NoError(t, afero.WriteFile(getDisk(t, app, "a"), "/file.txt", []byte("a"), 0o644))
 		testutil.NoError(t, afero.WriteFile(getDisk(t, app, "b"), "/file.txt", []byte("b"), 0o644))
-		for root, want := range map[string]string{rootA: "a", rootB: "b"} {
-			content, err := os.ReadFile(filepath.Join(root, "file.txt"))
-			testutil.NoError(t, err)
-			testutil.Equal(t, "content", string(content), want)
+		for _, tc := range []struct {
+			name string
+			root string
+			want string
+		}{
+			{"disk a", rootA, "a"},
+			{"disk b", rootB, "b"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				content, err := os.ReadFile(filepath.Join(tc.root, "file.txt"))
+				testutil.NoError(t, err)
+				testutil.Equal(t, "content", string(content), tc.want)
+			})
 		}
 	})
 }

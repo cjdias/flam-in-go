@@ -55,17 +55,111 @@ var (
 	ErrShutdown = errors.New("unable to shut down standard rest server")
 )
 
-// newErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message and the ErrorFieldID context field.
-func newErr(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
+	message string,
+	id string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrLogger returns the error wrapping ErrLogger, joined with the cause,
+// with the message and the ErrorFieldID and ErrorFieldLogger context
+// fields.
+func newErrLogger(
+	message string,
+	id string,
+	logger string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrLogger, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldLogger, logger)
+}
+
+// newErrMiddleware returns the error wrapping ErrMiddleware, joined with
+// the cause, with the message and the ErrorFieldID and ErrorFieldMiddleware
+// context fields, when a middleware cannot be taken from the factory.
+func newErrMiddleware(
+	message string,
+	id string,
+	middleware string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrMiddleware, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldMiddleware, middleware)
+}
+
+// newErrMiddlewareRouter returns the error wrapping ErrMiddleware, joined
+// with the cause, with the message and the ErrorFieldID context field,
+// when the router refuses the middlewares.
+func newErrMiddlewareRouter(
 	message string,
 	id string,
 	cause error,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrMiddleware, cause), message).
+		With(ErrorFieldID, id)
+}
+
+// newErrCertificate returns the error wrapping ErrCertificate, joined with
+// the cause, with the message and the ErrorFieldID context field.
+func newErrCertificate(
+	message string,
+	id string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrCertificate, cause), message).
+		With(ErrorFieldID, id)
+}
+
+// newErrRegister returns the error wrapping ErrRegister, joined with the
+// cause, with the message and the ErrorFieldID context field.
+func newErrRegister(
+	message string,
+	id string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrRegister, cause), message).
+		With(ErrorFieldID, id)
+}
+
+// newErrRunning returns the error wrapping ErrRunning with the message and
+// the ErrorFieldID context field.
+func newErrRunning(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrRunning, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrServe returns the error wrapping ErrServe, joined with the cause,
+// with the message and the ErrorFieldID and ErrorFieldAddress context
+// fields.
+func newErrServe(
+	message string,
+	id string,
+	address string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrServe, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldAddress, address)
+}
+
+// newErrShutdown returns the error wrapping ErrShutdown, joined with the
+// cause, with the message and the ErrorFieldID context field.
+func newErrShutdown(
+	message string,
+	id string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrShutdown, cause), message).
 		With(ErrorFieldID, id)
 }

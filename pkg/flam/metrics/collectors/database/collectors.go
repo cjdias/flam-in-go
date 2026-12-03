@@ -30,10 +30,9 @@ func newCollectors(
 	ids, ok := settings.Strings(args.Config.Get(ConnectionsConfigPath))
 	switch {
 	case !ok:
-		return nil, newErr(ErrInvalidConnections, collectorsNewMessage, nil).
-			With(ErrorFieldPath, ConnectionsConfigPath)
+		return nil, newErrInvalidConnections(collectorsNewMessage, ConnectionsConfigPath)
 	case args.Connections == nil && len(ids) != 0:
-		return nil, newErr(ErrMissingFactory, collectorsNewMessage, nil)
+		return nil, newErrMissingFactory(collectorsNewMessage)
 	case args.Connections == nil:
 		return nil, nil
 	case !args.Config.Has(ConnectionsConfigPath):
@@ -44,11 +43,11 @@ func newCollectors(
 	for _, id := range ids {
 		connection, err := args.Connections.Get(id)
 		if err != nil {
-			return nil, newErr(ErrConnection, collectorsNewMessage, err).With(ErrorFieldID, id)
+			return nil, newErrConnection(collectorsNewMessage, id, err)
 		}
 		db, err := connection.DB()
 		if err != nil {
-			return nil, newErr(ErrConnection, collectorsNewMessage, err).With(ErrorFieldID, id)
+			return nil, newErrConnection(collectorsNewMessage, id, err)
 		}
 		stats = append(stats, collectors.NewDBStatsCollector(db, id))
 	}

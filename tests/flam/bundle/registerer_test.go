@@ -33,19 +33,23 @@ func (b *testBundle) Register(app flam.IApp) error {
 // ---------------------------------------------------------------------------
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "ErrorFieldIndex", bundle.ErrorFieldIndex, "index")
-	testutil.Equal(t, "ErrorFieldKind", bundle.ErrorFieldKind, "kind")
+	t.Run("should declare the error context fields", func(t *testing.T) {
+		testutil.Equal(t, "ErrorFieldIndex", bundle.ErrorFieldIndex, "index")
+		testutil.Equal(t, "ErrorFieldKind", bundle.ErrorFieldKind, "kind")
+	})
 
-	sentinels := []error{
-		bundle.ErrNilApplication, bundle.ErrNilBundle, bundle.ErrInvalidFunction, bundle.ErrRegistering,
-	}
-	for i, err := range sentinels {
-		for j, other := range sentinels {
-			if i != j && errors.Is(err, other) {
-				t.Errorf("%q matches %q", err, other)
+	t.Run("should declare distinct sentinels", func(t *testing.T) {
+		sentinels := []error{
+			bundle.ErrNilApplication, bundle.ErrNilBundle, bundle.ErrInvalidFunction, bundle.ErrRegistering,
+		}
+		for i, err := range sentinels {
+			for j, other := range sentinels {
+				if i != j && errors.Is(err, other) {
+					t.Errorf("%q matches %q", err, other)
+				}
 			}
 		}
-	}
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -88,13 +92,21 @@ func Test_Register(t *testing.T) {
 
 	t.Run("should fail on a nil application", func(t *testing.T) {
 		var typedNil *testutil.App
-		for name, app := range map[string]flam.IApp{"nil": nil, "nil pointer": typedNil} {
-			err := bundle.NewRegisterer(app).QueueInvoker(func() {}).Register()
-			if err == nil {
-				t.Fatalf("%s: Register() = nil", name)
-			}
-			testutil.Error(t, err, bundle.ErrNilApplication,
-				"unable to register: nil registerer application", map[string]any{})
+		for _, tc := range []struct {
+			name string
+			app  flam.IApp
+		}{
+			{"nil interface", nil},
+			{"nil pointer", typedNil},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				err := bundle.NewRegisterer(tc.app).QueueInvoker(func() {}).Register()
+				if err == nil {
+					t.Fatal("Register() = nil")
+				}
+				testutil.Error(t, err, bundle.ErrNilApplication,
+					"unable to register: nil registerer application", map[string]any{})
+			})
 		}
 	})
 }
@@ -102,36 +114,54 @@ func Test_Register(t *testing.T) {
 func Test_RegisterRefusals(t *testing.T) {
 	t.Run("should refuse a nil bundle before applying anything", func(t *testing.T) {
 		var typedNil *testBundle
-		for _, b := range []flam.IBundle{nil, typedNil} {
-			app := testutil.NewApp()
-			r := bundle.NewRegisterer(app).QueueProvider(func() int { return 1 }).QueueBundle(b)
+		for _, tc := range []struct {
+			name   string
+			bundle flam.IBundle
+		}{
+			{"nil interface", nil},
+			{"nil pointer", typedNil},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				app := testutil.NewApp()
+				r := bundle.NewRegisterer(app).QueueProvider(func() int { return 1 }).QueueBundle(tc.bundle)
 
-			for range 2 { // a refused entry stays queued
-				testutil.Error(t, r.Register(), bundle.ErrNilBundle,
-					"unable to register: nil registerer bundle", map[string]any{"index": 1, "kind": "bundle"})
-			}
-			testutil.Equal(t, "calls", app.Calls(), []string(nil))
+				for range 2 { // a refused entry stays queued
+					testutil.Error(t, r.Register(), bundle.ErrNilBundle,
+						"unable to register: nil registerer bundle", map[string]any{"index": 1, "kind": "bundle"})
+				}
+				testutil.Equal(t, "calls", app.Calls(), []string(nil))
+			})
 		}
 	})
 
 	t.Run("should refuse a value that is not a non-nil function", func(t *testing.T) {
 		var nilFunc func() int
 		for _, kind := range []string{"provider", "invoker", "decorator"} {
-			for _, value := range []any{nil, 1, "f", nilFunc} {
-				app := testutil.NewApp()
-				r := bundle.NewRegisterer(app).QueueInvoker(func() {})
-				switch kind {
-				case "provider":
-					r.QueueProvider(value)
-				case "invoker":
-					r.QueueInvoker(value)
-				default:
-					r.QueueDecorator(value)
-				}
+			for _, tc := range []struct {
+				name  string
+				value any
+			}{
+				{"nil", nil},
+				{"int", 1},
+				{"string", "f"},
+				{"nil function", nilFunc},
+			} {
+				t.Run(kind+" "+tc.name, func(t *testing.T) {
+					app := testutil.NewApp()
+					r := bundle.NewRegisterer(app).QueueInvoker(func() {})
+					switch kind {
+					case "provider":
+						r.QueueProvider(tc.value)
+					case "invoker":
+						r.QueueInvoker(tc.value)
+					default:
+						r.QueueDecorator(tc.value)
+					}
 
-				testutil.Error(t, r.Register(), bundle.ErrInvalidFunction,
-					"unable to register: invalid registerer function", map[string]any{"index": 1, "kind": kind})
-				testutil.Equal(t, "calls", app.Calls(), []string(nil))
+					testutil.Error(t, r.Register(), bundle.ErrInvalidFunction,
+						"unable to register: invalid registerer function", map[string]any{"index": 1, "kind": kind})
+					testutil.Equal(t, "calls", app.Calls(), []string(nil))
+				})
 			}
 		}
 	})
@@ -307,15 +337,20 @@ func (b valueBundle) Register(flam.IApp) error { return nil }
 func Test_Queue(t *testing.T) {
 	t.Run("should return the registerer from every queue method, for chaining", func(t *testing.T) {
 		r := bundle.NewRegisterer(testutil.NewApp())
-		for name, got := range map[string]flam.IRegisterer{
-			"QueueBundle()":    r.QueueBundle(&testBundle{id: "b"}),
-			"QueueProvider()":  r.QueueProvider(func() int { return 1 }),
-			"QueueInvoker()":   r.QueueInvoker(func() {}),
-			"QueueDecorator()": r.QueueDecorator(func(i int) int { return i }),
+		for _, tc := range []struct {
+			name string
+			got  flam.IRegisterer
+		}{
+			{"QueueBundle", r.QueueBundle(&testBundle{id: "b"})},
+			{"QueueProvider", r.QueueProvider(func() int { return 1 })},
+			{"QueueInvoker", r.QueueInvoker(func() {})},
+			{"QueueDecorator", r.QueueDecorator(func(i int) int { return i })},
 		} {
-			if got != r {
-				t.Errorf("%s did not return the registerer", name)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				if tc.got != r {
+					t.Errorf("%s() did not return the registerer", tc.name)
+				}
+			})
 		}
 	})
 
@@ -554,7 +589,14 @@ func Test_RegisterRefusalCases(t *testing.T) {
 
 func Test_RegisterNilApplication(t *testing.T) {
 	var typedNil *testutil.App
-	for name, app := range map[string]flam.IApp{"a nil application": nil, "a nil pointer application": typedNil} {
+	for _, tc := range []struct {
+		name string
+		app  flam.IApp
+	}{
+		{"a nil application", nil},
+		{"a nil pointer application", typedNil},
+	} {
+		name, app := tc.name, tc.app
 		t.Run("should fail on "+name+", without any entry", func(t *testing.T) {
 			testutil.Error(t, bundle.NewRegisterer(app).Register(), bundle.ErrNilApplication,
 				"unable to register: nil registerer application", map[string]any{})

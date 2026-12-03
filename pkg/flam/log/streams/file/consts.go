@@ -1,13 +1,40 @@
 package file
 
 import (
+	"os"
+
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/disk/disks/local"
+	"github.com/cjdias/flam-in-go/pkg/flam/log"
 	"github.com/cjdias/flam-in-go/pkg/flam/log/serializers/json"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.log.streams.file"
+
+// Configuration paths of the values taken by the fields missing from a
+// stream configuration.
+const (
+	// DefaultLevelConfigPath is the path of the default of
+	// [ConfigFieldLevel], "info" unless changed.
+	DefaultLevelConfigPath = log.StreamDefaultsConfigPath + ".file.level"
+
+	// DefaultSerializerConfigPath is the path of the default of
+	// [ConfigFieldSerializer], the serializer of
+	// [github.com/cjdias/flam-in-go/pkg/flam/log/serializers/json.Id]
+	// unless changed.
+	DefaultSerializerConfigPath = log.StreamDefaultsConfigPath + ".file.serializer"
+
+	// DefaultDiskConfigPath is the path of the default of
+	// [ConfigFieldDisk], the disk of
+	// [github.com/cjdias/flam-in-go/pkg/flam/disk/disks/local.Id] unless
+	// changed.
+	DefaultDiskConfigPath = log.StreamDefaultsConfigPath + ".file.disk"
+
+	// DefaultModeConfigPath is the path of the default of
+	// [ConfigFieldMode], "0600" unless changed.
+	DefaultModeConfigPath = log.StreamDefaultsConfigPath + ".file.mode"
+)
 
 // Driver is the driver name of the file streams, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -36,26 +63,12 @@ const (
 	// ConfigFieldPath is the required field holding the path of the file
 	// on its disk.
 	ConfigFieldPath = "path"
-)
 
-// Configuration paths of the values taken by the fields missing from a
-// stream configuration.
-const (
-	// DefaultLevelConfigPath is the path of the default of
-	// [ConfigFieldLevel], "info" unless changed.
-	DefaultLevelConfigPath = "flam.log.defaults.streams.file.level"
-
-	// DefaultSerializerConfigPath is the path of the default of
-	// [ConfigFieldSerializer], the serializer of
-	// [github.com/cjdias/flam-in-go/pkg/flam/log/serializers/json.Id]
-	// unless changed.
-	DefaultSerializerConfigPath = "flam.log.defaults.streams.file.serializer"
-
-	// DefaultDiskConfigPath is the path of the default of
-	// [ConfigFieldDisk], the disk of
-	// [github.com/cjdias/flam-in-go/pkg/flam/disk/disks/local.Id] unless
-	// changed.
-	DefaultDiskConfigPath = "flam.log.defaults.streams.file.disk"
+	// ConfigFieldMode is the field holding the permission bits the file is
+	// created with, when missing, an [os.FileMode], an int, such as 0o640,
+	// or a string of octal digits, such as "0640", of permission bits
+	// only. The umask of the process applies.
+	ConfigFieldMode = "mode"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.
@@ -81,4 +94,5 @@ const (
 	defaultLevel      = flam.LogInfo
 	defaultSerializer = json.Id
 	defaultDisk       = local.Id
+	defaultMode       = os.FileMode(0o600)
 )

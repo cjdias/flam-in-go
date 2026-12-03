@@ -67,12 +67,20 @@ func Test_BodyLimit_Bundle(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			rest.MiddlewareConfigPath + "." + bodylimit.Id: container.Bag{factory.ConfigFieldDriver: bodylimit.Driver},
-			bodylimit.DefaultMaxBytesConfigPath:            1048576,
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{rest.MiddlewareConfigPath + "." + bodylimit.Id, container.Bag{factory.ConfigFieldDriver: bodylimit.Driver}},
+			{bodylimit.DefaultMaxBytesConfigPath, 1048576},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.path, func(t *testing.T) {
+				testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+			})
 		}
+	})
+
+	t.Run("should declare the constants", func(t *testing.T) {
 		for got, want := range map[string]string{
 			bodylimit.Id:                        "bodylimit",
 			bodylimit.Driver:                    "flam.rest.middlewares.driver.bodylimit",
@@ -81,6 +89,10 @@ func Test_BodyLimit_Bundle(t *testing.T) {
 		} {
 			testutil.Equal(t, "const", got, want)
 		}
+	})
+
+	t.Run("should fail to configure over a scalar", func(t *testing.T) {
+		b := bodylimit.NewBundle()
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
 		}
@@ -99,18 +111,23 @@ func Test_BodyLimit(t *testing.T) {
 		testutil.NoError(t, err)
 		testutil.Equal(t, "Id()", m.Id(), "main")
 
-		for name, body := range map[string]io.Reader{
-			"sized":   strings.NewReader("12345"),
-			"unsized": unsized{strings.NewReader("12345")},
-			"empty":   nil,
+		for _, tc := range []struct {
+			name string
+			body io.Reader
+		}{
+			{"sized", strings.NewReader("12345")},
+			{"unsized", unsized{strings.NewReader("12345")}},
+			{"empty", nil},
 		} {
-			rec, read := serveBodyLimit(t, m, httptest.NewRequest(http.MethodPost, "/items", body))
-			testutil.Equal(t, name+" status", rec.Code, http.StatusOK)
-			testutil.Equal(t, name+" called", read.called, true)
-			testutil.Equal(t, name+" err", read.err, nil)
-			if body != nil {
-				testutil.Equal(t, name+" data", read.data, "12345")
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				rec, read := serveBodyLimit(t, m, httptest.NewRequest(http.MethodPost, "/items", tc.body))
+				testutil.Equal(t, "status", rec.Code, http.StatusOK)
+				testutil.Equal(t, "called", read.called, true)
+				testutil.Equal(t, "err", read.err, nil)
+				if tc.body != nil {
+					testutil.Equal(t, "data", read.data, "12345")
+				}
+			})
 		}
 	})
 
@@ -156,14 +173,22 @@ func Test_BodyLimit(t *testing.T) {
 	t.Run("should leave a request without body as it is", func(t *testing.T) {
 		m, err := createBodyLimit(t, container.Bag{}, nil)
 		testutil.NoError(t, err)
-		for name, body := range map[string]io.ReadCloser{"nil": nil, "no body": http.NoBody} {
-			req := httptest.NewRequest(http.MethodGet, "/items/1", nil)
-			req.Body = body
-			var got io.ReadCloser
-			m.Wrap(logEndpoint(0), http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
-				got = req.Body
-			})).ServeHTTP(httptest.NewRecorder(), req)
-			testutil.Equal(t, name+" body", got, body)
+		for _, tc := range []struct {
+			name string
+			body io.ReadCloser
+		}{
+			{"nil", nil},
+			{"no body", http.NoBody},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodGet, "/items/1", nil)
+				req.Body = tc.body
+				var got io.ReadCloser
+				m.Wrap(logEndpoint(0), http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+					got = req.Body
+				})).ServeHTTP(httptest.NewRecorder(), req)
+				testutil.Equal(t, "body", got, tc.body)
+			})
 		}
 	})
 
@@ -191,16 +216,26 @@ func Test_BodyLimit(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field or default", func(t *testing.T) {
-		for _, value := range []any{0, -1, "1", 1.5, int64(1), nil} {
-			_, err := createBodyLimit(t, container.Bag{bodylimit.ConfigFieldMaxBytes: value}, nil)
-			testutil.Error(t, errors.Unwrap(err), bodylimit.ErrInvalidField,
-				"unable to create body limit rest middleware: invalid body limit rest middleware field",
-				map[string]any{bodylimit.ErrorFieldID: "main", bodylimit.ErrorFieldField: bodylimit.ConfigFieldMaxBytes})
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+			values map[string]any
+		}{
+			{"zero field", container.Bag{bodylimit.ConfigFieldMaxBytes: 0}, nil},
+			{"negative field", container.Bag{bodylimit.ConfigFieldMaxBytes: -1}, nil},
+			{"string field", container.Bag{bodylimit.ConfigFieldMaxBytes: "1"}, nil},
+			{"fractional field", container.Bag{bodylimit.ConfigFieldMaxBytes: 1.5}, nil},
+			{"int64 field", container.Bag{bodylimit.ConfigFieldMaxBytes: int64(1)}, nil},
+			{"nil field", container.Bag{bodylimit.ConfigFieldMaxBytes: nil}, nil},
+			{"string default", container.Bag{}, map[string]any{bodylimit.DefaultMaxBytesConfigPath: "1MiB"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := createBodyLimit(t, tc.fields, tc.values)
+				testutil.Error(t, errors.Unwrap(err), bodylimit.ErrInvalidField,
+					"unable to create body limit rest middleware: invalid body limit rest middleware field",
+					map[string]any{bodylimit.ErrorFieldID: "main", bodylimit.ErrorFieldField: bodylimit.ConfigFieldMaxBytes})
+			})
 		}
-		_, err := createBodyLimit(t, container.Bag{}, map[string]any{bodylimit.DefaultMaxBytesConfigPath: "1MiB"})
-		testutil.Error(t, errors.Unwrap(err), bodylimit.ErrInvalidField,
-			"unable to create body limit rest middleware: invalid body limit rest middleware field",
-			map[string]any{bodylimit.ErrorFieldID: "main", bodylimit.ErrorFieldField: bodylimit.ConfigFieldMaxBytes})
 	})
 
 	t.Run("should leave the configurations of other drivers", func(t *testing.T) {

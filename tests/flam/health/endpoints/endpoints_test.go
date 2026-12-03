@@ -100,26 +100,32 @@ func body(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 }
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "GroupConfigPath", endpoints.GroupConfigPath, "flam.health.endpoints.group")
-	testutil.Equal(t, "LivenessConfigPath", endpoints.LivenessConfigPath, "flam.health.endpoints.liveness")
-	testutil.Equal(t, "ReadinessConfigPath", endpoints.ReadinessConfigPath, "flam.health.endpoints.readiness")
-	testutil.Equal(t, "LivenessEndpointId", endpoints.LivenessEndpointId, 1)
-	testutil.Equal(t, "ReadinessEndpointId", endpoints.ReadinessEndpointId, 2)
-	testutil.Equal(t, "ContextFieldReport", endpoints.ContextFieldReport, "report")
-	testutil.Equal(t, "ErrorFieldField", endpoints.ErrorFieldField, "field")
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "GroupConfigPath", endpoints.GroupConfigPath, "flam.health.endpoints.group")
+		testutil.Equal(t, "LivenessConfigPath", endpoints.LivenessConfigPath, "flam.health.endpoints.liveness")
+		testutil.Equal(t, "ReadinessConfigPath", endpoints.ReadinessConfigPath, "flam.health.endpoints.readiness")
+		testutil.Equal(t, "ExposeErrorsConfigPath", endpoints.ExposeErrorsConfigPath, "flam.health.endpoints.expose_errors")
+		testutil.Equal(t, "LivenessEndpointId", endpoints.LivenessEndpointId, 1)
+		testutil.Equal(t, "ReadinessEndpointId", endpoints.ReadinessEndpointId, 2)
+		testutil.Equal(t, "ContextFieldReport", endpoints.ContextFieldReport, "report")
+		testutil.Equal(t, "ErrorFieldField", endpoints.ErrorFieldField, "field")
+	})
 }
 
 func Test_Bundle(t *testing.T) {
-	b := endpoints.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.health.endpoints")
-
-	a := newApp(t, nil)
-	testutil.Equal(t, "calls", a.Calls()[len(a.Calls())-3:], []string{
-		"bundle:flam.health.endpoints", "provider/1", "invoker/0",
+	t.Run("should expose its id", func(t *testing.T) {
+		testutil.Equal(t, "Id()", endpoints.NewBundle().Id(), "flam.health.endpoints")
 	})
-	register, err := registerOf(a)
-	testutil.NoError(t, err)
-	testutil.Equal(t, "Group()", register.Group(), "health")
+
+	t.Run("should provide the register of the health group", func(t *testing.T) {
+		a := newApp(t, nil)
+		testutil.Equal(t, "calls", a.Calls()[len(a.Calls())-3:], []string{
+			"bundle:flam.health.endpoints", "provider/1", "invoker/0",
+		})
+		register, err := registerOf(a)
+		testutil.NoError(t, err)
+		testutil.Equal(t, "Group()", register.Group(), "health")
+	})
 }
 
 func Test_Register_Config(t *testing.T) {
@@ -139,32 +145,49 @@ func Test_Register_Config(t *testing.T) {
 	})
 
 	t.Run("should refuse a value that is not a non-empty string", func(t *testing.T) {
-		for _, path := range []string{endpoints.GroupConfigPath, endpoints.LivenessConfigPath, endpoints.ReadinessConfigPath} {
-			for _, value := range []any{"", 3} {
-				_, err := registerOf(newApp(t, map[string]any{path: value}))
+		for _, tc := range []struct {
+			name  string
+			path  string
+			value any
+		}{
+			{"empty group", endpoints.GroupConfigPath, ""},
+			{"non-string group", endpoints.GroupConfigPath, 3},
+			{"empty liveness path", endpoints.LivenessConfigPath, ""},
+			{"non-string liveness path", endpoints.LivenessConfigPath, 3},
+			{"empty readiness path", endpoints.ReadinessConfigPath, ""},
+			{"non-string readiness path", endpoints.ReadinessConfigPath, 3},
+			{"non-bool expose errors", endpoints.ExposeErrorsConfigPath, "yes"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := registerOf(newApp(t, map[string]any{tc.path: tc.value}))
 				if !errors.Is(err, endpoints.ErrInvalidField) {
 					t.Fatalf("Invoke() = %v, want endpoints.ErrInvalidField", err)
 				}
 				var e *flam.Error
 				errors.As(err, &e)
 				testutil.Equal(t, "Error()", e.Error(), "unable to create health endpoints: invalid health endpoints field")
-				testutil.Context(t, e, map[string]any{endpoints.ErrorFieldField: path})
-			}
+				testutil.Context(t, e, map[string]any{endpoints.ErrorFieldField: tc.path})
+			})
 		}
 	})
 
 	t.Run("should fail to register an invalid or conflicting path", func(t *testing.T) {
-		for _, values := range []map[string]any{
-			{endpoints.LivenessConfigPath: "live"},
-			{endpoints.ReadinessConfigPath: "/health/live"},
+		for _, tc := range []struct {
+			name   string
+			values map[string]any
+		}{
+			{"relative liveness path", map[string]any{endpoints.LivenessConfigPath: "live"}},
+			{"readiness path taken by the liveness", map[string]any{endpoints.ReadinessConfigPath: "/health/live"}},
 		} {
-			register, err := registerOf(newApp(t, values))
-			testutil.NoError(t, err)
-			router, err := rest.NewRouter(0)
-			testutil.NoError(t, err)
-			if err := register.Register(router); !errors.Is(err, rest.ErrInvalidEndpoint) {
-				t.Fatalf("Register() = %v, want rest.ErrInvalidEndpoint", err)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				register, err := registerOf(newApp(t, tc.values))
+				testutil.NoError(t, err)
+				router, err := rest.NewRouter(0)
+				testutil.NoError(t, err)
+				if err := register.Register(router); !errors.Is(err, rest.ErrInvalidEndpoint) {
+					t.Fatalf("Register() = %v, want rest.ErrInvalidEndpoint", err)
+				}
+			})
 		}
 	})
 }
@@ -187,8 +210,21 @@ func Test_Register_Serve(t *testing.T) {
 		})
 	})
 
-	t.Run("should answer with a problem holding the report of a probe that fails", func(t *testing.T) {
+	t.Run("should answer with a problem holding the report of a probe that fails, without the errors", func(t *testing.T) {
 		router := routerOf(t, newApp(t, nil),
+			mustCheck(t, "db", flam.HealthReadiness, nil),
+			mustCheck(t, "loop", flam.HealthLiveness, errBoom))
+
+		rec := serve(router, http.MethodGet, "/health/live")
+		testutil.Equal(t, "Code", rec.Code, http.StatusServiceUnavailable)
+		testutil.Equal(t, "report", body(t, rec)["report"], map[string]any{
+			"status": "down",
+			"checks": []any{map[string]any{"id": "loop", "status": "down", "duration": "0s"}},
+		})
+	})
+
+	t.Run("should answer with the errors of the checks when exposing them", func(t *testing.T) {
+		router := routerOf(t, newApp(t, map[string]any{endpoints.ExposeErrorsConfigPath: true}),
 			mustCheck(t, "db", flam.HealthReadiness, nil),
 			mustCheck(t, "loop", flam.HealthLiveness, errBoom))
 

@@ -24,7 +24,8 @@ var (
 	// provider of the scheduler process when the configuration of a job
 	// is not a bag, or a field of it, or its default, does not hold a
 	// value of the expected type, or holds an invalid one: an empty
-	// schedule, a negative timeout or a lock ttl under 1ms.
+	// schedule, a negative timeout, or a lock ttl under 1ms or shorter
+	// than the timeout of the job.
 	ErrInvalidField = errors.New("invalid scheduled job field")
 
 	// ErrLocker is the error wrapped by the error returned from the
@@ -42,9 +43,10 @@ var (
 	ErrClosed = errors.New("scheduler closed")
 
 	// ErrSchedule is the error wrapped, along with the error of the
-	// [flam.ICronTriggerFactory], by the error returned from the Run
-	// method of the scheduler process when the trigger of a job cannot be
-	// created, as its schedule is invalid.
+	// [flam.ICronTriggerFactory], by the error returned from the provider
+	// of the scheduler process when the schedule of a job is invalid, or
+	// names a time zone that cannot be loaded, and from the Run method of
+	// the scheduler process when the trigger of a job cannot be created.
 	ErrSchedule = errors.New("unable to schedule job")
 
 	// ErrJob is the error wrapped, along with the error the job returned,
@@ -71,28 +73,130 @@ var (
 	// job signalled to the logger when its lock cannot be acquired or
 	// released.
 	ErrLock = errors.New("unable to lock scheduled job")
+
+	// ErrLockLost is the error wrapped by the cause of the cancellation of
+	// the context of a run of a singleton job, as returned by
+	// [context.Cause], once its lock is lost, as another instance may then
+	// run the job, and by the failure of the job signalled to the logger
+	// then, along with the error the job returned, if any.
+	ErrLockLost = errors.New("scheduled job lock lost")
 )
 
-// newErr returns the error wrapping the sentinel with the message and the
-// ErrorFieldID context field.
-func newErr(
-	sentinel error,
+// newErrInvalidJob returns the error wrapping ErrInvalidJob with the message
+// and the ErrorFieldID context field.
+func newErrInvalidJob(
 	message string,
 	id string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrInvalidJob, message).
 		With(ErrorFieldID, id)
 }
 
-// newErrJoined returns the error wrapping the sentinel, joined with the
+// newErrDuplicateJob returns the error wrapping ErrDuplicateJob with the
+// message and the ErrorFieldID context field.
+func newErrDuplicateJob(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrDuplicateJob, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrLocker returns the error wrapping ErrLocker, joined with the cause
+// when not nil, with the message and the ErrorFieldID and ErrorFieldLocker
+// context fields.
+func newErrLocker(
+	message string,
+	id string,
+	locker string,
+	cause error,
+) *flam.Error {
+	err := ErrLocker
+	if cause != nil {
+		err = fmt.Errorf("%w: %w", ErrLocker, cause)
+	}
+	return flam.NewWrappedError(err, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldLocker, locker)
+}
+
+// newErrRunning returns the error wrapping ErrRunning with the message and
+// the ErrorFieldID context field.
+func newErrRunning(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrRunning, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrClosed returns the error wrapping ErrClosed with the message and the
+// ErrorFieldID context field.
+func newErrClosed(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrClosed, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrSchedule returns the error wrapping ErrSchedule, joined with the
 // cause, with the message and the ErrorFieldID context field.
-func newErrJoined(
-	sentinel error,
+func newErrSchedule(
 	message string,
 	id string,
 	cause error,
 ) *flam.Error {
-	return newErr(fmt.Errorf("%w: %w", sentinel, cause), message, id)
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrSchedule, cause), message).
+		With(ErrorFieldID, id)
+}
+
+// newErrJob returns the error wrapping ErrJob, joined with the cause, with
+// the message and the ErrorFieldID context field.
+func newErrJob(
+	message string,
+	id string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrJob, cause), message).
+		With(ErrorFieldID, id)
+}
+
+// newErrExit returns the error wrapping ErrExit with the message and the
+// ErrorFieldID context field.
+func newErrExit(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrExit, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrLock returns the error wrapping ErrLock, joined with the cause, with
+// the message and the ErrorFieldID context field.
+func newErrLock(
+	message string,
+	id string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrLock, cause), message).
+		With(ErrorFieldID, id)
+}
+
+// newErrLockLost returns the error wrapping ErrLockLost, joined with the
+// error the job returned when not nil, with the message and the
+// ErrorFieldID context field.
+func newErrLockLost(
+	message string,
+	id string,
+	err error,
+) *flam.Error {
+	sentinel := ErrLockLost
+	if err != nil {
+		sentinel = fmt.Errorf("%w: %w", ErrLockLost, err)
+	}
+	return flam.NewWrappedError(sentinel, message).
+		With(ErrorFieldID, id)
 }
 
 // newErrInvalidField returns the error wrapping ErrInvalidField with the
@@ -102,7 +206,8 @@ func newErrInvalidField(
 	id string,
 	field string,
 ) *flam.Error {
-	return newErr(ErrInvalidField, message, id).
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
 		With(ErrorFieldField, field)
 }
 
@@ -119,7 +224,8 @@ func newErrPanic(
 	if err, ok := value.(error); ok {
 		sentinel = fmt.Errorf("%w: %w", ErrPanic, err)
 	}
-	return newErr(sentinel, message, id).
+	return flam.NewWrappedError(sentinel, message).
+		With(ErrorFieldID, id).
 		With(ErrorFieldPanic, value).
 		With(ErrorFieldStack, string(stack))
 }
@@ -137,6 +243,7 @@ func newErrTimeout(
 	if err != nil {
 		sentinel = fmt.Errorf("%w: %w", ErrTimeout, err)
 	}
-	return newErr(sentinel, message, id).
+	return flam.NewWrappedError(sentinel, message).
+		With(ErrorFieldID, id).
 		With(ErrorFieldTimeout, timeout)
 }

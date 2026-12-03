@@ -120,10 +120,15 @@ func Test_Handler(t *testing.T) {
 	})
 
 	t.Run("should default to the slog channel, the info level and no time", func(t *testing.T) {
-		for name, opts := range map[string]*slogbridge.HandlerOptions{"nil": nil, "zero": {}} {
-			t.Run(name, func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			opts *slogbridge.HandlerOptions
+		}{
+			{"nil options", nil}, {"zero options", &slogbridge.HandlerOptions{}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
 				logger := &entries{}
-				h := slogbridge.NewHandler(logger, opts)
+				h := slogbridge.NewHandler(logger, tc.opts)
 				testutil.Equal(t, "debug", h.Enabled(context.Background(), slog.LevelDebug), false)
 				testutil.Equal(t, "info", h.Enabled(context.Background(), slog.LevelInfo), true)
 				slog.New(h).Info("m")
@@ -222,28 +227,52 @@ func Test_Handler(t *testing.T) {
 
 func Test_Level(t *testing.T) {
 	t.Run("should map the slog levels to the flam levels", func(t *testing.T) {
-		for level, want := range map[slog.Level]flam.LogLevel{
-			slog.Level(-100): flam.LogDebug, slog.LevelDebug: flam.LogDebug, slog.Level(-1): flam.LogDebug,
-			slog.LevelInfo: flam.LogInfo, slog.Level(1): flam.LogInfo,
-			slogbridge.LevelNotice: flam.LogNotice, slog.Level(3): flam.LogNotice,
-			slog.LevelWarn: flam.LogWarning, slog.Level(7): flam.LogWarning,
-			slog.LevelError: flam.LogError, slog.Level(11): flam.LogError,
-			slogbridge.LevelFatal: flam.LogFatal, slogbridge.LevelNone: flam.LogFatal,
+		for _, tc := range []struct {
+			name  string
+			level slog.Level
+			want  flam.LogLevel
+		}{
+			{"far below debug", slog.Level(-100), flam.LogDebug},
+			{"debug", slog.LevelDebug, flam.LogDebug},
+			{"between debug and info", slog.Level(-1), flam.LogDebug},
+			{"info", slog.LevelInfo, flam.LogInfo},
+			{"between info and notice", slog.Level(1), flam.LogInfo},
+			{"notice", slogbridge.LevelNotice, flam.LogNotice},
+			{"between notice and warn", slog.Level(3), flam.LogNotice},
+			{"warn", slog.LevelWarn, flam.LogWarning},
+			{"between warn and error", slog.Level(7), flam.LogWarning},
+			{"error", slog.LevelError, flam.LogError},
+			{"between error and fatal", slog.Level(11), flam.LogError},
+			{"fatal", slogbridge.LevelFatal, flam.LogFatal},
+			{"none", slogbridge.LevelNone, flam.LogFatal},
 		} {
-			testutil.Equal(t, level.String(), slogbridge.FlamLevel(level), want)
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "FlamLevel()", slogbridge.FlamLevel(tc.level), tc.want)
+			})
 		}
 	})
 
 	t.Run("should map the flam levels to the slog levels", func(t *testing.T) {
-		for level, want := range map[flam.LogLevel]slog.Level{
-			flam.LogDebug: slog.LevelDebug, flam.LogInfo: slog.LevelInfo, flam.LogNotice: slogbridge.LevelNotice,
-			flam.LogWarning: slog.LevelWarn, flam.LogError: slog.LevelError, flam.LogFatal: slogbridge.LevelFatal,
-			flam.LogNone: slogbridge.LevelNone, flam.LogLevel(42): slogbridge.LevelNone,
+		for _, tc := range []struct {
+			name  string
+			level flam.LogLevel
+			want  slog.Level
+		}{
+			{"debug", flam.LogDebug, slog.LevelDebug},
+			{"info", flam.LogInfo, slog.LevelInfo},
+			{"notice", flam.LogNotice, slogbridge.LevelNotice},
+			{"warning", flam.LogWarning, slog.LevelWarn},
+			{"error", flam.LogError, slog.LevelError},
+			{"fatal", flam.LogFatal, slogbridge.LevelFatal},
+			{"none", flam.LogNone, slogbridge.LevelNone},
+			{"unknown", flam.LogLevel(42), slogbridge.LevelNone},
 		} {
-			testutil.Equal(t, level.String(), slogbridge.SlogLevel(level), want)
-			if level != flam.LogNone && level != flam.LogLevel(42) {
-				testutil.Equal(t, "back", slogbridge.FlamLevel(want), level)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "SlogLevel()", slogbridge.SlogLevel(tc.level), tc.want)
+				if tc.level != flam.LogNone && tc.level != flam.LogLevel(42) {
+					testutil.Equal(t, "back", slogbridge.FlamLevel(tc.want), tc.level)
+				}
+			})
 		}
 	})
 }
@@ -320,16 +349,24 @@ func Test_Bundle(t *testing.T) {
 		testutil.Equal(t, "entries", logger.all(), []entry{{flam.LogWarning, "app", "m", []flam.IBag{container.Bag{"at": at}}}})
 	})
 
-	t.Run("should take the info level for an invalid level, and disable the logger with none", func(t *testing.T) {
-		for level, want := range map[string]bool{"bogus": true, "none": false} {
-			bag := container.Bag{}
-			testutil.NoError(t, bag.Set(slogbridge.LevelConfigPath, level))
-			app, _ := newBridgeApp(t, bag, &entries{})
-			l := slogLogger(t, app)
-			testutil.Equal(t, level, l.Enabled(context.Background(), slog.LevelInfo), want)
-			testutil.Equal(t, level+" debug", l.Enabled(context.Background(), slog.LevelDebug), false)
-			testutil.Equal(t, level+" fatal", l.Enabled(context.Background(), slogbridge.LevelFatal), want)
-		}
+	t.Run("should take the info level for an invalid level", func(t *testing.T) {
+		bag := container.Bag{}
+		testutil.NoError(t, bag.Set(slogbridge.LevelConfigPath, "bogus"))
+		app, _ := newBridgeApp(t, bag, &entries{})
+		l := slogLogger(t, app)
+		testutil.Equal(t, "info", l.Enabled(context.Background(), slog.LevelInfo), true)
+		testutil.Equal(t, "debug", l.Enabled(context.Background(), slog.LevelDebug), false)
+		testutil.Equal(t, "fatal", l.Enabled(context.Background(), slogbridge.LevelFatal), true)
+	})
+
+	t.Run("should disable the logger with the none level", func(t *testing.T) {
+		bag := container.Bag{}
+		testutil.NoError(t, bag.Set(slogbridge.LevelConfigPath, "none"))
+		app, _ := newBridgeApp(t, bag, &entries{})
+		l := slogLogger(t, app)
+		testutil.Equal(t, "info", l.Enabled(context.Background(), slog.LevelInfo), false)
+		testutil.Equal(t, "debug", l.Enabled(context.Background(), slog.LevelDebug), false)
+		testutil.Equal(t, "fatal", l.Enabled(context.Background(), slogbridge.LevelFatal), false)
 	})
 
 	t.Run("should leave the default logger of slog by default", func(t *testing.T) {

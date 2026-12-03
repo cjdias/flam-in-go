@@ -84,41 +84,200 @@ var (
 	ErrCleanup = errors.New("unable to clean up outbox messages")
 )
 
-// newErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message.
-func newErr(
-	sentinel error,
+// newErrNilTx returns the error wrapping ErrNilTx with the message and the
+// ErrorFieldTopic context field.
+func newErrNilTx(
+	message string,
+	topic string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilTx, message).
+		With(ErrorFieldTopic, topic)
+}
+
+// newErrInvalidTopic returns the error wrapping ErrInvalidTopic with the
+// message and the ErrorFieldTopic context field.
+func newErrInvalidTopic(
+	message string,
+	topic string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidTopic, message).
+		With(ErrorFieldTopic, topic)
+}
+
+// newErrEncode returns the error wrapping ErrEncode, joined with the cause,
+// with the message and the ErrorFieldTopic context field.
+func newErrEncode(
+	message string,
+	topic string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrEncode, cause), message).
+		With(ErrorFieldTopic, topic)
+}
+
+// newErrAdd returns the error wrapping ErrAdd, joined with the cause, with
+// the message and the ErrorFieldTopic context field.
+func newErrAdd(
+	message string,
+	topic string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrAdd, cause), message).
+		With(ErrorFieldTopic, topic)
+}
+
+// newErrMigrate returns the error wrapping ErrMigrate, joined with the
+// cause, with the message.
+func newErrMigrate(
 	message string,
 	cause error,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message)
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrMigrate, cause), message)
 }
 
-// newErrRelay returns the error of newErr with the ErrorFieldID context
-// field of the relay.
-func newErrRelay(
-	sentinel error,
+// newErrMigrateRelay returns the error wrapping ErrMigrate, joined with the
+// cause, with the message and the ErrorFieldID and ErrorFieldConnection
+// context fields.
+func newErrMigrateRelay(
+	message string,
+	id string,
+	connection string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrMigrate, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldConnection, connection)
+}
+
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
+	message string,
+	id string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrConnection returns the error wrapping ErrConnection, joined with the
+// cause, with the message and the ErrorFieldID and ErrorFieldConnection
+// context fields.
+func newErrConnection(
+	message string,
+	id string,
+	connection string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrConnection, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldConnection, connection)
+}
+
+// newErrBroker returns the error wrapping ErrBroker, joined with the cause,
+// with the message and the ErrorFieldID and ErrorFieldBroker context fields.
+func newErrBroker(
+	message string,
+	id string,
+	broker string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrBroker, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldBroker, broker)
+}
+
+// newErrRunning returns the error wrapping ErrRunning with the message and
+// the ErrorFieldID context field.
+func newErrRunning(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrRunning, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrClaim returns the error wrapping ErrClaim, joined with the cause,
+// with the message and the ErrorFieldID context field.
+func newErrClaim(
 	message string,
 	id string,
 	cause error,
 ) *flam.Error {
-	return newErr(sentinel, message, cause).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrClaim, cause), message).
 		With(ErrorFieldID, id)
 }
 
-// newErrMessage returns the error of newErrRelay with the
-// ErrorFieldMessage and ErrorFieldTopic context fields of the message.
-func newErrMessage(
-	sentinel error,
+// newErrDecode returns the error wrapping ErrDecode, joined with the cause,
+// with the message, the ErrorFieldID context field and the ErrorFieldMessage
+// and ErrorFieldTopic context fields of the row.
+func newErrDecode(
 	message string,
 	id string,
 	row *Row,
 	cause error,
 ) *flam.Error {
-	return newErrRelay(sentinel, message, id, cause).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrDecode, cause), message).
+		With(ErrorFieldID, id).
 		With(ErrorFieldMessage, row.ID).
 		With(ErrorFieldTopic, row.Topic)
+}
+
+// newErrPublish returns the error wrapping ErrPublish, joined with the
+// cause, with the message, the ErrorFieldID context field and the
+// ErrorFieldMessage and ErrorFieldTopic context fields of the row and the
+// ErrorFieldBroker context field.
+func newErrPublish(
+	message string,
+	id string,
+	row *Row,
+	broker string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrPublish, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldMessage, row.ID).
+		With(ErrorFieldTopic, row.Topic).
+		With(ErrorFieldBroker, broker)
+}
+
+// newErrRecord returns the error wrapping ErrRecord, joined with the cause,
+// with the message, the ErrorFieldID context field and the ErrorFieldMessage
+// and ErrorFieldTopic context fields of the row.
+func newErrRecord(
+	message string,
+	id string,
+	row *Row,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrRecord, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldMessage, row.ID).
+		With(ErrorFieldTopic, row.Topic)
+}
+
+// newErrLeaseLost returns the error wrapping ErrLeaseLost with the message,
+// the ErrorFieldID context field and the ErrorFieldMessage and
+// ErrorFieldTopic context fields of the row.
+func newErrLeaseLost(
+	message string,
+	id string,
+	row *Row,
+) *flam.Error {
+	return flam.NewWrappedError(ErrLeaseLost, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldMessage, row.ID).
+		With(ErrorFieldTopic, row.Topic)
+}
+
+// newErrCleanup returns the error wrapping ErrCleanup, joined with the
+// cause, with the message and the ErrorFieldID context field.
+func newErrCleanup(
+	message string,
+	id string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrCleanup, cause), message).
+		With(ErrorFieldID, id)
 }

@@ -1,11 +1,17 @@
 package migration
 
 import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"fmt"
+	"hash/fnv"
 	"slices"
 	"sync"
 
 	"gorm.io/gorm"
+	"gorm.io/plugin/dbresolver"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/value"
@@ -33,8 +39,18 @@ import (
 // Each migration is applied or reverted in a transaction of its own, along
 // with its record, so that a failing migration leaves neither its changes
 // nor its record, on the databases whose schema changes are transactional.
-// A migrator serializes its own calls, but not those of other migrators
-// or processes on the same database.
+// The records are read from the write sources of the connection, never
+// from a read replica that may lag behind.
+//
+// A migrator serializes its own calls. On PostgreSQL and MySQL, Up, UpAll,
+// Down and DownAll also hold an advisory lock of the group, taken on a
+// connection of the pool of its own, with pg_advisory_lock or GET_LOCK,
+// and read the records once it is taken, so that the migrators of the
+// group of other processes on the same database wait for one another
+// rather than apply or revert the same migrations twice: the pool must
+// then allow two connections at least. SQLite, whose writes are
+// serialized, takes no lock. They fail with ErrLock when the lock cannot be
+// taken.
 func NewMigrator(
 	id string,
 	group string,
@@ -45,16 +61,16 @@ func NewMigrator(
 ) (flam.IMigrator, error) {
 	switch {
 	case value.IsNil(connection):
-		return nil, newErrMigrator(ErrNilConnection, migratorNewMessage, id, group)
+		return nil, newErrNilConnection(migratorNewMessage, id, group)
 	case value.IsNil(clock):
-		return nil, newErrMigrator(ErrNilClock, migratorNewMessage, id, group)
+		return nil, newErrNilClock(migratorNewMessage, id, group)
 	}
 
 	ordered, err := migratorOrder(id, group, migrations)
 	if err != nil {
 		return nil, err
 	}
-	if err := connection.AutoMigrate(&record{}); err != nil {
+	if err := connection.Clauses(dbresolver.Write).AutoMigrate(&record{}); err != nil {
 		return nil, newErrRecords(migratorNewMessage, id, group, err)
 	}
 
@@ -125,12 +141,18 @@ func (m *migrator) Up() (*flam.MigrationInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	unlock, err := m.lock(migratorUpMessage)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
 	pending, err := m.pending(migratorUpMessage)
 	if err != nil {
 		return nil, err
 	}
 	if len(pending) == 0 {
-		return nil, newErrMigrator(ErrNoPending, migratorUpMessage, m.id, m.group)
+		return nil, newErrNoPending(migratorUpMessage, m.id, m.group)
 	}
 	return m.up(pending[0])
 }
@@ -138,6 +160,12 @@ func (m *migrator) Up() (*flam.MigrationInfo, error) {
 func (m *migrator) UpAll() ([]flam.MigrationInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	unlock, err := m.lock(migratorUpMessage)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 
 	pending, err := m.pending(migratorUpMessage)
 	if err != nil {
@@ -158,12 +186,24 @@ func (m *migrator) Down() (*flam.MigrationInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	unlock, err := m.lock(migratorDownMessage)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
 	return m.downLast()
 }
 
 func (m *migrator) DownAll() ([]flam.MigrationInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	unlock, err := m.lock(migratorDownMessage)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 
 	infos := []flam.MigrationInfo{}
 	for {
@@ -193,7 +233,8 @@ func (m *migrator) records(
 	message string,
 ) (map[string]record, error) {
 	var rows []record
-	if err := m.connection.Where("migration_group = ?", m.group).Find(&rows).Error; err != nil {
+	err := m.connection.Clauses(dbresolver.Write).Where("migration_group = ?", m.group).Find(&rows).Error
+	if err != nil {
 		return nil, newErrRecords(message, m.id, m.group, err)
 	}
 	installed := make(map[string]record, len(rows))
@@ -226,7 +267,7 @@ func (m *migrator) last(
 	message string,
 ) (record, bool, error) {
 	var rows []record
-	err := m.connection.Where("migration_group = ?", m.group).
+	err := m.connection.Clauses(dbresolver.Write).Where("migration_group = ?", m.group).
 		Order("sequence desc").Limit(1).Find(&rows).Error
 	if err != nil {
 		return record{}, false, newErrRecords(message, m.id, m.group, err)
@@ -237,6 +278,51 @@ func (m *migrator) last(
 	return rows[0], true, nil
 }
 
+// lock takes the advisory lock of the group, on PostgreSQL and MySQL, on a
+// connection of the pool of its own, returning the function releasing it,
+// which discards the connection when the release fails, ending its
+// session and the lock with it. It takes none on the other databases.
+func (m *migrator) lock(
+	message string,
+) (func(), error) {
+	dialect := m.connection.Name()
+	if dialect != dialectPostgres && dialect != dialectMySQL {
+		return func() {}, nil
+	}
+
+	pool, err := m.connection.DB()
+	if err != nil {
+		return nil, newErrLock(message, m.id, m.group, err)
+	}
+	ctx := context.Background()
+	conn, err := pool.Conn(ctx)
+	if err != nil {
+		return nil, newErrLock(message, m.id, m.group, err)
+	}
+	key := migratorLockKey(m.group)
+	unlockSQL, arg := "SELECT pg_advisory_unlock($1)", any(int64(key)) //nolint:gosec // a hash, its sign does not matter
+	if dialect == dialectPostgres {
+		_, err = conn.ExecContext(ctx, "SELECT pg_advisory_lock($1)", arg)
+	} else {
+		unlockSQL, arg = "SELECT RELEASE_LOCK(?)", fmt.Sprintf("flam.migration.%016x", key)
+		var granted sql.NullInt64
+		err = conn.QueryRowContext(ctx, "SELECT GET_LOCK(?, -1)", arg).Scan(&granted)
+		if err == nil && granted.Int64 != 1 {
+			err = errLockRefused
+		}
+	}
+	if err != nil {
+		_ = conn.Close()
+		return nil, newErrLock(message, m.id, m.group, err)
+	}
+	return func() {
+		if _, err := conn.ExecContext(ctx, unlockSQL, arg); err != nil {
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		}
+		_ = conn.Close()
+	}, nil
+}
+
 // downLast reverts the last migration applied.
 func (m *migrator) downLast() (*flam.MigrationInfo, error) {
 	last, ok, err := m.last(migratorDownMessage)
@@ -244,14 +330,14 @@ func (m *migrator) downLast() (*flam.MigrationInfo, error) {
 	case err != nil:
 		return nil, err
 	case !ok:
-		return nil, newErrMigrator(ErrNoInstalled, migratorDownMessage, m.id, m.group)
+		return nil, newErrNoInstalled(migratorDownMessage, m.id, m.group)
 	}
 
 	index := slices.IndexFunc(m.migrations, func(migration flam.IMigration) bool {
 		return migration.Id() == last.Id
 	})
 	if index < 0 {
-		return nil, newErrMigration(ErrUnknownMigration, migratorDownMessage, m.id, m.group, last.Id, nil)
+		return nil, newErrUnknownMigration(migratorDownMessage, m.id, m.group, last.Id)
 	}
 	return m.down(m.migrations[index])
 }
@@ -284,7 +370,7 @@ func (m *migrator) up(
 	})
 	if err != nil {
 		m.logUp(info, err, true)
-		return nil, newErrMigration(ErrUp, migratorUpMessage, m.id, m.group, info.Id, err)
+		return nil, newErrUp(migratorUpMessage, m.id, m.group, info.Id, err)
 	}
 
 	m.logUp(info, nil, true)
@@ -308,7 +394,7 @@ func (m *migrator) down(
 	})
 	if err != nil {
 		m.logDown(info, err, true)
-		return nil, newErrMigration(ErrDown, migratorDownMessage, m.id, m.group, info.Id, err)
+		return nil, newErrDown(migratorDownMessage, m.id, m.group, info.Id, err)
 	}
 
 	m.logDown(info, nil, true)
@@ -364,12 +450,12 @@ func migratorOrder(
 	for _, migration := range migrations {
 		switch {
 		case value.IsNil(migration):
-			return nil, newErrMigrator(ErrNilMigration, migratorNewMessage, id, group)
+			return nil, newErrNilMigration(migratorNewMessage, id, group)
 		case migration.Group() != group:
-			return nil, newErrMigration(ErrForeignGroup, migratorNewMessage, id, group, migration.Id(), nil)
+			return nil, newErrForeignGroup(migratorNewMessage, id, group, migration.Id())
 		}
 		if _, ok := byID[migration.Id()]; ok {
-			return nil, newErrMigration(ErrDuplicateMigration, migratorNewMessage, id, group, migration.Id(), nil)
+			return nil, newErrDuplicateMigration(migratorNewMessage, id, group, migration.Id())
 		}
 		byID[migration.Id()] = migration
 	}
@@ -382,8 +468,7 @@ func migratorOrder(
 		waiting[migrationID] = map[string]bool{}
 		for _, dependency := range migration.Dependencies() {
 			if _, ok := byID[dependency]; !ok {
-				return nil, newErrMigration(ErrUnknownDependency, migratorNewMessage, id, group, migrationID, nil).
-					With(ErrorFieldDependency, dependency)
+				return nil, newErrUnknownDependency(migratorNewMessage, id, group, migrationID, dependency)
 			}
 			if !waiting[migrationID][dependency] {
 				waiting[migrationID][dependency] = true
@@ -419,10 +504,18 @@ func migratorOrder(
 			cycle = append(cycle, migrationID)
 		}
 		slices.Sort(cycle)
-		return nil, newErrMigrator(ErrDependencyCycle, migratorNewMessage, id, group).
-			With(ErrorFieldMigrations, cycle)
+		return nil, newErrDependencyCycle(migratorNewMessage, id, group, cycle)
 	}
 	return ordered, nil
+}
+
+// migratorLockKey returns the key of the advisory lock of the group.
+func migratorLockKey(
+	group string,
+) uint64 {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte("flam.migration." + group))
+	return h.Sum64()
 }
 
 // Messages of the errors of the migrators.

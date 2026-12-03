@@ -140,13 +140,18 @@ type ConfigObserver func(old, newValue any)
 // and the nil and empty bags and lists, equal too, so storing an equal
 // value calls no observer.
 //
-// The callbacks are called by the goroutine making the change, after it
-// and once the configuration is released, so they may read or Set it
-// themselves. A callback calling Set triggers the observers of that change
-// before its own Set returns: an observer setting the path it watches to a
-// new value on each call never ends. When several goroutines change the
-// configuration at the same time, the order in which their observers are
-// called is unspecified.
+// The callbacks are called after the change, once the configuration is
+// released, so they may read or Set it themselves, and in the order of
+// the changes, one callback at a time: an observer sees the values of its
+// path change in the order they were made. They are called by the
+// goroutine making the change, unless another goroutine is calling the
+// callbacks of a change made before, which then calls those of the later
+// changes too, the change returning without waiting for them. A callback
+// calling Set has the observers of that change called once it returns,
+// before the change that called it returns: an observer setting the path
+// it watches to a new value on each call never ends. A callback panicking
+// makes the change panic, and leaves the callbacks not called yet to the
+// next change.
 //
 // The errors returned are [*Error] values wrapping one of the sentinel
 // errors of [github.com/cjdias/flam-in-go/pkg/flam/config],

@@ -2,10 +2,35 @@ package standard
 
 import (
 	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/grpc"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.grpc.loggers.standard"
+
+// Configuration paths of the values taken by the fields missing from an
+// adaptor configuration.
+const (
+	// DefaultChannelConfigPath is the path of the default of
+	// [ConfigFieldChannel], "flam.grpc" unless changed.
+	DefaultChannelConfigPath = grpc.LoggerDefaultsConfigPath + ".standard.channel"
+
+	// DefaultLevelStartConfigPath is the path of the default of
+	// [ConfigFieldLevelStart], "info" unless changed.
+	DefaultLevelStartConfigPath = grpc.LoggerDefaultsConfigPath + ".standard.level_start"
+
+	// DefaultLevelErrorConfigPath is the path of the default of
+	// [ConfigFieldLevelError], "error" unless changed.
+	DefaultLevelErrorConfigPath = grpc.LoggerDefaultsConfigPath + ".standard.level_error"
+
+	// DefaultLevelShutdownConfigPath is the path of the default of
+	// [ConfigFieldLevelShutdown], "info" unless changed.
+	DefaultLevelShutdownConfigPath = grpc.LoggerDefaultsConfigPath + ".standard.level_shutdown"
+
+	// DefaultLevelDoneConfigPath is the path of the default of
+	// [ConfigFieldLevelDone], "info" unless changed.
+	DefaultLevelDoneConfigPath = grpc.LoggerDefaultsConfigPath + ".standard.level_done"
+)
 
 const (
 	// Id is the id of the default logger adaptor configured by the bundle
@@ -43,30 +68,6 @@ const (
 	// ConfigFieldLevelDone is the field holding the level of the entries
 	// reporting the end of a server, read as [ConfigFieldLevelStart].
 	ConfigFieldLevelDone = "level_done"
-)
-
-// Configuration paths of the values taken by the fields missing from an
-// adaptor configuration.
-const (
-	// DefaultChannelConfigPath is the path of the default of
-	// [ConfigFieldChannel], "flam.grpc" unless changed.
-	DefaultChannelConfigPath = "flam.grpc.defaults.loggers.standard.channel"
-
-	// DefaultLevelStartConfigPath is the path of the default of
-	// [ConfigFieldLevelStart], "info" unless changed.
-	DefaultLevelStartConfigPath = "flam.grpc.defaults.loggers.standard.level_start"
-
-	// DefaultLevelErrorConfigPath is the path of the default of
-	// [ConfigFieldLevelError], "error" unless changed.
-	DefaultLevelErrorConfigPath = "flam.grpc.defaults.loggers.standard.level_error"
-
-	// DefaultLevelShutdownConfigPath is the path of the default of
-	// [ConfigFieldLevelShutdown], "info" unless changed.
-	DefaultLevelShutdownConfigPath = "flam.grpc.defaults.loggers.standard.level_shutdown"
-
-	// DefaultLevelDoneConfigPath is the path of the default of
-	// [ConfigFieldLevelDone], "info" unless changed.
-	DefaultLevelDoneConfigPath = "flam.grpc.defaults.loggers.standard.level_done"
 )
 
 // Context fields of the log entries.

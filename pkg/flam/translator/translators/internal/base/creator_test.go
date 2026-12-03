@@ -16,16 +16,18 @@ import (
 // The drivers, tested from there, never return a nil locale.
 
 func Test_Creator_NilLocale(t *testing.T) {
-	c := NewCreator("driver", func() locales.Translator { return nil })
-	bag := container.Bag{factory.ConfigFieldDriver: "driver", factory.ConfigFieldId: "main"}
-	if !c.Accept(bag) {
-		t.Fatal("Accept() = false, want true")
-	}
-	tr, err := c.Create(bag)
-	if !errors.Is(err, translator.ErrNilLocale) {
-		t.Fatalf("Create() = %v, want translator.ErrNilLocale", err)
-	}
-	if tr != nil {
-		t.Fatalf("Create() = %v, want nil", tr)
-	}
+	t.Run("should refuse a locale constructor returning nil", func(t *testing.T) {
+		c := NewCreator("driver", func() locales.Translator { return nil })
+		bag := container.Bag{factory.ConfigFieldDriver: "driver", factory.ConfigFieldId: "main"}
+		if !c.Accept(bag) {
+			t.Fatal("Accept() = false, want true")
+		}
+		tr, err := c.Create(bag)
+		if !errors.Is(err, translator.ErrNilLocale) {
+			t.Fatalf("Create() = %v, want translator.ErrNilLocale", err)
+		}
+		if tr != nil {
+			t.Fatalf("Create() = %v, want nil", tr)
+		}
+	})
 }

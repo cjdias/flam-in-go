@@ -142,7 +142,7 @@ func (c *creator) Create(
 		},
 	})
 	if err != nil {
-		return nil, newErr(ErrClient, creatorCreateMessage, id, err)
+		return nil, newErrClient(creatorCreateMessage, id, err)
 	}
 
 	if recursive && !strings.HasSuffix(key, "/") {
@@ -182,7 +182,7 @@ func (c *creator) field(
 	defaultPath string,
 	builtIn any,
 ) any {
-	return base.Field(c.config, bag, field, defaultPath, builtIn)
+	return settings.Field(c.config, bag, field, defaultPath, builtIn)
 }
 
 // creatorAddress returns the parsed address, and whether it is an absolute

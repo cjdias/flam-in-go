@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"math/big"
@@ -479,80 +480,105 @@ func Test_Bundle(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func Test_Creator_Accept(t *testing.T) {
-	c := creator(t, newApp(t, nil, consul.NewBundle()))
-	for driver, want := range map[string]bool{
-		consul.Driver:                     true,
-		"":                                false,
-		"consul":                          false,
-		"flam.config.sources.driver.rest": false,
-	} {
-		testutil.Equal(t, driver, c.Accept(container.Bag{factory.ConfigFieldDriver: driver}), want)
-	}
+	t.Run("should accept only its own driver", func(t *testing.T) {
+		c := creator(t, newApp(t, nil, consul.NewBundle()))
+		for _, tc := range []struct {
+			name   string
+			driver string
+			want   bool
+		}{
+			{"its driver", consul.Driver, true},
+			{"empty driver", "", false},
+			{"bare driver name", "consul", false},
+			{"another driver", "flam.config.sources.driver.rest", false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Accept()", c.Accept(container.Bag{factory.ConfigFieldDriver: tc.driver}), tc.want)
+			})
+		}
+	})
 }
 
 func Test_Creator_InvalidFields(t *testing.T) {
 	t.Run("should refuse the invalid fields", func(t *testing.T) {
-		for field, values := range map[string][]any{
-			consul.ConfigFieldPriority:   {"1", 1.5},
-			consul.ConfigFieldReload:     {"yes"},
-			consul.ConfigFieldAddress:    {1, "", "consul:8500", "ftp://consul", "http://", "http://%zz", "http://consul?a=1", "http://consul#top"},
-			consul.ConfigFieldToken:      {1},
-			consul.ConfigFieldDatacenter: {1},
-			consul.ConfigFieldKey:        {nil, 1, "", "/config"},
-			consul.ConfigFieldRecursive:  {"yes"},
-			consul.ConfigFieldParser:     {1, ""},
-			consul.ConfigFieldTimeout:    {"soon", "-1s", 10},
-			consul.ConfigFieldCAFile:     {1},
-			consul.ConfigFieldCertFile:   {1},
-			consul.ConfigFieldKeyFile:    {1},
-			consul.ConfigFieldSkipVerify: {"yes"},
+		for _, tc := range []struct {
+			field  string
+			values []any
+		}{
+			{consul.ConfigFieldPriority, []any{"1", 1.5}},
+			{consul.ConfigFieldReload, []any{"yes"}},
+			{consul.ConfigFieldAddress, []any{1, "", "consul:8500", "ftp://consul", "http://", "http://%zz", "http://consul?a=1", "http://consul#top"}},
+			{consul.ConfigFieldToken, []any{1}},
+			{consul.ConfigFieldDatacenter, []any{1}},
+			{consul.ConfigFieldKey, []any{nil, 1, "", "/config"}},
+			{consul.ConfigFieldRecursive, []any{"yes"}},
+			{consul.ConfigFieldParser, []any{1, ""}},
+			{consul.ConfigFieldTimeout, []any{"soon", "-1s", 10}},
+			{consul.ConfigFieldCAFile, []any{1}},
+			{consul.ConfigFieldCertFile, []any{1}},
+			{consul.ConfigFieldKeyFile, []any{1}},
+			{consul.ConfigFieldSkipVerify, []any{"yes"}},
 		} {
-			for _, value := range values {
-				fields := container.Bag{consul.ConfigFieldKey: "config", field: value}
-				if value == nil {
-					delete(fields, field)
+			t.Run(tc.field, func(t *testing.T) {
+				for _, value := range tc.values {
+					name := fmt.Sprintf("%#v", value)
+					fields := container.Bag{consul.ConfigFieldKey: "config", tc.field: value}
+					if value == nil {
+						name = "missing"
+						delete(fields, tc.field)
+					}
+					t.Run(name, func(t *testing.T) {
+						_, err := create(t, newApp(t, nil, allBundles()...), fields)
+						testutil.Error(t, err, consul.ErrInvalidField,
+							"unable to create consul config source: invalid consul config source field",
+							map[string]any{consul.ErrorFieldID: "consul", consul.ErrorFieldField: tc.field})
+					})
 				}
-				_, err := create(t, newApp(t, nil, allBundles()...), fields)
-				testutil.Error(t, err, consul.ErrInvalidField,
-					"unable to create consul config source: invalid consul config source field",
-					map[string]any{consul.ErrorFieldID: "consul", consul.ErrorFieldField: field})
-			}
+			})
 		}
 	})
 
 	t.Run("should refuse a certificate file without key file, and the reverse", func(t *testing.T) {
-		for field, other := range map[string]string{
-			consul.ConfigFieldKeyFile:  consul.ConfigFieldCertFile,
-			consul.ConfigFieldCertFile: consul.ConfigFieldKeyFile,
+		for _, tc := range []struct {
+			name  string
+			given string
+			field string
+		}{
+			{"certificate file without key file", consul.ConfigFieldCertFile, consul.ConfigFieldKeyFile},
+			{"key file without certificate file", consul.ConfigFieldKeyFile, consul.ConfigFieldCertFile},
 		} {
-			_, err := create(t, newApp(t, nil, allBundles()...), container.Bag{
-				consul.ConfigFieldKey: "config", other: "file.pem",
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, newApp(t, nil, allBundles()...), container.Bag{
+					consul.ConfigFieldKey: "config", tc.given: "file.pem",
+				})
+				testutil.Error(t, err, consul.ErrInvalidField,
+					"unable to create consul config source: invalid consul config source field",
+					map[string]any{consul.ErrorFieldID: "consul", consul.ErrorFieldField: tc.field})
 			})
-			testutil.Error(t, err, consul.ErrInvalidField,
-				"unable to create consul config source: invalid consul config source field",
-				map[string]any{consul.ErrorFieldID: "consul", consul.ErrorFieldField: field})
 		}
 	})
 
 	t.Run("should refuse the invalid defaults", func(t *testing.T) {
-		for path, field := range map[string]string{
-			consul.DefaultPriorityConfigPath:   consul.ConfigFieldPriority,
-			consul.DefaultReloadConfigPath:     consul.ConfigFieldReload,
-			consul.DefaultAddressConfigPath:    consul.ConfigFieldAddress,
-			consul.DefaultTokenConfigPath:      consul.ConfigFieldToken,
-			consul.DefaultDatacenterConfigPath: consul.ConfigFieldDatacenter,
-			consul.DefaultParserConfigPath:     consul.ConfigFieldParser,
-			consul.DefaultTimeoutConfigPath:    consul.ConfigFieldTimeout,
-			consul.DefaultCAFileConfigPath:     consul.ConfigFieldCAFile,
-			consul.DefaultCertFileConfigPath:   consul.ConfigFieldCertFile,
-			consul.DefaultKeyFileConfigPath:    consul.ConfigFieldKeyFile,
-			consul.DefaultSkipVerifyConfigPath: consul.ConfigFieldSkipVerify,
+		for _, tc := range []struct{ path, field string }{
+			{consul.DefaultPriorityConfigPath, consul.ConfigFieldPriority},
+			{consul.DefaultReloadConfigPath, consul.ConfigFieldReload},
+			{consul.DefaultAddressConfigPath, consul.ConfigFieldAddress},
+			{consul.DefaultTokenConfigPath, consul.ConfigFieldToken},
+			{consul.DefaultDatacenterConfigPath, consul.ConfigFieldDatacenter},
+			{consul.DefaultParserConfigPath, consul.ConfigFieldParser},
+			{consul.DefaultTimeoutConfigPath, consul.ConfigFieldTimeout},
+			{consul.DefaultCAFileConfigPath, consul.ConfigFieldCAFile},
+			{consul.DefaultCertFileConfigPath, consul.ConfigFieldCertFile},
+			{consul.DefaultKeyFileConfigPath, consul.ConfigFieldKeyFile},
+			{consul.DefaultSkipVerifyConfigPath, consul.ConfigFieldSkipVerify},
 		} {
-			app := newApp(t, container.Bag{path: []any{}}, consul.NewBundle())
-			_, err := create(t, app, container.Bag{consul.ConfigFieldKey: "config"})
-			testutil.Error(t, err, consul.ErrInvalidField,
-				"unable to create consul config source: invalid consul config source field",
-				map[string]any{consul.ErrorFieldID: "consul", consul.ErrorFieldField: field})
+			t.Run(tc.field, func(t *testing.T) {
+				app := newApp(t, container.Bag{tc.path: []any{}}, consul.NewBundle())
+				_, err := create(t, app, container.Bag{consul.ConfigFieldKey: "config"})
+				testutil.Error(t, err, consul.ErrInvalidField,
+					"unable to create consul config source: invalid consul config source field",
+					map[string]any{consul.ErrorFieldID: "consul", consul.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
@@ -726,19 +752,25 @@ func Test_Source_Tree(t *testing.T) {
 	})
 
 	t.Run("should fail for a key that cannot be stored", func(t *testing.T) {
-		for name, pairs := range map[string]map[string]string{
-			"app/a//b": {"app/a//b": "1"},
-			"app/a/b":  {"app/a": "1", "app/a/b": "2"},
+		for _, tc := range []struct {
+			name  string
+			key   string
+			pairs map[string]string
+		}{
+			{"empty path segment", "app/a//b", map[string]string{"app/a//b": "1"}},
+			{"key under a value", "app/a/b", map[string]string{"app/a": "1", "app/a/b": "2"}},
 		} {
-			srv := newServer(t, pairs)
-			_, err := create(t, newApp(t, nil, allBundles()...), container.Bag{
-				consul.ConfigFieldAddress: srv.URL, consul.ConfigFieldKey: "app",
-				consul.ConfigFieldRecursive: true, consul.ConfigFieldParser: "",
+			t.Run(tc.name, func(t *testing.T) {
+				srv := newServer(t, tc.pairs)
+				_, err := create(t, newApp(t, nil, allBundles()...), container.Bag{
+					consul.ConfigFieldAddress: srv.URL, consul.ConfigFieldKey: "app",
+					consul.ConfigFieldRecursive: true, consul.ConfigFieldParser: "",
+				})
+				checkError(t, err, consul.ErrTree, keyContext(tc.key))
+				if !errors.Is(err, container.ErrInvalidPath) && !errors.Is(err, container.ErrPathConflict) {
+					t.Fatalf("error = %v, want the error of the bag", err)
+				}
 			})
-			checkError(t, err, consul.ErrTree, keyContext(name))
-			if !errors.Is(err, container.ErrInvalidPath) && !errors.Is(err, container.ErrPathConflict) {
-				t.Fatalf("error = %v, want the error of the bag", err)
-			}
 		}
 	})
 
@@ -896,21 +928,26 @@ func Test_Source_Reload(t *testing.T) {
 		srv := newServer(t, map[string]string{"config": `{"a": 1}`})
 		s := mustCreate(t, srv, container.Bag{consul.ConfigFieldKey: "config"})
 
-		for name, change := range map[string]func(){
-			"missing": func() { srv.remove("config") },
-			"invalid": func() { srv.put("config", `{`, true) },
-			"status":  func() { srv.set(9, http.StatusInternalServerError, 0) },
+		for _, tc := range []struct {
+			name   string
+			change func()
+		}{
+			{"missing key", func() { srv.remove("config") }},
+			{"invalid value", func() { srv.put("config", `{`, true) }},
+			{"failing request", func() { srv.set(9, http.StatusInternalServerError, 0) }},
 		} {
-			change()
-			changed, err := s.Reload()
-			if err == nil || changed {
-				t.Fatalf("%s: Reload() = %v, %v, want an error", name, changed, err)
-			}
-			var e *flam.Error
-			if !errors.As(err, &e) || !strings.HasPrefix(err.Error(), "unable to reload consul config source: ") {
-				t.Fatalf("%s: Reload() = %v", name, err)
-			}
-			testutil.Equal(t, "Bag()", s.Bag(), flam.IBag(container.Bag{"a": 1}))
+			t.Run(tc.name, func(t *testing.T) {
+				tc.change()
+				changed, err := s.Reload()
+				if err == nil || changed {
+					t.Fatalf("Reload() = %v, %v, want an error", changed, err)
+				}
+				var e *flam.Error
+				if !errors.As(err, &e) || !strings.HasPrefix(err.Error(), "unable to reload consul config source: ") {
+					t.Fatalf("Reload() = %v", err)
+				}
+				testutil.Equal(t, "Bag()", s.Bag(), flam.IBag(container.Bag{"a": 1}))
+			})
 		}
 
 		srv.set(10, 0, 0)

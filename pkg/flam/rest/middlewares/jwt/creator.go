@@ -68,7 +68,7 @@ func (c *creator) Create(
 ) (flam.IRestMiddleware, error) {
 	id := bag.String(factory.ConfigFieldId)
 	fail := func(field string, cause error) (flam.IRestMiddleware, error) {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, field, cause)
+		return nil, newErrInvalidField(creatorCreateMessage, id, field, cause)
 	}
 
 	names, ok := settings.Strings(c.field(bag, ConfigFieldAlgorithms, DefaultAlgorithmsConfigPath, defaultAlgorithms()))

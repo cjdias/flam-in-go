@@ -3,8 +3,11 @@ package middlewares
 import (
 	"context"
 	"errors"
+	stdlog "log"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -53,6 +56,42 @@ func (outerHeader) Wrap(_ flam.RestEndpoint, next http.Handler) http.Handler {
 	})
 }
 
+// writeRecorder is a response recorder recording the statuses written.
+type writeRecorder struct {
+	*httptest.ResponseRecorder
+
+	codes []int
+}
+
+func newWriteRecorder() *writeRecorder {
+	return &writeRecorder{ResponseRecorder: httptest.NewRecorder()}
+}
+
+func (r *writeRecorder) WriteHeader(status int) {
+	r.codes = append(r.codes, status)
+	r.ResponseRecorder.WriteHeader(status)
+}
+
+// syncBuffer is a buffer safe for concurrent use, standing for the output
+// of the standard logger.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+// String returns what was written.
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 // waitHandler returns the handler waiting for its request to be done, then
 // for served to be closed, so that the request is answered, then calling
 // after with its writer, if not nil, and closing finished.
@@ -77,20 +116,42 @@ func Test_Timeout_Bundle(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			rest.MiddlewareConfigPath + "." + timeout.Id: container.Bag{factory.ConfigFieldDriver: timeout.Driver},
-			timeout.DefaultTimeoutConfigPath:             "30s",
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{rest.MiddlewareConfigPath + "." + timeout.Id, container.Bag{factory.ConfigFieldDriver: timeout.Driver}},
+			{timeout.DefaultTimeoutConfigPath, "30s"},
+			{timeout.DefaultChannelConfigPath, "flam.rest"},
+			{timeout.DefaultLevelConfigPath, "error"},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.path, func(t *testing.T) {
+				testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+			})
 		}
+	})
+
+	t.Run("should declare the constants", func(t *testing.T) {
 		for got, want := range map[string]string{
 			timeout.Driver:                   "flam.rest.middlewares.driver.timeout",
 			timeout.DefaultTimeoutConfigPath: "flam.rest.defaults.middlewares.timeout.timeout",
+			timeout.DefaultChannelConfigPath: "flam.rest.defaults.middlewares.timeout.channel",
+			timeout.DefaultLevelConfigPath:   "flam.rest.defaults.middlewares.timeout.level",
+			timeout.ConfigFieldChannel:       "channel",
+			timeout.ConfigFieldLevel:         "level",
+			timeout.ContextFieldEndpoint:     "endpoint",
+			timeout.ContextFieldPattern:      "pattern",
+			timeout.ContextFieldPanic:        "panic",
+			timeout.ContextFieldStack:        "stack",
 		} {
 			testutil.Equal(t, "const", got, want)
 		}
 		testutil.Equal(t, "Id", timeout.Id, "timeout")
 		testutil.Equal(t, "field", timeout.ConfigFieldTimeout, "timeout")
+	})
+
+	t.Run("should fail to configure over a scalar", func(t *testing.T) {
+		b := timeout.NewBundle()
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
 		}
@@ -167,31 +228,48 @@ func Test_Timeout(t *testing.T) {
 		testutil.Equal(t, "late write error", writeErr, http.ErrHandlerTimeout)
 	})
 
-	t.Run("should answer with a 503 envelope once the request is canceled", func(t *testing.T) {
+	t.Run("should write nothing once the request is canceled, as no one awaits the answer", func(t *testing.T) {
 		m := newTimeout(t, "1m")
 		ctx, cancel := context.WithCancel(context.Background())
 		served, finished := make(chan struct{}), make(chan struct{})
 		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/items/1", nil)
-		rec := httptest.NewRecorder()
+		rec := newWriteRecorder()
 		go cancel()
 		m.Wrap(logEndpoint(0), waitHandler(served, finished, nil)).ServeHTTP(rec, req)
 		close(served)
 		<-finished
 
-		testutil.Equal(t, "status", rec.Code, http.StatusServiceUnavailable)
-		testutil.Equal(t, "content type", rec.Header().Get("Content-Type"), flamenvelope.ContentTypeProblem)
-		testutil.Equal(t, "body", rec.Body.String(), `{"detail":"request timed out","status":503,`+
-			`"title":"Service Unavailable","type":"https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/503"}`)
+		testutil.Equal(t, "status written", rec.codes, []int(nil))
+		testutil.Equal(t, "header", rec.Header(), http.Header{})
+		testutil.Equal(t, "body", rec.Body.String(), "")
+	})
+
+	t.Run("should let the log middleware listed before take a canceled request for no failure of the server", func(t *testing.T) {
+		outer, logger, _ := newLog(t, container.Bag{})
+		ctx, cancel := context.WithCancel(context.Background())
+		served, finished := make(chan struct{}), make(chan struct{})
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/items/1", nil)
+		go cancel()
+		outer.Wrap(logEndpoint(0), newTimeout(t, "1m").Wrap(logEndpoint(0), waitHandler(served, finished, nil))).
+			ServeHTTP(httptest.NewRecorder(), req)
+		close(served)
+		<-finished
+
+		got := logger.all()
+		testutil.Equal(t, "count", len(got), 2)
+		testutil.Equal(t, "level", got[1].level, flam.LogInfo)
 	})
 
 	t.Run("should let the middlewares listed before and after record the response", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name     string
 			duration string
 			handler  func(served <-chan struct{}, finished chan<- struct{}) http.HandlerFunc
 			status   int
 			inner    any
 		}{
-			"in time": {
+			{
+				name:     "in time",
 				duration: "1m",
 				handler: func(_ <-chan struct{}, finished chan<- struct{}) http.HandlerFunc {
 					return func(w http.ResponseWriter, _ *http.Request) {
@@ -203,7 +281,8 @@ func Test_Timeout(t *testing.T) {
 				status: http.StatusAccepted,
 				inner:  http.StatusAccepted,
 			},
-			"timed out": {
+			{
+				name:     "timed out",
 				duration: "20ms",
 				handler: func(served <-chan struct{}, finished chan<- struct{}) http.HandlerFunc {
 					return waitHandler(served, finished, nil)
@@ -212,7 +291,7 @@ func Test_Timeout(t *testing.T) {
 				inner:  http.StatusAccepted,
 			},
 		} {
-			t.Run(name, func(t *testing.T) {
+			t.Run(tc.name, func(t *testing.T) {
 				outer, outerLogger, _ := newLog(t, container.Bag{})
 				inner, innerLogger, _ := newLog(t, container.Bag{})
 				served, finished := make(chan struct{}), make(chan struct{})
@@ -225,9 +304,7 @@ func Test_Timeout(t *testing.T) {
 				outerEntries := outerLogger.all()
 				testutil.Equal(t, "outer count", len(outerEntries), 2)
 				testutil.Equal(t, "outer status", outerEntries[1].ctx.Get(log.ContextFieldResponse+"."+log.ContextFieldStatus), any(tc.status))
-				for deadline := time.Now().Add(5 * time.Second); len(innerLogger.all()) < 2 && time.Now().Before(deadline); {
-					time.Sleep(time.Millisecond)
-				}
+				testutil.Eventually(t, "inner entries", 5*time.Second, func() bool { return len(innerLogger.all()) >= 2 })
 				innerEntries := innerLogger.all()
 				testutil.Equal(t, "inner count", len(innerEntries), 2)
 				testutil.Equal(t, "inner status", innerEntries[1].ctx.Get(log.ContextFieldResponse+"."+log.ContextFieldStatus), tc.inner)
@@ -237,6 +314,9 @@ func Test_Timeout(t *testing.T) {
 
 	t.Run("should pass the requests of a streaming endpoint through", func(t *testing.T) {
 		m := newTimeout(t, "1ms")
+		// nothing signals that the timeout did not cut the response, so the
+		// handler outlives the 1ms timeout before writing again
+		const pastTimeout = 20 * time.Millisecond
 		var deadline bool
 		var flushed bool
 		rec := httptest.NewRecorder()
@@ -246,7 +326,7 @@ func Test_Timeout(t *testing.T) {
 			_, _ = w.Write([]byte("first"))
 			testutil.NoError(t, http.NewResponseController(w).Flush())
 			flushed = rec.Flushed && rec.Body.String() == "first"
-			time.Sleep(20 * time.Millisecond)
+			time.Sleep(pastTimeout)
 			_, _ = w.Write([]byte(" late"))
 		}))
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/events", nil))
@@ -264,17 +344,53 @@ func Test_Timeout(t *testing.T) {
 		}, newTimeout(t, "1m"))
 		testutil.Equal(t, "panicked", panicked, any(errBoom))
 		testutil.Equal(t, "body", rec.Body.String(), "")
+	})
 
+	t.Run("should let an envelope listed before answer the envelope the handler panicked with in time", func(t *testing.T) {
 		r, err := create(t, envelope.NewBundle(), envelope.Driver, container.Bag{}, nil, deps{})
 		testutil.NoError(t, err)
-		rec, panicked = serve(t, "/items/1", func(http.ResponseWriter, *http.Request) {
+		rec, panicked := serve(t, "/items/1", func(http.ResponseWriter, *http.Request) {
 			panic(flamenvelope.NewEnvelope().WithNewError(http.StatusConflict, errBoom))
 		}, r, newTimeout(t, "1m"))
 		testutil.Equal(t, "envelope panicked", panicked, nil)
 		testutil.Equal(t, "envelope status", rec.Code, http.StatusConflict)
 	})
 
-	t.Run("should drop the panic of the handler once the request is answered", func(t *testing.T) {
+	t.Run("should report the panic of the handler raised once the request is answered", func(t *testing.T) {
+		logger := &entries{}
+		m, err := create(t, timeout.NewBundle(), timeout.Driver, container.Bag{
+			timeout.ConfigFieldTimeout: "20ms",
+			timeout.ConfigFieldChannel: "late",
+			timeout.ConfigFieldLevel:   "warning",
+		}, nil, deps{logger: logger})
+		testutil.NoError(t, err)
+		served, finished := make(chan struct{}), make(chan struct{})
+		rec, panicked := serve(t, "/items/1", waitHandler(served, finished, func(http.ResponseWriter) {
+			panic(errBoom)
+		}), m)
+		close(served)
+		<-finished
+
+		testutil.Equal(t, "panicked", panicked, nil)
+		testutil.Equal(t, "status", rec.Code, http.StatusServiceUnavailable)
+		testutil.Eventually(t, "the panic reported", 5*time.Second, func() bool { return len(logger.all()) == 1 })
+		got := logger.all()[0]
+		testutil.Equal(t, "level", got.level, flam.LogWarning)
+		testutil.Equal(t, "channel", got.channel, "late")
+		testutil.Equal(t, "message", got.message, "rest handler panicked after timing out")
+		testutil.Equal(t, "endpoint", got.ctx.Get(timeout.ContextFieldEndpoint), any(7))
+		testutil.Equal(t, "pattern", got.ctx.Get(timeout.ContextFieldPattern), any("GET /items/{id}"))
+		testutil.Equal(t, "panic", got.ctx.Get(timeout.ContextFieldPanic), any(errBoom))
+		stack, _ := got.ctx.Get(timeout.ContextFieldStack).(string)
+		testutil.Equal(t, "stack", strings.Contains(stack, "goroutine"), true)
+	})
+
+	t.Run("should report the panic of the handler raised once the request is answered to the standard logger without logger", func(t *testing.T) {
+		out := &syncBuffer{}
+		previous := stdlog.Writer()
+		stdlog.SetOutput(out)
+		defer stdlog.SetOutput(previous)
+
 		served, finished := make(chan struct{}), make(chan struct{})
 		rec, panicked := serve(t, "/items/1", waitHandler(served, finished, func(http.ResponseWriter) {
 			panic(errBoom)
@@ -284,27 +400,33 @@ func Test_Timeout(t *testing.T) {
 
 		testutil.Equal(t, "panicked", panicked, nil)
 		testutil.Equal(t, "status", rec.Code, http.StatusServiceUnavailable)
+		testutil.Eventually(t, "the panic reported", 5*time.Second, func() bool {
+			return strings.Contains(out.String(), `rest handler panicked after timing out: endpoint 7 "GET /items/{id}": boom`)
+		})
 	})
 
 	t.Run("should take the field, then its default", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name   string
 			fields container.Bag
 			values map[string]any
 			want   time.Duration
 		}{
-			"field duration": {container.Bag{timeout.ConfigFieldTimeout: 2 * time.Minute}, map[string]any{timeout.DefaultTimeoutConfigPath: "1h"}, 2 * time.Minute},
-			"field text":     {container.Bag{timeout.ConfigFieldTimeout: "3m"}, map[string]any{timeout.DefaultTimeoutConfigPath: "1h"}, 3 * time.Minute},
-			"default":        {container.Bag{}, map[string]any{timeout.DefaultTimeoutConfigPath: "1h"}, time.Hour},
-			"bundle default": {container.Bag{}, nil, 30 * time.Second},
+			{"field duration", container.Bag{timeout.ConfigFieldTimeout: 2 * time.Minute}, map[string]any{timeout.DefaultTimeoutConfigPath: "1h"}, 2 * time.Minute},
+			{"field text", container.Bag{timeout.ConfigFieldTimeout: "3m"}, map[string]any{timeout.DefaultTimeoutConfigPath: "1h"}, 3 * time.Minute},
+			{"default", container.Bag{}, map[string]any{timeout.DefaultTimeoutConfigPath: "1h"}, time.Hour},
+			{"bundle default", container.Bag{}, nil, 30 * time.Second},
 		} {
-			m, err := createTimeout(t, tc.fields, tc.values)
-			testutil.NoError(t, err)
-			var deadline time.Duration
-			serve(t, "/items/1", func(_ http.ResponseWriter, req *http.Request) {
-				d, _ := req.Context().Deadline()
-				deadline = time.Until(d)
-			}, m)
-			testutil.Equal(t, name+" deadline", deadline > tc.want-time.Second && deadline <= tc.want, true)
+			t.Run(tc.name, func(t *testing.T) {
+				m, err := createTimeout(t, tc.fields, tc.values)
+				testutil.NoError(t, err)
+				var deadline time.Duration
+				serve(t, "/items/1", func(_ http.ResponseWriter, req *http.Request) {
+					d, _ := req.Context().Deadline()
+					deadline = time.Until(d)
+				}, m)
+				testutil.Equal(t, "deadline", deadline > tc.want-time.Second && deadline <= tc.want, true)
+			})
 		}
 	})
 
@@ -320,16 +442,48 @@ func Test_Timeout(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field or default", func(t *testing.T) {
-		for _, value := range []any{"0s", time.Duration(0), -time.Second, "soon", 30, nil} {
-			_, err := createTimeout(t, container.Bag{timeout.ConfigFieldTimeout: value}, nil)
-			testutil.Error(t, errors.Unwrap(err), timeout.ErrInvalidField,
-				"unable to create timeout rest middleware: invalid timeout rest middleware field",
-				map[string]any{timeout.ErrorFieldID: "main", timeout.ErrorFieldField: timeout.ConfigFieldTimeout})
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+			values map[string]any
+		}{
+			{"zero text", container.Bag{timeout.ConfigFieldTimeout: "0s"}, nil},
+			{"zero duration", container.Bag{timeout.ConfigFieldTimeout: time.Duration(0)}, nil},
+			{"negative duration", container.Bag{timeout.ConfigFieldTimeout: -time.Second}, nil},
+			{"unparsable text", container.Bag{timeout.ConfigFieldTimeout: "soon"}, nil},
+			{"number", container.Bag{timeout.ConfigFieldTimeout: 30}, nil},
+			{"nil", container.Bag{timeout.ConfigFieldTimeout: nil}, nil},
+			{"number default", container.Bag{}, map[string]any{timeout.DefaultTimeoutConfigPath: 30}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := createTimeout(t, tc.fields, tc.values)
+				testutil.Error(t, errors.Unwrap(err), timeout.ErrInvalidField,
+					"unable to create timeout rest middleware: invalid timeout rest middleware field",
+					map[string]any{timeout.ErrorFieldID: "main", timeout.ErrorFieldField: timeout.ConfigFieldTimeout})
+			})
 		}
-		_, err := createTimeout(t, container.Bag{}, map[string]any{timeout.DefaultTimeoutConfigPath: 30})
-		testutil.Error(t, errors.Unwrap(err), timeout.ErrInvalidField,
-			"unable to create timeout rest middleware: invalid timeout rest middleware field",
-			map[string]any{timeout.ErrorFieldID: "main", timeout.ErrorFieldField: timeout.ConfigFieldTimeout})
+	})
+
+	t.Run("should fail with an invalid channel or level", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+			values map[string]any
+			field  string
+		}{
+			{"empty channel", container.Bag{timeout.ConfigFieldChannel: ""}, nil, timeout.ConfigFieldChannel},
+			{"number channel", container.Bag{timeout.ConfigFieldChannel: 1}, nil, timeout.ConfigFieldChannel},
+			{"number channel default", container.Bag{}, map[string]any{timeout.DefaultChannelConfigPath: 1}, timeout.ConfigFieldChannel},
+			{"unknown level", container.Bag{timeout.ConfigFieldLevel: "loud"}, nil, timeout.ConfigFieldLevel},
+			{"list level default", container.Bag{}, map[string]any{timeout.DefaultLevelConfigPath: []any{}}, timeout.ConfigFieldLevel},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := createTimeout(t, tc.fields, tc.values)
+				testutil.Error(t, errors.Unwrap(err), timeout.ErrInvalidField,
+					"unable to create timeout rest middleware: invalid timeout rest middleware field",
+					map[string]any{timeout.ErrorFieldID: "main", timeout.ErrorFieldField: tc.field})
+			})
+		}
 	})
 
 	t.Run("should leave the configurations of other drivers", func(t *testing.T) {

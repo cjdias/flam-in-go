@@ -23,15 +23,14 @@ var (
 	ErrInvalidKey = errors.New("invalid api key")
 )
 
-// newErrCreate returns the error wrapping the sentinel with the message and
-// the ErrorFieldID and ErrorFieldField context fields.
-func newErrCreate(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
 	message string,
 	id string,
 	field string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrInvalidField, message).
 		With(ErrorFieldID, id).
 		With(ErrorFieldField, field)
 }

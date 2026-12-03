@@ -74,19 +74,6 @@ func notDone[T any](t *testing.T, ch <-chan T, what string) {
 	}
 }
 
-// eventually fails the test, and stops it, unless cond becomes true
-// within two seconds.
-func eventually(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		runtime.Gosched()
-	}
-}
-
 // switchCtx is a context whose Err is set by the test, to make a message
 // context done between Publish and its handling deterministically.
 type switchCtx struct {
@@ -111,26 +98,30 @@ type ctxKey struct{}
 // ---------------------------------------------------------------------------
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "TopicSeparator", pubsub.TopicSeparator, ".")
-	testutil.Equal(t, "ErrorFieldID", pubsub.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldPattern", pubsub.ErrorFieldPattern, "pattern")
-	testutil.Equal(t, "ErrorFieldTopic", pubsub.ErrorFieldTopic, "topic")
-	testutil.Equal(t, "ErrorFieldPanic", pubsub.ErrorFieldPanic, "panic")
-	testutil.Equal(t, "ErrorFieldStack", pubsub.ErrorFieldStack, "stack")
+	t.Run("should declare the topic separator and the error context fields", func(t *testing.T) {
+		testutil.Equal(t, "TopicSeparator", pubsub.TopicSeparator, ".")
+		testutil.Equal(t, "ErrorFieldID", pubsub.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldPattern", pubsub.ErrorFieldPattern, "pattern")
+		testutil.Equal(t, "ErrorFieldTopic", pubsub.ErrorFieldTopic, "topic")
+		testutil.Equal(t, "ErrorFieldPanic", pubsub.ErrorFieldPanic, "panic")
+		testutil.Equal(t, "ErrorFieldStack", pubsub.ErrorFieldStack, "stack")
+	})
 
-	sentinels := []error{
-		pubsub.ErrClosed, pubsub.ErrInvalidPattern, pubsub.ErrInvalidTopic,
-		pubsub.ErrNilHandler, pubsub.ErrDuplicateID, pubsub.ErrUnknownID,
-		pubsub.ErrInvalidID, pubsub.ErrHandlerPanic, pubsub.ErrHandlerExit,
-		pubsub.ErrCloseFromHandler,
-	}
-	for i, err := range sentinels {
-		for j, other := range sentinels {
-			if i != j && errors.Is(err, other) {
-				t.Errorf("%q matches %q", err, other)
+	t.Run("should declare distinct sentinels", func(t *testing.T) {
+		sentinels := []error{
+			pubsub.ErrClosed, pubsub.ErrInvalidPattern, pubsub.ErrInvalidTopic,
+			pubsub.ErrNilHandler, pubsub.ErrDuplicateID, pubsub.ErrUnknownID,
+			pubsub.ErrInvalidID, pubsub.ErrHandlerPanic, pubsub.ErrHandlerExit,
+			pubsub.ErrCloseFromHandler,
+		}
+		for i, err := range sentinels {
+			for j, other := range sentinels {
+				if i != j && errors.Is(err, other) {
+					t.Errorf("%q matches %q", err, other)
+				}
 			}
 		}
-	}
+	})
 }
 
 func Test_Sentinels(t *testing.T) {
@@ -669,7 +660,7 @@ func Test_UnsubscribeMore(t *testing.T) {
 
 		closed := make(chan error, 1)
 		go func() { closed <- p.Close() }()
-		eventually(t, "Close to start", func() bool {
+		testutil.Eventually(t, "Close to start", 2*time.Second, func() bool {
 			return errors.Is(p.Publish(context.Background(), "probe", 0), pubsub.ErrClosed)
 		})
 		notDone(t, closed, "Close")
@@ -1496,7 +1487,7 @@ func Test_CloseMore(t *testing.T) {
 
 		closed := make(chan error, 1)
 		go func() { closed <- p.Close() }()
-		eventually(t, "Close to start", func() bool {
+		testutil.Eventually(t, "Close to start", 2*time.Second, func() bool {
 			return errors.Is(p.Publish(context.Background(), "probe", 0), pubsub.ErrClosed)
 		})
 		notDone(t, closed, "Close")
@@ -1555,7 +1546,7 @@ func Test_CloseMore(t *testing.T) {
 
 		closed := make(chan error, 1)
 		go func() { closed <- p.Close() }()
-		eventually(t, "Close to start", func() bool {
+		testutil.Eventually(t, "Close to start", 2*time.Second, func() bool {
 			return errors.Is(p.Publish(context.Background(), "probe", 0), pubsub.ErrClosed)
 		})
 		close(release)

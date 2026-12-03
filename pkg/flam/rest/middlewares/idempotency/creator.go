@@ -58,43 +58,43 @@ func (c *creator) Create(
 
 	cache, ok := c.field(bag, ConfigFieldCache, DefaultCacheConfigPath, defaultCache).(string)
 	if !ok || cache == "" {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldCache)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldCache)
 	}
 	header, ok := c.field(bag, ConfigFieldHeader, DefaultHeaderConfigPath, defaultHeader).(string)
 	if !ok || header == "" {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldHeader)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldHeader)
 	}
 	methods, ok := creatorList(c.field(bag, ConfigFieldMethods, DefaultMethodsConfigPath, defaultMethods()))
 	if !ok || len(methods) == 0 {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldMethods)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldMethods)
 	}
 	required, ok := c.field(bag, ConfigFieldRequired, DefaultRequiredConfigPath, defaultRequired).(bool)
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldRequired)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldRequired)
 	}
 	ttl, ok := settings.Duration(c.field(bag, ConfigFieldTTL, DefaultTTLConfigPath, defaultTTL))
 	if !ok || ttl == 0 {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldTTL)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldTTL)
 	}
 	lockTTL, ok := settings.Duration(c.field(bag, ConfigFieldLockTTL, DefaultLockTTLConfigPath, defaultLockTTL))
 	if !ok || lockTTL == 0 {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldLockTTL)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldLockTTL)
 	}
 	maxBodySize, ok := c.field(bag, ConfigFieldMaxBodySize, DefaultMaxBodySizeConfigPath, defaultMaxBodySize).(int)
 	if !ok || maxBodySize < 0 {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldMaxBodySize)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldMaxBodySize)
 	}
 	headers, ok := creatorList(c.field(bag, ConfigFieldHeaders, DefaultHeadersConfigPath, defaultHeaders()))
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldHeaders)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldHeaders)
 	}
 
 	if c.caches == nil {
-		return nil, newErrCache(ErrNoFactory, creatorCreateMessage, id, cache, nil)
+		return nil, newErrNoFactory(creatorCreateMessage, id, cache)
 	}
 	adaptor, err := c.caches.Get(cache)
 	if err != nil {
-		return nil, newErrCache(ErrCacheAdaptor, creatorCreateMessage, id, cache, err)
+		return nil, newErrCacheAdaptor(creatorCreateMessage, id, cache, err)
 	}
 
 	m := &middleware{

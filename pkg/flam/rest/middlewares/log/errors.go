@@ -19,19 +19,24 @@ var (
 	ErrMissingLogger = errors.New("logger not provided by the container")
 )
 
-// newErrCreate returns the error wrapping the sentinel with the message and
-// the ErrorFieldID context field, and the ErrorFieldField one when field is
-// not empty.
-func newErrCreate(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
 	message string,
 	id string,
 	field string,
 ) *flam.Error {
-	e := flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrMissingLogger returns the error wrapping ErrMissingLogger with the
+// message and the ErrorFieldID context field.
+func newErrMissingLogger(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrMissingLogger, message).
 		With(ErrorFieldID, id)
-	if field != "" {
-		e = e.With(ErrorFieldField, field)
-	}
-	return e
 }

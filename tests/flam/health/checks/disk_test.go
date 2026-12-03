@@ -29,43 +29,51 @@ func diskApp(t *testing.T, values map[string]any) *testutil.App {
 }
 
 func Test_Disk_Declarations(t *testing.T) {
-	testutil.Equal(t, "Driver", diskcheck.Driver, "flam.health.checks.driver.disk")
-	testutil.Equal(t, "ConfigFieldDisk", diskcheck.ConfigFieldDisk, "disk")
-	testutil.Equal(t, "ConfigFieldPath", diskcheck.ConfigFieldPath, "path")
-	testutil.Equal(t, "ErrorFieldID", diskcheck.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldField", diskcheck.ErrorFieldField, "field")
-	testutil.Equal(t, "ErrorFieldDisk", diskcheck.ErrorFieldDisk, "disk")
-	testutil.Equal(t, "ErrorFieldPath", diskcheck.ErrorFieldPath, "path")
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "Driver", diskcheck.Driver, "flam.health.checks.driver.disk")
+		testutil.Equal(t, "ConfigFieldDisk", diskcheck.ConfigFieldDisk, "disk")
+		testutil.Equal(t, "ConfigFieldPath", diskcheck.ConfigFieldPath, "path")
+		testutil.Equal(t, "ErrorFieldID", diskcheck.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldField", diskcheck.ErrorFieldField, "field")
+		testutil.Equal(t, "ErrorFieldDisk", diskcheck.ErrorFieldDisk, "disk")
+		testutil.Equal(t, "ErrorFieldPath", diskcheck.ErrorFieldPath, "path")
+	})
 }
 
 func Test_Disk_Bundle(t *testing.T) {
-	b := diskcheck.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.health.checks.disk")
+	t.Run("should expose its id", func(t *testing.T) {
+		testutil.Equal(t, "Id()", diskcheck.NewBundle().Id(), "flam.health.checks.disk")
+	})
 
-	a := newApp(t, nil, b)
-	c := creatorOf(t, a)
-	testutil.Equal(t, "Accept(driver)", c.Accept(checkBag("memory", diskcheck.Driver, nil)), true)
-	testutil.Equal(t, "Accept(other)", c.Accept(checkBag("memory", "other", nil)), false)
+	t.Run("should register a creator accepting only its driver", func(t *testing.T) {
+		a := newApp(t, nil, diskcheck.NewBundle())
+		c := creatorOf(t, a)
+		testutil.Equal(t, "Accept(driver)", c.Accept(checkBag("memory", diskcheck.Driver, nil)), true)
+		testutil.Equal(t, "Accept(other)", c.Accept(checkBag("memory", "other", nil)), false)
+	})
 }
 
 func Test_Disk_Create(t *testing.T) {
 	t.Run("should refuse an invalid field", func(t *testing.T) {
 		for _, tc := range []struct {
+			name   string
 			fields container.Bag
 			field  string
 		}{
-			{container.Bag{health.ConfigFieldKind: 0}, health.ConfigFieldKind},
-			{container.Bag{diskcheck.ConfigFieldPath: 1}, diskcheck.ConfigFieldPath},
-			{container.Bag{diskcheck.ConfigFieldPath: ""}, diskcheck.ConfigFieldPath},
-			{container.Bag{diskcheck.ConfigFieldDisk: 1}, diskcheck.ConfigFieldDisk},
-			{container.Bag{diskcheck.ConfigFieldDisk: ""}, diskcheck.ConfigFieldDisk},
+			{"non-string kind", container.Bag{health.ConfigFieldKind: 0}, health.ConfigFieldKind},
+			{"non-string path", container.Bag{diskcheck.ConfigFieldPath: 1}, diskcheck.ConfigFieldPath},
+			{"empty path", container.Bag{diskcheck.ConfigFieldPath: ""}, diskcheck.ConfigFieldPath},
+			{"non-string disk", container.Bag{diskcheck.ConfigFieldDisk: 1}, diskcheck.ConfigFieldDisk},
+			{"empty disk", container.Bag{diskcheck.ConfigFieldDisk: ""}, diskcheck.ConfigFieldDisk},
 		} {
-			a := diskApp(t, nil)
-			check, err := creatorOf(t, a).Create(checkBag("memory", diskcheck.Driver, tc.fields))
-			testutil.Error(t, err, diskcheck.ErrInvalidField,
-				"unable to create disk health check: invalid disk health check field",
-				map[string]any{diskcheck.ErrorFieldID: "memory", diskcheck.ErrorFieldField: tc.field})
-			testutil.Equal(t, "check", check, nil)
+			t.Run(tc.name, func(t *testing.T) {
+				a := diskApp(t, nil)
+				check, err := creatorOf(t, a).Create(checkBag("memory", diskcheck.Driver, tc.fields))
+				testutil.Error(t, err, diskcheck.ErrInvalidField,
+					"unable to create disk health check: invalid disk health check field",
+					map[string]any{diskcheck.ErrorFieldID: "memory", diskcheck.ErrorFieldField: tc.field})
+				testutil.Equal(t, "check", check, nil)
+			})
 		}
 	})
 

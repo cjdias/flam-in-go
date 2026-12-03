@@ -2,6 +2,8 @@ package kennel
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 )
@@ -36,13 +38,59 @@ var (
 	ErrDraining = errors.New("watchdog kennel draining")
 )
 
-// newErr returns the error wrapping the sentinel with the message and the
-// ErrorFieldID context field.
-func newErr(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
+	message string,
+	id string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrNoKennel returns the error wrapping ErrNoKennel with the message
+// and the ErrorFieldID context field.
+func newErrNoKennel(
 	message string,
 	id string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrNoKennel, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrUnknownProcess returns the error wrapping ErrUnknownProcess with
+// the message and the ErrorFieldID and ErrorFieldProcess context fields.
+func newErrUnknownProcess(
+	message string,
+	id string,
+	process string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrUnknownProcess, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldProcess, process)
+}
+
+// newErrNotRunning returns the error wrapping ErrNotRunning, joined with
+// the ids of the stopped processes, with the message and the ErrorFieldID
+// and ErrorFieldProcesses context fields.
+func newErrNotRunning(
+	message string,
+	id string,
+	stopped []string,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %s", ErrNotRunning, strings.Join(stopped, ", ")), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldProcesses, stopped)
+}
+
+// newErrDraining returns the error wrapping ErrDraining with the message
+// and the ErrorFieldID context field.
+func newErrDraining(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrDraining, message).
 		With(ErrorFieldID, id)
 }

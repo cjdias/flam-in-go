@@ -94,7 +94,7 @@ func (b *bundleImpl) setGlobal(
 ) error {
 	global, ok := config.Get(GlobalConfigPath, defaultGlobal).(bool)
 	if !ok {
-		return newErrField(bundleBootMessage, GlobalConfigPath)
+		return newErrInvalidField(bundleBootMessage, GlobalConfigPath)
 	}
 	if global {
 		otel.SetTracerProvider(provider)
@@ -111,7 +111,7 @@ func (b *bundleImpl) shutdownProvider(
 ) error {
 	timeout, ok := settings.Duration(config.Get(ShutdownTimeoutConfigPath, defaultShutdownTimeout))
 	if !ok {
-		return newErrField(bundleCloseMessage, ShutdownTimeoutConfigPath)
+		return newErrInvalidField(bundleCloseMessage, ShutdownTimeoutConfigPath)
 	}
 	shutdowner, ok := provider.(interface {
 		Shutdown(ctx context.Context) error
@@ -126,7 +126,7 @@ func (b *bundleImpl) shutdownProvider(
 		defer cancel()
 	}
 	if err := shutdowner.Shutdown(ctx); err != nil {
-		return newErrJoined(ErrShutdown, bundleCloseMessage, err)
+		return newErrShutdown(bundleCloseMessage, err)
 	}
 	return nil
 }

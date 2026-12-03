@@ -96,19 +96,22 @@ func wantErr(t *testing.T, err error, ctx map[string]any, sentinels ...error) {
 }
 
 func Test_Bundle(t *testing.T) {
-	b := checks.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.health.checks")
-
-	a := newApp(t, nil, b)
-	testutil.Equal(t, "calls", a.Calls()[len(a.Calls())-14:], []string{
-		"bundle:flam.health.checks",
-		"bundle:flam.health.checks.database", "provider/1",
-		"bundle:flam.health.checks.redis", "provider/1",
-		"bundle:flam.health.checks.kennel", "provider/1",
-		"bundle:flam.health.checks.broker", "provider/1",
-		"bundle:flam.health.checks.http", "provider/1",
-		"bundle:flam.health.checks.disk", "provider/1",
-		"invoker/0",
+	t.Run("should expose its id", func(t *testing.T) {
+		testutil.Equal(t, "Id()", checks.NewBundle().Id(), "flam.health.checks")
 	})
-	testutil.Equal(t, "creators", len(creators(t, a)), 6)
+
+	t.Run("should register every check bundle", func(t *testing.T) {
+		a := newApp(t, nil, checks.NewBundle())
+		testutil.Equal(t, "calls", a.Calls()[len(a.Calls())-14:], []string{
+			"bundle:flam.health.checks",
+			"bundle:flam.health.checks.database", "provider/1",
+			"bundle:flam.health.checks.redis", "provider/1",
+			"bundle:flam.health.checks.kennel", "provider/1",
+			"bundle:flam.health.checks.broker", "provider/1",
+			"bundle:flam.health.checks.http", "provider/1",
+			"bundle:flam.health.checks.disk", "provider/1",
+			"invoker/0",
+		})
+		testutil.Equal(t, "creators", len(creators(t, a)), 6)
+	})
 }

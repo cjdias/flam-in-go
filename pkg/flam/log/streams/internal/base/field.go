@@ -1,25 +1,14 @@
 package base
 
 import (
+	"fmt"
+	"os"
 	"slices"
+	"strconv"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/settings"
 )
-
-// Field returns the value of the field of the stream configuration, or
-// else the one stored in the configuration at the default path, or else
-// the built-in default, as the field is optional. It delegates to the
-// shared settings.Field.
-func Field(
-	config flam.IConfig,
-	bag flam.IBag,
-	field string,
-	defaultPath string,
-	builtIn any,
-) any {
-	return settings.Field(config, bag, field, defaultPath, builtIn)
-}
 
 // Level returns the level held by the value, a flam.LogLevel, an int or a
 // level name, as flam.LogLevel From reads it, or false for any other
@@ -66,6 +55,43 @@ func NonEmpty(
 	return s, ok && s != ""
 }
 
+// Mode returns the permission bits held by the value, an [os.FileMode], an
+// int, such as 0o600, or a string of octal digits, such as "0600", or
+// false when it holds more than permission bits, or for any other value.
+func Mode(
+	val any,
+) (os.FileMode, bool) {
+	var mode uint64
+	switch v := val.(type) {
+	case os.FileMode:
+		mode = uint64(v)
+	case int:
+		if v < 0 {
+			return 0, false
+		}
+		mode = uint64(v)
+	case string:
+		var err error
+		if mode, err = strconv.ParseUint(v, 8, 32); err != nil {
+			return 0, false
+		}
+	default:
+		return 0, false
+	}
+	if mode > uint64(os.ModePerm) {
+		return 0, false
+	}
+	return os.FileMode(mode), true
+}
+
+// ModeString returns the mode as a string of octal digits, such as
+// "0600", as Mode reads it.
+func ModeString(
+	mode os.FileMode,
+) string {
+	return fmt.Sprintf("%#o", uint32(mode))
+}
+
 // Fields of the configuration shared by the streams of every driver.
 const (
 	ConfigFieldLevel      = "level"
@@ -97,16 +123,16 @@ func Read(
 	bag flam.IBag,
 	defaults Defaults,
 ) (Settings, string) {
-	var settings Settings
+	var result Settings
 	var ok bool
-	if settings.Level, ok = Level(Field(config, bag, ConfigFieldLevel, defaults.LevelPath, defaults.Level)); !ok {
+	if result.Level, ok = Level(settings.Field(config, bag, ConfigFieldLevel, defaults.LevelPath, defaults.Level)); !ok {
 		return Settings{}, ConfigFieldLevel
 	}
-	if settings.Channels, ok = Channels(bag.Get(ConfigFieldChannels)); !ok {
+	if result.Channels, ok = Channels(bag.Get(ConfigFieldChannels)); !ok {
 		return Settings{}, ConfigFieldChannels
 	}
-	if settings.Serializer, ok = NonEmpty(Field(config, bag, ConfigFieldSerializer, defaults.SerializerPath, defaults.Serializer)); !ok {
+	if result.Serializer, ok = NonEmpty(settings.Field(config, bag, ConfigFieldSerializer, defaults.SerializerPath, defaults.Serializer)); !ok {
 		return Settings{}, ConfigFieldSerializer
 	}
-	return settings, ""
+	return result, ""
 }

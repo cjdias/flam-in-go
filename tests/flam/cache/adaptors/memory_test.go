@@ -168,16 +168,28 @@ func Test_MemoryCreator(t *testing.T) {
 	})
 
 	t.Run("should take the fields of the configuration", func(t *testing.T) {
-		for _, maxEntries := range []any{1, "1", " 1 ", 1.0, uint8(1), int64(1)} {
-			a, err := memoryAdaptor(t, container.Bag{
-				cache.ConfigFieldSerializer:   json.Id,
-				cache.ConfigFieldKeyGenerator: field.Id,
-				memory.ConfigFieldMaxEntries:  maxEntries,
-				memory.ConfigFieldSweepPeriod: "0s",
-			}, nil, testutil.NewClock(memoryNow))
-			testutil.NoError(t, err)
-			testutil.NoError(t, a.Set(context.Background(), &user{Id: 1}, &user{Id: 2}))
-			testutil.Equal(t, "Has()", has(t, a, 1, 2), []bool{false, true})
+		for _, tc := range []struct {
+			name       string
+			maxEntries any
+		}{
+			{"int max entries", 1},
+			{"string max entries", "1"},
+			{"padded string max entries", " 1 "},
+			{"float max entries", 1.0},
+			{"uint8 max entries", uint8(1)},
+			{"int64 max entries", int64(1)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				a, err := memoryAdaptor(t, container.Bag{
+					cache.ConfigFieldSerializer:   json.Id,
+					cache.ConfigFieldKeyGenerator: field.Id,
+					memory.ConfigFieldMaxEntries:  tc.maxEntries,
+					memory.ConfigFieldSweepPeriod: "0s",
+				}, nil, testutil.NewClock(memoryNow))
+				testutil.NoError(t, err)
+				testutil.NoError(t, a.Set(context.Background(), &user{Id: 1}, &user{Id: 2}))
+				testutil.Equal(t, "Has()", has(t, a, 1, 2), []bool{false, true})
+			})
 		}
 	})
 
@@ -192,45 +204,51 @@ func Test_MemoryCreator(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for _, c := range []struct {
+		for _, tc := range []struct {
+			name   string
 			fields container.Bag
 			field  string
 		}{
-			{container.Bag{cache.ConfigFieldSerializer: ""}, cache.ConfigFieldSerializer},
-			{container.Bag{cache.ConfigFieldKeyGenerator: 3}, cache.ConfigFieldKeyGenerator},
-			{container.Bag{memory.ConfigFieldMaxEntries: 0}, memory.ConfigFieldMaxEntries},
-			{container.Bag{memory.ConfigFieldMaxEntries: -1}, memory.ConfigFieldMaxEntries},
-			{container.Bag{memory.ConfigFieldMaxEntries: 1.5}, memory.ConfigFieldMaxEntries},
-			{container.Bag{memory.ConfigFieldMaxEntries: 1e12}, memory.ConfigFieldMaxEntries},
-			{container.Bag{memory.ConfigFieldMaxEntries: "x"}, memory.ConfigFieldMaxEntries},
-			{container.Bag{memory.ConfigFieldMaxEntries: "0"}, memory.ConfigFieldMaxEntries},
-			{container.Bag{memory.ConfigFieldMaxEntries: true}, memory.ConfigFieldMaxEntries},
-			{container.Bag{memory.ConfigFieldSweepPeriod: "-1s"}, memory.ConfigFieldSweepPeriod},
-			{container.Bag{memory.ConfigFieldSweepPeriod: 5}, memory.ConfigFieldSweepPeriod},
+			{"empty serializer", container.Bag{cache.ConfigFieldSerializer: ""}, cache.ConfigFieldSerializer},
+			{"non-string key generator", container.Bag{cache.ConfigFieldKeyGenerator: 3}, cache.ConfigFieldKeyGenerator},
+			{"zero max entries", container.Bag{memory.ConfigFieldMaxEntries: 0}, memory.ConfigFieldMaxEntries},
+			{"negative max entries", container.Bag{memory.ConfigFieldMaxEntries: -1}, memory.ConfigFieldMaxEntries},
+			{"fractional max entries", container.Bag{memory.ConfigFieldMaxEntries: 1.5}, memory.ConfigFieldMaxEntries},
+			{"overflowing max entries", container.Bag{memory.ConfigFieldMaxEntries: 1e12}, memory.ConfigFieldMaxEntries},
+			{"non-numeric string max entries", container.Bag{memory.ConfigFieldMaxEntries: "x"}, memory.ConfigFieldMaxEntries},
+			{"zero string max entries", container.Bag{memory.ConfigFieldMaxEntries: "0"}, memory.ConfigFieldMaxEntries},
+			{"bool max entries", container.Bag{memory.ConfigFieldMaxEntries: true}, memory.ConfigFieldMaxEntries},
+			{"negative sweep period", container.Bag{memory.ConfigFieldSweepPeriod: "-1s"}, memory.ConfigFieldSweepPeriod},
+			{"integer sweep period", container.Bag{memory.ConfigFieldSweepPeriod: 5}, memory.ConfigFieldSweepPeriod},
 		} {
-			_, err := memoryAdaptor(t, c.fields, nil, testutil.NewClock(memoryNow))
-			testutil.Error(t, errors.Unwrap(err), memory.ErrInvalidField,
-				"unable to create memory cache adaptor: invalid memory cache adaptor field",
-				map[string]any{memory.ErrorFieldID: "main", memory.ErrorFieldField: c.field})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := memoryAdaptor(t, tc.fields, nil, testutil.NewClock(memoryNow))
+				testutil.Error(t, errors.Unwrap(err), memory.ErrInvalidField,
+					"unable to create memory cache adaptor: invalid memory cache adaptor field",
+					map[string]any{memory.ErrorFieldID: "main", memory.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
 	t.Run("should fail with an unknown serializer or key generator", func(t *testing.T) {
-		for _, c := range []struct {
+		for _, tc := range []struct {
+			name     string
 			fields   container.Bag
 			sentinel error
 			field    string
 		}{
-			{container.Bag{cache.ConfigFieldSerializer: "nope"}, memory.ErrSerializer, memory.ErrorFieldSerializer},
-			{container.Bag{cache.ConfigFieldKeyGenerator: "nope"}, memory.ErrKeyGenerator, memory.ErrorFieldKeyGenerator},
+			{"unknown serializer", container.Bag{cache.ConfigFieldSerializer: "nope"}, memory.ErrSerializer, memory.ErrorFieldSerializer},
+			{"unknown key generator", container.Bag{cache.ConfigFieldKeyGenerator: "nope"}, memory.ErrKeyGenerator, memory.ErrorFieldKeyGenerator},
 		} {
-			_, err := memoryAdaptor(t, c.fields, nil, testutil.NewClock(memoryNow))
-			if !errors.Is(err, c.sentinel) || !errors.Is(err, factory.ErrUnknownID) {
-				t.Fatalf("Get() = %v, want %v and factory.ErrUnknownID", err, c.sentinel)
-			}
-			var e *flam.Error
-			errors.As(errors.Unwrap(err), &e)
-			testutil.Context(t, e, map[string]any{memory.ErrorFieldID: "main", c.field: "nope"})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := memoryAdaptor(t, tc.fields, nil, testutil.NewClock(memoryNow))
+				if !errors.Is(err, tc.sentinel) || !errors.Is(err, factory.ErrUnknownID) {
+					t.Fatalf("Get() = %v, want %v and factory.ErrUnknownID", err, tc.sentinel)
+				}
+				var e *flam.Error
+				errors.As(errors.Unwrap(err), &e)
+				testutil.Context(t, e, map[string]any{memory.ErrorFieldID: "main", tc.field: "nope"})
+			})
 		}
 	})
 
@@ -245,29 +263,39 @@ func Test_MemoryCreator(t *testing.T) {
 func Test_MemoryNewAdaptor(t *testing.T) {
 	g, s := memoryParts(t)
 	clock := testutil.NewClock(memoryNow)
-	for _, tc := range []struct {
-		g          flam.ICacheKeyGenerator
-		s          flam.ICacheSerializer
-		c          flam.IClock
-		maxEntries int
-		sweep      time.Duration
-		sentinel   error
-		text       string
-		ctx        map[string]any
-	}{
-		{nil, s, clock, 1, 0, memory.ErrNilKeyGenerator, "nil memory cache adaptor key generator", map[string]any{memory.ErrorFieldID: "main"}},
-		{g, nil, clock, 1, 0, memory.ErrNilSerializer, "nil memory cache adaptor serializer", map[string]any{memory.ErrorFieldID: "main"}},
-		{g, s, nil, 1, 0, memory.ErrNilClock, "nil memory cache adaptor clock", map[string]any{memory.ErrorFieldID: "main"}},
-		{g, s, (*testutil.Clock)(nil), 1, 0, memory.ErrNilClock, "nil memory cache adaptor clock", map[string]any{memory.ErrorFieldID: "main"}},
-		{g, s, clock, 0, 0, memory.ErrInvalidField, "invalid memory cache adaptor field",
-			map[string]any{memory.ErrorFieldID: "main", memory.ErrorFieldField: memory.ConfigFieldMaxEntries}},
-		{g, s, clock, 1, -time.Second, memory.ErrInvalidField, "invalid memory cache adaptor field",
-			map[string]any{memory.ErrorFieldID: "main", memory.ErrorFieldField: memory.ConfigFieldSweepPeriod}},
-	} {
-		a, err := memory.NewAdaptor("main", tc.g, tc.s, tc.c, tc.maxEntries, tc.sweep)
-		testutil.Error(t, err, tc.sentinel, "unable to create memory cache adaptor: "+tc.text, tc.ctx)
-		testutil.Equal(t, "adaptor", a, nil)
-	}
+
+	t.Run("should fail with invalid arguments", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			g          flam.ICacheKeyGenerator
+			s          flam.ICacheSerializer
+			c          flam.IClock
+			maxEntries int
+			sweep      time.Duration
+			sentinel   error
+			text       string
+			ctx        map[string]any
+		}{
+			{"nil key generator", nil, s, clock, 1, 0, memory.ErrNilKeyGenerator, "nil memory cache adaptor key generator",
+				map[string]any{memory.ErrorFieldID: "main"}},
+			{"nil serializer", g, nil, clock, 1, 0, memory.ErrNilSerializer, "nil memory cache adaptor serializer",
+				map[string]any{memory.ErrorFieldID: "main"}},
+			{"nil clock", g, s, nil, 1, 0, memory.ErrNilClock, "nil memory cache adaptor clock",
+				map[string]any{memory.ErrorFieldID: "main"}},
+			{"typed nil clock", g, s, (*testutil.Clock)(nil), 1, 0, memory.ErrNilClock, "nil memory cache adaptor clock",
+				map[string]any{memory.ErrorFieldID: "main"}},
+			{"zero max entries", g, s, clock, 0, 0, memory.ErrInvalidField, "invalid memory cache adaptor field",
+				map[string]any{memory.ErrorFieldID: "main", memory.ErrorFieldField: memory.ConfigFieldMaxEntries}},
+			{"negative sweep period", g, s, clock, 1, -time.Second, memory.ErrInvalidField, "invalid memory cache adaptor field",
+				map[string]any{memory.ErrorFieldID: "main", memory.ErrorFieldField: memory.ConfigFieldSweepPeriod}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				a, err := memory.NewAdaptor("main", tc.g, tc.s, tc.c, tc.maxEntries, tc.sweep)
+				testutil.Error(t, err, tc.sentinel, "unable to create memory cache adaptor: "+tc.text, tc.ctx)
+				testutil.Equal(t, "adaptor", a, nil)
+			})
+		}
+	})
 }
 
 func Test_MemoryAdaptor(t *testing.T) {
@@ -468,20 +496,26 @@ func Test_MemoryAdaptor(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 		got := &user{Id: 1}
-		_, hasErr := a.Has(ctx, &user{Id: 1})
-		_, getErr := a.Get(ctx, got)
-		for message, err := range map[string]error{
-			"unable to check memory cache":            hasErr,
-			"unable to get from memory cache":         getErr,
-			"unable to set in memory cache":           a.Set(ctx, &user{Id: 2}),
-			"unable to set ephemeral in memory cache": a.SetEphemeral(ctx, time.Second, &user{Id: 2}),
-			"unable to delete from memory cache":      a.Del(ctx, &user{Id: 1}),
+		for _, tc := range []struct {
+			name    string
+			call    func() error
+			message string
+		}{
+			{"Has", func() error { _, err := a.Has(ctx, &user{Id: 1}); return err }, "unable to check memory cache"},
+			{"Get", func() error { _, err := a.Get(ctx, got); return err }, "unable to get from memory cache"},
+			{"Set", func() error { return a.Set(ctx, &user{Id: 2}) }, "unable to set in memory cache"},
+			{"SetEphemeral", func() error { return a.SetEphemeral(ctx, time.Second, &user{Id: 2}) },
+				"unable to set ephemeral in memory cache"},
+			{"Del", func() error { return a.Del(ctx, &user{Id: 1}) }, "unable to delete from memory cache"},
 		} {
-			testutil.Error(t, err, cache.ErrStorage, message+": cache storage failure: context canceled",
-				map[string]any{memory.ErrorFieldID: "main"})
-			if !errors.Is(err, context.Canceled) {
-				t.Fatalf("%s = %v, want context.Canceled", message, err)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				err := tc.call()
+				testutil.Error(t, err, cache.ErrStorage, tc.message+": cache storage failure: context canceled",
+					map[string]any{memory.ErrorFieldID: "main"})
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("error = %v, want context.Canceled", err)
+				}
+			})
 		}
 		testutil.Equal(t, "object", got, &user{Id: 1})
 		testutil.Equal(t, "Has()", has(t, a, 1, 2), []bool{true, false})
@@ -489,10 +523,18 @@ func Test_MemoryAdaptor(t *testing.T) {
 
 	t.Run("should refuse a ttl that is not positive", func(t *testing.T) {
 		a, _ := newMemoryAdaptor(t, 10, 0)
-		for _, ttl := range []time.Duration{0, -time.Second} {
-			testutil.Error(t, a.SetEphemeral(context.Background(), ttl, &user{Id: 1}), memory.ErrInvalidTTL,
-				"unable to set ephemeral in memory cache: invalid memory cache adaptor ttl",
-				map[string]any{memory.ErrorFieldID: "main"})
+		for _, tc := range []struct {
+			name string
+			ttl  time.Duration
+		}{
+			{"zero ttl", 0},
+			{"negative ttl", -time.Second},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Error(t, a.SetEphemeral(context.Background(), tc.ttl, &user{Id: 1}), memory.ErrInvalidTTL,
+					"unable to set ephemeral in memory cache: invalid memory cache adaptor ttl",
+					map[string]any{memory.ErrorFieldID: "main"})
+			})
 		}
 	})
 
@@ -501,16 +543,21 @@ func Test_MemoryAdaptor(t *testing.T) {
 		a, err := memory.NewAdaptor("main", failingGenerator{g}, s, testutil.NewClock(memoryNow), 10, 0)
 		testutil.NoError(t, err)
 		bad := &user{Name: "bad"}
-		_, hasErr := a.Has(context.Background(), bad)
-		_, getErr := a.Get(context.Background(), bad)
-		for message, err := range map[string]error{
-			"unable to check memory cache":            hasErr,
-			"unable to get from memory cache":         getErr,
-			"unable to set in memory cache":           a.Set(context.Background(), &user{Id: 1}, bad),
-			"unable to set ephemeral in memory cache": a.SetEphemeral(context.Background(), time.Second, bad),
-			"unable to delete from memory cache":      a.Del(context.Background(), bad),
+		ctx := context.Background()
+		for _, tc := range []struct {
+			name    string
+			call    func() error
+			message string
+		}{
+			{"Has", func() error { _, err := a.Has(ctx, bad); return err }, "unable to check memory cache"},
+			{"Get", func() error { _, err := a.Get(ctx, bad); return err }, "unable to get from memory cache"},
+			{"Set", func() error { return a.Set(ctx, &user{Id: 1}, bad) }, "unable to set in memory cache"},
+			{"SetEphemeral", func() error { return a.SetEphemeral(ctx, time.Second, bad) }, "unable to set ephemeral in memory cache"},
+			{"Del", func() error { return a.Del(ctx, bad) }, "unable to delete from memory cache"},
 		} {
-			testutil.Error(t, err, errBoom, message+": boom", map[string]any{memory.ErrorFieldID: "main"})
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Error(t, tc.call(), errBoom, tc.message+": boom", map[string]any{memory.ErrorFieldID: "main"})
+			})
 		}
 		testutil.Equal(t, "Has()", has(t, a, 1), []bool{false})
 	})

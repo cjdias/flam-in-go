@@ -120,13 +120,21 @@ func Test_JSON(t *testing.T) {
 	})
 
 	t.Run("should fail to deserialize into a non pointer", func(t *testing.T) {
-		for obj, typ := range map[any]string{user{}: "serializers.user", (*user)(nil): "*serializers.user", 3: "int"} {
-			testutil.Error(t, s.Deserialize(`{}`, obj), cache.ErrDeserialize,
-				"unable to deserialize json cache value: unable to deserialize cache value: not a non-nil pointer",
-				map[string]any{cache.ErrorFieldID: "json", cache.ErrorFieldType: typ})
+		for _, tc := range []struct {
+			name string
+			obj  any
+			typ  string
+		}{
+			{"struct", user{}, "serializers.user"},
+			{"nil pointer", (*user)(nil), "*serializers.user"},
+			{"integer", 3, "int"},
+			{"nil", nil, "<nil>"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Error(t, s.Deserialize(`{}`, tc.obj), cache.ErrDeserialize,
+					"unable to deserialize json cache value: unable to deserialize cache value: not a non-nil pointer",
+					map[string]any{cache.ErrorFieldID: "json", cache.ErrorFieldType: tc.typ})
+			})
 		}
-		testutil.Error(t, s.Deserialize(`{}`, nil), cache.ErrDeserialize,
-			"unable to deserialize json cache value: unable to deserialize cache value: not a non-nil pointer",
-			map[string]any{cache.ErrorFieldID: "json", cache.ErrorFieldType: "<nil>"})
 	})
 }

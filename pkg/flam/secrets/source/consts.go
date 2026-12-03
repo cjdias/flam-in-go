@@ -1,7 +1,29 @@
 package source
 
+import "time"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.secrets.source"
+
+// Configuration paths of the values taken by the fields missing from a
+// source configuration, which describe the source of id [Id].
+const (
+	// DefaultPriorityConfigPath is the path of the default of
+	// [ConfigFieldPriority], 0 unless changed.
+	DefaultPriorityConfigPath = bundleId + ".priority"
+
+	// DefaultReloadConfigPath is the path of the default of
+	// [ConfigFieldReload], false unless changed.
+	DefaultReloadConfigPath = bundleId + ".reload"
+
+	// DefaultStoreConfigPath is the path of the default of
+	// [ConfigFieldStore], empty unless changed.
+	DefaultStoreConfigPath = bundleId + ".store"
+
+	// DefaultValuesConfigPath is the path of the default of
+	// [ConfigFieldValues], no value unless changed.
+	DefaultValuesConfigPath = bundleId + ".values"
+)
 
 const (
 	// Id is the id of the source configured by the bundle returned from
@@ -37,26 +59,6 @@ const (
 	ConfigFieldValues = "values"
 )
 
-// Configuration paths of the values taken by the fields missing from a
-// source configuration, which describe the source of id [Id].
-const (
-	// DefaultPriorityConfigPath is the path of the default of
-	// [ConfigFieldPriority], 0 unless changed.
-	DefaultPriorityConfigPath = "flam.secrets.source.priority"
-
-	// DefaultReloadConfigPath is the path of the default of
-	// [ConfigFieldReload], false unless changed.
-	DefaultReloadConfigPath = "flam.secrets.source.reload"
-
-	// DefaultStoreConfigPath is the path of the default of
-	// [ConfigFieldStore], empty unless changed.
-	DefaultStoreConfigPath = "flam.secrets.source.store"
-
-	// DefaultValuesConfigPath is the path of the default of
-	// [ConfigFieldValues], no value unless changed.
-	DefaultValuesConfigPath = "flam.secrets.source.values"
-)
-
 // Context fields of the [*flam.Error] values returned by the creator and
 // the sources.
 const (
@@ -83,3 +85,8 @@ const (
 	defaultReload   = false
 	defaultStore    = ""
 )
+
+// loadTimeout bounds the reading of the secrets of a source, at its
+// creation and at each reload, so that a store that would not bound its
+// reads never holds a reload forever.
+const loadTimeout = time.Minute

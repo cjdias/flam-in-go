@@ -70,7 +70,7 @@ func (r *register) Register(
 ) error {
 	lister, ok := router.(flam.IRestEndpointLister)
 	if !ok {
-		return flam.NewWrappedError(ErrRouter, registerRegisterMessage)
+		return newErrRouter(registerRegisterMessage)
 	}
 
 	var once sync.Once

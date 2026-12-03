@@ -14,16 +14,26 @@ import (
 )
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "MigratorConfigPath", migration.MigratorConfigPath, "flam.migration.migrators")
-	testutil.Equal(t, "MigratorCreatorGroup", migration.MigratorCreatorGroup, "flam.migration.migrators.creator")
-	testutil.Equal(t, "LoggerConfigPath", migration.LoggerConfigPath, "flam.migration.loggers")
-	testutil.Equal(t, "LoggerCreatorGroup", migration.LoggerCreatorGroup, "flam.migration.loggers.creator")
-	testutil.Equal(t, "MigrationGroup", migration.MigrationGroup, "flam.migration.migrations")
-	testutil.Equal(t, "BootConfigPath", migration.BootConfigPath, "flam.migration.boot")
-	testutil.Equal(t, "Driver", migration.Driver, "flam.migration.migrators.driver.standard")
-	testutil.Equal(t, "RecordTable", migration.RecordTable, "__migrations")
-	testutil.Equal(t, "UpFileSuffix", migration.UpFileSuffix, ".up.sql")
-	testutil.Equal(t, "DownFileSuffix", migration.DownFileSuffix, ".down.sql")
+	t.Run("should declare the configuration paths and the groups", func(t *testing.T) {
+		testutil.Equal(t, "MigratorConfigPath", migration.MigratorConfigPath, "flam.migration.migrators")
+		testutil.Equal(t, "MigratorDefaultsConfigPath", migration.MigratorDefaultsConfigPath, "flam.migration.defaults.migrators")
+		testutil.Equal(t, "MigratorCreatorGroup", migration.MigratorCreatorGroup, "flam.migration.migrators.creator")
+		testutil.Equal(t, "LoggerConfigPath", migration.LoggerConfigPath, "flam.migration.loggers")
+		testutil.Equal(t, "LoggerDefaultsConfigPath", migration.LoggerDefaultsConfigPath, "flam.migration.defaults.loggers")
+		testutil.Equal(t, "LoggerCreatorGroup", migration.LoggerCreatorGroup, "flam.migration.loggers.creator")
+		testutil.Equal(t, "MigrationGroup", migration.MigrationGroup, "flam.migration.migrations")
+		testutil.Equal(t, "BootConfigPath", migration.BootConfigPath, "flam.migration.boot")
+	})
+
+	t.Run("should declare the driver", func(t *testing.T) {
+		testutil.Equal(t, "Driver", migration.Driver, "flam.migration.migrators.driver.standard")
+	})
+
+	t.Run("should declare the record table and the file suffixes", func(t *testing.T) {
+		testutil.Equal(t, "RecordTable", migration.RecordTable, "__migrations")
+		testutil.Equal(t, "UpFileSuffix", migration.UpFileSuffix, ".up.sql")
+		testutil.Equal(t, "DownFileSuffix", migration.DownFileSuffix, ".down.sql")
+	})
 }
 
 func Test_NewMigration(t *testing.T) {
@@ -149,16 +159,25 @@ func Test_NewFileMigration_Template(t *testing.T) {
 	}
 
 	t.Run("should render the file for the dialect", func(t *testing.T) {
-		for dialect, want := range map[string]string{
-			"postgres": "CREATE TABLE users (id serial PRIMARY KEY);\n" +
-				"CREATE EXTENSION citext;\n" +
-				"select setval(pg_get_serial_sequence('users', 'id'), (select max(id) from users));",
-			"mysql":  "CREATE TABLE users (id integer auto_increment PRIMARY KEY);\n\n",
-			"sqlite": "CREATE TABLE users (id integer PRIMARY KEY);\n\n",
+		for _, c := range []struct {
+			name    string
+			dialect string
+			want    string
+		}{
+			{
+				"postgres", "postgres",
+				"CREATE TABLE users (id serial PRIMARY KEY);\n" +
+					"CREATE EXTENSION citext;\n" +
+					"select setval(pg_get_serial_sequence('users', 'id'), (select max(id) from users));",
+			},
+			{"mysql", "mysql", "CREATE TABLE users (id integer auto_increment PRIMARY KEY);\n\n"},
+			{"sqlite", "sqlite", "CREATE TABLE users (id integer PRIMARY KEY);\n\n"},
 		} {
-			conn := &dialectConnection{name: dialect}
-			testutil.NoError(t, migration.NewFileMigration("001", "", "main", nil, files, "sql/001").Up(conn))
-			testutil.Equal(t, dialect+" statements", conn.statements, []string{want})
+			t.Run(c.name, func(t *testing.T) {
+				conn := &dialectConnection{name: c.dialect}
+				testutil.NoError(t, migration.NewFileMigration("001", "", "main", nil, files, "sql/001").Up(conn))
+				testutil.Equal(t, "statements", conn.statements, []string{c.want})
+			})
 		}
 	})
 
@@ -174,22 +193,27 @@ func Test_NewFileMigration_Template(t *testing.T) {
 		testutil.Equal(t, "statements", conn.statements, []string{"SELECT '{{1,2},{3,4}}';"})
 	})
 
-	for name, path := range map[string]string{
-		"should fail with an unescaped action delimiter": "sql/004",
-		"should fail with an unknown function":           "sql/005",
-		"should fail with a field of no data":            "sql/006",
-	} {
-		t.Run(name, func(t *testing.T) {
-			conn := &dialectConnection{name: "postgres"}
-			err := migration.NewFileMigration("004", "", "main", nil, files, path).Up(conn)
-			var e *flam.Error
-			if !errors.Is(err, migration.ErrFile) || !errors.As(err, &e) {
-				t.Fatalf("Up() = %v, want ErrFile", err)
-			}
-			testutil.Context(t, e, map[string]any{"migration": "004", "path": path + ".up.sql"})
-			testutil.Equal(t, "statements", conn.statements, []string(nil))
-		})
-	}
+	t.Run("should fail with an invalid template", func(t *testing.T) {
+		for _, c := range []struct {
+			name string
+			path string
+		}{
+			{"unescaped action delimiter", "sql/004"},
+			{"unknown function", "sql/005"},
+			{"field of no data", "sql/006"},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				conn := &dialectConnection{name: "postgres"}
+				err := migration.NewFileMigration("004", "", "main", nil, files, c.path).Up(conn)
+				var e *flam.Error
+				if !errors.Is(err, migration.ErrFile) || !errors.As(err, &e) {
+					t.Fatalf("Up() = %v, want ErrFile", err)
+				}
+				testutil.Context(t, e, map[string]any{"migration": "004", "path": c.path + ".up.sql"})
+				testutil.Equal(t, "statements", conn.statements, []string(nil))
+			})
+		}
+	})
 
 	t.Run("should run the rendered file on SQLite", func(t *testing.T) {
 		conn := openConnection(t)

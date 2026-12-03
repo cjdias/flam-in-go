@@ -210,44 +210,55 @@ func Test_ConnectionCreator_Replicas(t *testing.T) {
 }
 
 func Test_ConnectionCreator_InvalidFields(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		field string
-		value any
-	}{
-		{"replicas not a list", database.ConfigFieldReplicas, "replica"},
-		{"replicas of an empty id", database.ConfigFieldReplicas, []any{"replica", ""}},
-		{"replicas of a number", database.ConfigFieldReplicas, []any{1}},
-		{"sources not a list", database.ConfigFieldSources, 3},
-		{"sources of an empty id", database.ConfigFieldSources, []string{""}},
-		{"unknown policy", database.ConfigFieldPolicy, "nope"},
-		{"policy not a string", database.ConfigFieldPolicy, 1},
-		{"negative retries", database.ConfigFieldConnectRetries, -1},
-		{"fractional retries", database.ConfigFieldConnectRetries, 1.5},
-		{"retries not a number", database.ConfigFieldConnectRetries, "1"},
-		{"too many retries", database.ConfigFieldConnectRetries, uint64(1) << 40},
-		{"negative delay", database.ConfigFieldConnectRetryDelay, "-1s"},
-		{"delay not a duration", database.ConfigFieldConnectRetryDelay, 5},
-	} {
-		t.Run("should fail with "+tc.name, func(t *testing.T) {
-			app, _ := resolverApp(t, container.Bag{database.ConfigFieldDialect: "main", tc.field: tc.value}, nil)
-			_, err := connections(t, app).Get("main")
-			testutil.Error(t, unwrapResource(err), database.ErrInvalidField,
-				"unable to create database connection: invalid database connection field", map[string]any{
-					database.ErrorFieldID: "main", database.ErrorFieldField: tc.field,
-				})
-		})
-	}
+	t.Run("should fail with an invalid field", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			field string
+			value any
+		}{
+			{"replicas not a list", database.ConfigFieldReplicas, "replica"},
+			{"replicas of an empty id", database.ConfigFieldReplicas, []any{"replica", ""}},
+			{"replicas of a number", database.ConfigFieldReplicas, []any{1}},
+			{"sources not a list", database.ConfigFieldSources, 3},
+			{"sources of an empty id", database.ConfigFieldSources, []string{""}},
+			{"unknown policy", database.ConfigFieldPolicy, "nope"},
+			{"policy not a string", database.ConfigFieldPolicy, 1},
+			{"negative retries", database.ConfigFieldConnectRetries, -1},
+			{"fractional retries", database.ConfigFieldConnectRetries, 1.5},
+			{"retries not a number", database.ConfigFieldConnectRetries, "1"},
+			{"too many retries", database.ConfigFieldConnectRetries, uint64(1) << 40},
+			{"negative delay", database.ConfigFieldConnectRetryDelay, "-1s"},
+			{"delay not a duration", database.ConfigFieldConnectRetryDelay, 5},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				app, _ := resolverApp(t, container.Bag{database.ConfigFieldDialect: "main", tc.field: tc.value}, nil)
+				_, err := connections(t, app).Get("main")
+				testutil.Error(t, unwrapResource(err), database.ErrInvalidField,
+					"unable to create database connection: invalid database connection field", map[string]any{
+						database.ErrorFieldID: "main", database.ErrorFieldField: tc.field,
+					})
+			})
+		}
+	})
 
 	t.Run("should accept the whole numbers of any kind", func(t *testing.T) {
-		for _, retries := range []any{0, uint8(0), 0.0} {
-			app, _ := resolverApp(t, container.Bag{
-				database.ConfigFieldDialect:        "main",
-				database.ConfigFieldConnectRetries: retries,
-			}, nil)
-			conn, err := connections(t, app).Get("main")
-			testutil.NoError(t, err)
-			closeConnection(t, conn)
+		for _, tc := range []struct {
+			name    string
+			retries any
+		}{
+			{name: "int", retries: 0},
+			{name: "uint8", retries: uint8(0)},
+			{name: "float64", retries: 0.0},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				app, _ := resolverApp(t, container.Bag{
+					database.ConfigFieldDialect:        "main",
+					database.ConfigFieldConnectRetries: tc.retries,
+				}, nil)
+				conn, err := connections(t, app).Get("main")
+				testutil.NoError(t, err)
+				closeConnection(t, conn)
+			})
 		}
 	})
 
@@ -264,13 +275,7 @@ func Test_ConnectionCreator_InvalidFields(t *testing.T) {
 // waitTimer waits for the clock to hold a timer, as the creator sleeping.
 func waitTimer(t *testing.T, clock *testutil.Clock) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for clock.Timers() == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("no timer started")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	testutil.Eventually(t, "a timer started", 5*time.Second, func() bool { return clock.Timers() > 0 })
 }
 
 // retryApp returns an app with every database bundle, the clock, and the
@@ -362,24 +367,32 @@ func Test_ConnectionCreator_Retries(t *testing.T) {
 	})
 }
 
-func Test_ResolverDeclarations(t *testing.T) {
-	for got, want := range map[string]string{
-		database.ConfigFieldReplicas:                "replicas",
-		database.ConfigFieldSources:                 "sources",
-		database.ConfigFieldPolicy:                  "policy",
-		database.ConfigFieldConnectRetries:          "connect_retries",
-		database.ConfigFieldConnectRetryDelay:       "connect_retry_delay",
-		database.PolicyRandom:                       "random",
-		database.PolicyRoundRobin:                   "round_robin",
-		database.DefaultPolicyConfigPath:            "flam.database.defaults.connections.policy",
-		database.DefaultConnectRetriesConfigPath:    "flam.database.defaults.connections.connect_retries",
-		database.DefaultConnectRetryDelayConfigPath: "flam.database.defaults.connections.connect_retry_delay",
-		database.ErrorFieldAttempts:                 "attempts",
-	} {
-		testutil.Equal(t, "declaration", got, want)
-	}
-	testutil.Equal(t, "ConnectRetryMaxDelay", database.ConnectRetryMaxDelay, 30*time.Second)
-	testutil.Equal(t, "DefaultRetryAttempts", database.DefaultRetryAttempts, 3)
-	testutil.Equal(t, "DefaultRetryDelay", database.DefaultRetryDelay, 50*time.Millisecond)
-	testutil.Equal(t, "DefaultRetryMaxDelay", database.DefaultRetryMaxDelay, time.Second)
+func Test_Resolver_Declarations(t *testing.T) {
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, c := range []struct {
+			got  string
+			want string
+		}{
+			{database.ConfigFieldReplicas, "replicas"},
+			{database.ConfigFieldSources, "sources"},
+			{database.ConfigFieldPolicy, "policy"},
+			{database.ConfigFieldConnectRetries, "connect_retries"},
+			{database.ConfigFieldConnectRetryDelay, "connect_retry_delay"},
+			{database.PolicyRandom, "random"},
+			{database.PolicyRoundRobin, "round_robin"},
+			{database.DefaultPolicyConfigPath, "flam.database.defaults.connections.policy"},
+			{database.DefaultConnectRetriesConfigPath, "flam.database.defaults.connections.connect_retries"},
+			{database.DefaultConnectRetryDelayConfigPath, "flam.database.defaults.connections.connect_retry_delay"},
+			{database.ErrorFieldAttempts, "attempts"},
+		} {
+			testutil.Equal(t, c.want, c.got, c.want)
+		}
+	})
+
+	t.Run("should declare the retry bounds", func(t *testing.T) {
+		testutil.Equal(t, "ConnectRetryMaxDelay", database.ConnectRetryMaxDelay, 30*time.Second)
+		testutil.Equal(t, "DefaultRetryAttempts", database.DefaultRetryAttempts, 3)
+		testutil.Equal(t, "DefaultRetryDelay", database.DefaultRetryDelay, 50*time.Millisecond)
+		testutil.Equal(t, "DefaultRetryMaxDelay", database.DefaultRetryMaxDelay, time.Second)
+	})
 }

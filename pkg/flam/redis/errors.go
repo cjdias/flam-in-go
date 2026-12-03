@@ -10,13 +10,12 @@ import (
 // [NewConnection] when the client is nil.
 var ErrNilClient = errors.New("nil redis client")
 
-// newErrNil returns the error wrapping the sentinel of a nil argument with
-// the message and the ErrorFieldID context field.
-func newErrNil(
-	sentinel error,
+// newErrNilClient returns the error wrapping ErrNilClient with the message
+// and the ErrorFieldID context field.
+func newErrNilClient(
 	message string,
 	id string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrNilClient, message).
 		With(ErrorFieldID, id)
 }

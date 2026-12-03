@@ -146,6 +146,7 @@ type authResult struct {
 	served    bool
 	principal string
 	hasPrinc  bool
+	source    string
 	claims    gojwt.MapClaims
 	hasClaims bool
 }
@@ -162,6 +163,7 @@ func authServe(t *testing.T, req *http.Request, mws ...flam.IRestMiddleware) aut
 		http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			result.served = true
 			result.principal, result.hasPrinc = rest.PrincipalOf(req.Context())
+			result.source, _ = rest.PrincipalSourceOf(req.Context())
 			result.claims, result.hasClaims = jwt.ClaimsOf(req.Context())
 			w.WriteHeader(http.StatusNoContent)
 		})))
@@ -204,21 +206,29 @@ func Test_Jwt_Bundle(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			rest.MiddlewareConfigPath + "." + jwt.Id: container.Bag{factory.ConfigFieldDriver: jwt.Driver},
-			jwt.DefaultAlgorithmsConfigPath:          []string{"HS256"},
-			jwt.DefaultIssuerConfigPath:              "",
-			jwt.DefaultAudienceConfigPath:            "",
-			jwt.DefaultLeewayConfigPath:              "0s",
-			jwt.DefaultOptionalConfigPath:            false,
-			jwt.DefaultRequireExpirationConfigPath:   true,
-			jwt.DefaultJWKSRefreshConfigPath:         "1h0m0s",
-			jwt.DefaultJWKSMinRefreshConfigPath:      "1m0s",
-			jwt.DefaultJWKSTimeoutConfigPath:         "10s",
-			jwt.DefaultJWKSClientConfigPath:          "",
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{rest.MiddlewareConfigPath + "." + jwt.Id, container.Bag{factory.ConfigFieldDriver: jwt.Driver}},
+			{jwt.DefaultAlgorithmsConfigPath, []string{"HS256"}},
+			{jwt.DefaultIssuerConfigPath, ""},
+			{jwt.DefaultAudienceConfigPath, ""},
+			{jwt.DefaultLeewayConfigPath, "0s"},
+			{jwt.DefaultOptionalConfigPath, false},
+			{jwt.DefaultRequireExpirationConfigPath, true},
+			{jwt.DefaultJWKSRefreshConfigPath, "1h0m0s"},
+			{jwt.DefaultJWKSMinRefreshConfigPath, "1m0s"},
+			{jwt.DefaultJWKSTimeoutConfigPath, "10s"},
+			{jwt.DefaultJWKSClientConfigPath, ""},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.path, func(t *testing.T) {
+				testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+			})
 		}
+	})
+
+	t.Run("should declare the constants", func(t *testing.T) {
 		testutil.Equal(t, "Id", jwt.Id, "jwt")
 		testutil.Equal(t, "Driver", jwt.Driver, "flam.rest.middlewares.driver.jwt")
 		for got, want := range map[string]string{
@@ -235,6 +245,10 @@ func Test_Jwt_Bundle(t *testing.T) {
 		} {
 			testutil.Equal(t, "path", got, want)
 		}
+	})
+
+	t.Run("should fail to configure over a scalar", func(t *testing.T) {
+		b := jwt.NewBundle()
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
 		}
@@ -280,98 +294,109 @@ func Test_Jwt_Create(t *testing.T) {
 	t.Run("should create the middleware of each key form", func(t *testing.T) {
 		file := filepath.Join(t.TempDir(), "key.pem")
 		testutil.NoError(t, os.WriteFile(file, []byte(rsaPKIX), 0o600))
-		for name, fields := range map[string]container.Bag{
-			"secret":          {jwt.ConfigFieldSecret: jwtSecret},
-			"hs512":           {jwt.ConfigFieldAlgorithms: []any{"HS512"}, jwt.ConfigFieldSecret: strings.Repeat("s", 64)},
-			"rsa pkix":        {jwt.ConfigFieldAlgorithms: []any{"RS256", "PS512"}, jwt.ConfigFieldPublicKey: rsaPKIX},
-			"rsa pkcs1":       {jwt.ConfigFieldAlgorithms: []string{"RS256"}, jwt.ConfigFieldPublicKey: jwtPEM("RSA PUBLIC KEY", x509.MarshalPKCS1PublicKey(&keys.rsa.PublicKey))},
-			"rsa certificate": {jwt.ConfigFieldAlgorithms: []string{"RS256"}, jwt.ConfigFieldPublicKey: jwtCertificate(t, &keys.rsa.PublicKey, keys.rsa)},
-			"rsa file":        {jwt.ConfigFieldAlgorithms: []string{"RS256"}, jwt.ConfigFieldPublicKeyFile: file},
-			"ecdsa":           {jwt.ConfigFieldAlgorithms: []string{"ES384"}, jwt.ConfigFieldPublicKey: jwtPKIX(t, &keys.p384.PublicKey)},
-			"ed25519":         {jwt.ConfigFieldAlgorithms: []string{"EdDSA"}, jwt.ConfigFieldPublicKey: jwtPKIX(t, keys.ed.Public())},
-			"empty others":    {jwt.ConfigFieldSecret: jwtSecret, jwt.ConfigFieldPublicKey: "", jwt.ConfigFieldPublicKeyFile: ""},
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+		}{
+			{"secret", container.Bag{jwt.ConfigFieldSecret: jwtSecret}},
+			{"hs512", container.Bag{jwt.ConfigFieldAlgorithms: []any{"HS512"}, jwt.ConfigFieldSecret: strings.Repeat("s", 64)}},
+			{"rsa pkix", container.Bag{jwt.ConfigFieldAlgorithms: []any{"RS256", "PS512"}, jwt.ConfigFieldPublicKey: rsaPKIX}},
+			{"rsa pkcs1", container.Bag{jwt.ConfigFieldAlgorithms: []string{"RS256"}, jwt.ConfigFieldPublicKey: jwtPEM("RSA PUBLIC KEY", x509.MarshalPKCS1PublicKey(&keys.rsa.PublicKey))}},
+			{"rsa certificate", container.Bag{jwt.ConfigFieldAlgorithms: []string{"RS256"}, jwt.ConfigFieldPublicKey: jwtCertificate(t, &keys.rsa.PublicKey, keys.rsa)}},
+			{"rsa file", container.Bag{jwt.ConfigFieldAlgorithms: []string{"RS256"}, jwt.ConfigFieldPublicKeyFile: file}},
+			{"ecdsa", container.Bag{jwt.ConfigFieldAlgorithms: []string{"ES384"}, jwt.ConfigFieldPublicKey: jwtPKIX(t, &keys.p384.PublicKey)}},
+			{"ed25519", container.Bag{jwt.ConfigFieldAlgorithms: []string{"EdDSA"}, jwt.ConfigFieldPublicKey: jwtPKIX(t, keys.ed.Public())}},
+			{"empty others", container.Bag{jwt.ConfigFieldSecret: jwtSecret, jwt.ConfigFieldPublicKey: "", jwt.ConfigFieldPublicKeyFile: ""}},
 		} {
-			m, err := createJwt(t, fields, nil)
-			if err != nil {
-				t.Fatalf("%s: error = %v", name, err)
-			}
-			testutil.Equal(t, name+" Id()", m.Id(), "main")
+			t.Run(tc.name, func(t *testing.T) {
+				m, err := createJwt(t, tc.fields, nil)
+				if err != nil {
+					t.Fatalf("error = %v", err)
+				}
+				testutil.Equal(t, "Id()", m.Id(), "main")
+			})
 		}
 	})
 
 	t.Run("should fail on an invalid field", func(t *testing.T) {
 		missingFile := filepath.Join(t.TempDir(), "missing.pem")
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name   string
 			fields container.Bag
 			values map[string]any
 			field  string
 			cause  string
 		}{
-			"algorithms type":    {container.Bag{jwt.ConfigFieldAlgorithms: "HS256", jwt.ConfigFieldSecret: jwtSecret}, nil, jwt.ConfigFieldAlgorithms, ""},
-			"algorithms empty":   {container.Bag{jwt.ConfigFieldAlgorithms: []any{}, jwt.ConfigFieldSecret: jwtSecret}, nil, jwt.ConfigFieldAlgorithms, ""},
-			"algorithms default": {container.Bag{jwt.ConfigFieldSecret: jwtSecret}, map[string]any{jwt.DefaultAlgorithmsConfigPath: 1}, jwt.ConfigFieldAlgorithms, ""},
-			"algorithm none":     {container.Bag{jwt.ConfigFieldAlgorithms: []any{"HS256", "none"}, jwt.ConfigFieldSecret: jwtSecret}, nil, jwt.ConfigFieldAlgorithms, "unknown or unsigned algorithm"},
-			"algorithm unknown":  {container.Bag{jwt.ConfigFieldAlgorithms: []any{"XX256"}, jwt.ConfigFieldSecret: jwtSecret}, nil, jwt.ConfigFieldAlgorithms, "unknown or unsigned algorithm"},
-			"no key":             {container.Bag{}, nil, jwt.ConfigFieldSecret, "one of secret, public_key, public_key_file, jwks_url or issuer_url must be set"},
-			"secret type":        {container.Bag{jwt.ConfigFieldSecret: 1}, nil, jwt.ConfigFieldSecret, "key field not a string"},
-			"public key type":    {container.Bag{jwt.ConfigFieldPublicKey: true}, nil, jwt.ConfigFieldPublicKey, "key field not a string"},
-			"two keys":           {container.Bag{jwt.ConfigFieldSecret: jwtSecret, jwt.ConfigFieldPublicKey: rsaPKIX}, nil, jwt.ConfigFieldPublicKey, "only one of secret, public_key, public_key_file, jwks_url or issuer_url may be set"},
-			"key and file":       {container.Bag{jwt.ConfigFieldPublicKey: rsaPKIX, jwt.ConfigFieldPublicKeyFile: "key.pem"}, nil, jwt.ConfigFieldPublicKeyFile, "only one of secret, public_key, public_key_file, jwks_url or issuer_url may be set"},
-			"no pem":             {container.Bag{jwt.ConfigFieldAlgorithms: []any{"RS256"}, jwt.ConfigFieldPublicKey: "not a pem"}, nil, jwt.ConfigFieldPublicKey, "no PEM block found"},
-			"x25519 key":         {container.Bag{jwt.ConfigFieldAlgorithms: []any{"EdDSA"}, jwt.ConfigFieldPublicKey: jwtPKIX(t, keys.x25519.PublicKey())}, nil, jwt.ConfigFieldPublicKey, "public key not of RSA, ECDSA or Ed25519 type"},
-			"short secret":       {container.Bag{jwt.ConfigFieldSecret: jwtSecret[:31]}, nil, jwt.ConfigFieldAlgorithms, "secret shorter than the hash of the algorithm"},
-			"short hs512 secret": {container.Bag{jwt.ConfigFieldAlgorithms: []any{"HS256", "HS512"}, jwt.ConfigFieldSecret: jwtSecret}, nil, jwt.ConfigFieldAlgorithms, "secret shorter than the hash of the algorithm"},
-			"hmac with rsa":      {container.Bag{jwt.ConfigFieldAlgorithms: []any{"RS256", "HS256"}, jwt.ConfigFieldPublicKey: rsaPKIX}, nil, jwt.ConfigFieldAlgorithms, "algorithm not fitting the key"},
-			"rsa with secret":    {container.Bag{jwt.ConfigFieldAlgorithms: []any{"RS256"}, jwt.ConfigFieldSecret: jwtSecret}, nil, jwt.ConfigFieldAlgorithms, "algorithm not fitting the key"},
-			"rsa with ecdsa":     {container.Bag{jwt.ConfigFieldAlgorithms: []any{"PS256"}, jwt.ConfigFieldPublicKey: jwtPKIX(t, &keys.p256.PublicKey)}, nil, jwt.ConfigFieldAlgorithms, "algorithm not fitting the key"},
-			"weak rsa":           {container.Bag{jwt.ConfigFieldAlgorithms: []any{"RS256"}, jwt.ConfigFieldPublicKey: jwtPKIX(t, &keys.rsaWeak.PublicKey)}, nil, jwt.ConfigFieldAlgorithms, "rsa key shorter than 2048 bits"},
-			"ecdsa with rsa":     {container.Bag{jwt.ConfigFieldAlgorithms: []any{"ES256"}, jwt.ConfigFieldPublicKey: rsaPKIX}, nil, jwt.ConfigFieldAlgorithms, "algorithm not fitting the key"},
-			"ecdsa curve":        {container.Bag{jwt.ConfigFieldAlgorithms: []any{"ES256"}, jwt.ConfigFieldPublicKey: jwtPKIX(t, &keys.p384.PublicKey)}, nil, jwt.ConfigFieldAlgorithms, "ecdsa key not of the curve of the algorithm"},
-			"eddsa with rsa":     {container.Bag{jwt.ConfigFieldAlgorithms: []any{"EdDSA"}, jwt.ConfigFieldPublicKey: rsaPKIX}, nil, jwt.ConfigFieldAlgorithms, "algorithm not fitting the key"},
-			"issuer":             {container.Bag{jwt.ConfigFieldSecret: jwtSecret, jwt.ConfigFieldIssuer: 1}, nil, jwt.ConfigFieldIssuer, ""},
-			"audience":           {container.Bag{jwt.ConfigFieldSecret: jwtSecret, jwt.ConfigFieldAudience: []any{"a"}}, nil, jwt.ConfigFieldAudience, ""},
-			"leeway":             {container.Bag{jwt.ConfigFieldSecret: jwtSecret, jwt.ConfigFieldLeeway: "-1s"}, nil, jwt.ConfigFieldLeeway, ""},
-			"optional":           {container.Bag{jwt.ConfigFieldSecret: jwtSecret, jwt.ConfigFieldOptional: "yes"}, nil, jwt.ConfigFieldOptional, ""},
-			"require expiration": {container.Bag{jwt.ConfigFieldSecret: jwtSecret}, map[string]any{jwt.DefaultRequireExpirationConfigPath: 1}, jwt.ConfigFieldRequireExpiration, ""},
-			"missing file":       {container.Bag{jwt.ConfigFieldPublicKeyFile: missingFile}, nil, jwt.ConfigFieldPublicKeyFile, "open " + missingFile + ": no such file or directory"},
+			{"algorithms type", container.Bag{jwt.ConfigFieldAlgorithms: "HS256", jwt.ConfigFieldSecret: jwtSecret}, nil, jwt.ConfigFieldAlgorithms, ""},
+			{"algorithms empty", container.Bag{jwt.ConfigFieldAlgorithms: []any{}, jwt.ConfigFieldSecret: jwtSecret}, nil, jwt.ConfigFieldAlgorithms, ""},
+			{"algorithms default", container.Bag{jwt.ConfigFieldSecret: jwtSecret}, map[string]any{jwt.DefaultAlgorithmsConfigPath: 1}, jwt.ConfigFieldAlgorithms, ""},
+			{"algorithm none", container.Bag{jwt.ConfigFieldAlgorithms: []any{"HS256", "none"}, jwt.ConfigFieldSecret: jwtSecret}, nil, jwt.ConfigFieldAlgorithms, "unknown or unsigned algorithm"},
+			{"algorithm unknown", container.Bag{jwt.ConfigFieldAlgorithms: []any{"XX256"}, jwt.ConfigFieldSecret: jwtSecret}, nil, jwt.ConfigFieldAlgorithms, "unknown or unsigned algorithm"},
+			{"no key", container.Bag{}, nil, jwt.ConfigFieldSecret, "one of secret, public_key, public_key_file, jwks_url or issuer_url must be set"},
+			{"secret type", container.Bag{jwt.ConfigFieldSecret: 1}, nil, jwt.ConfigFieldSecret, "key field not a string"},
+			{"public key type", container.Bag{jwt.ConfigFieldPublicKey: true}, nil, jwt.ConfigFieldPublicKey, "key field not a string"},
+			{"two keys", container.Bag{jwt.ConfigFieldSecret: jwtSecret, jwt.ConfigFieldPublicKey: rsaPKIX}, nil, jwt.ConfigFieldPublicKey, "only one of secret, public_key, public_key_file, jwks_url or issuer_url may be set"},
+			{"key and file", container.Bag{jwt.ConfigFieldPublicKey: rsaPKIX, jwt.ConfigFieldPublicKeyFile: "key.pem"}, nil, jwt.ConfigFieldPublicKeyFile, "only one of secret, public_key, public_key_file, jwks_url or issuer_url may be set"},
+			{"no pem", container.Bag{jwt.ConfigFieldAlgorithms: []any{"RS256"}, jwt.ConfigFieldPublicKey: "not a pem"}, nil, jwt.ConfigFieldPublicKey, "no PEM block found"},
+			{"x25519 key", container.Bag{jwt.ConfigFieldAlgorithms: []any{"EdDSA"}, jwt.ConfigFieldPublicKey: jwtPKIX(t, keys.x25519.PublicKey())}, nil, jwt.ConfigFieldPublicKey, "public key not of RSA, ECDSA or Ed25519 type"},
+			{"short secret", container.Bag{jwt.ConfigFieldSecret: jwtSecret[:31]}, nil, jwt.ConfigFieldAlgorithms, "secret shorter than the hash of the algorithm"},
+			{"short hs512 secret", container.Bag{jwt.ConfigFieldAlgorithms: []any{"HS256", "HS512"}, jwt.ConfigFieldSecret: jwtSecret}, nil, jwt.ConfigFieldAlgorithms, "secret shorter than the hash of the algorithm"},
+			{"hmac with rsa", container.Bag{jwt.ConfigFieldAlgorithms: []any{"RS256", "HS256"}, jwt.ConfigFieldPublicKey: rsaPKIX}, nil, jwt.ConfigFieldAlgorithms, "algorithm not fitting the key"},
+			{"rsa with secret", container.Bag{jwt.ConfigFieldAlgorithms: []any{"RS256"}, jwt.ConfigFieldSecret: jwtSecret}, nil, jwt.ConfigFieldAlgorithms, "algorithm not fitting the key"},
+			{"rsa with ecdsa", container.Bag{jwt.ConfigFieldAlgorithms: []any{"PS256"}, jwt.ConfigFieldPublicKey: jwtPKIX(t, &keys.p256.PublicKey)}, nil, jwt.ConfigFieldAlgorithms, "algorithm not fitting the key"},
+			{"weak rsa", container.Bag{jwt.ConfigFieldAlgorithms: []any{"RS256"}, jwt.ConfigFieldPublicKey: jwtPKIX(t, &keys.rsaWeak.PublicKey)}, nil, jwt.ConfigFieldAlgorithms, "rsa key shorter than 2048 bits"},
+			{"ecdsa with rsa", container.Bag{jwt.ConfigFieldAlgorithms: []any{"ES256"}, jwt.ConfigFieldPublicKey: rsaPKIX}, nil, jwt.ConfigFieldAlgorithms, "algorithm not fitting the key"},
+			{"ecdsa curve", container.Bag{jwt.ConfigFieldAlgorithms: []any{"ES256"}, jwt.ConfigFieldPublicKey: jwtPKIX(t, &keys.p384.PublicKey)}, nil, jwt.ConfigFieldAlgorithms, "ecdsa key not of the curve of the algorithm"},
+			{"eddsa with rsa", container.Bag{jwt.ConfigFieldAlgorithms: []any{"EdDSA"}, jwt.ConfigFieldPublicKey: rsaPKIX}, nil, jwt.ConfigFieldAlgorithms, "algorithm not fitting the key"},
+			{"issuer", container.Bag{jwt.ConfigFieldSecret: jwtSecret, jwt.ConfigFieldIssuer: 1}, nil, jwt.ConfigFieldIssuer, ""},
+			{"audience", container.Bag{jwt.ConfigFieldSecret: jwtSecret, jwt.ConfigFieldAudience: []any{"a"}}, nil, jwt.ConfigFieldAudience, ""},
+			{"leeway", container.Bag{jwt.ConfigFieldSecret: jwtSecret, jwt.ConfigFieldLeeway: "-1s"}, nil, jwt.ConfigFieldLeeway, ""},
+			{"optional", container.Bag{jwt.ConfigFieldSecret: jwtSecret, jwt.ConfigFieldOptional: "yes"}, nil, jwt.ConfigFieldOptional, ""},
+			{"require expiration", container.Bag{jwt.ConfigFieldSecret: jwtSecret}, map[string]any{jwt.DefaultRequireExpirationConfigPath: 1}, jwt.ConfigFieldRequireExpiration, ""},
+			{"missing file", container.Bag{jwt.ConfigFieldPublicKeyFile: missingFile}, nil, jwt.ConfigFieldPublicKeyFile, "open " + missingFile + ": no such file or directory"},
 		} {
-			_, err := createJwt(t, tc.fields, tc.values)
-			text := "unable to create jwt rest middleware: invalid jwt rest middleware field"
-			if tc.cause != "" {
-				text += ": " + tc.cause
-			}
-			if err == nil {
-				t.Fatalf("%s: error = nil", name)
-			}
-			testutil.Error(t, errors.Unwrap(err), jwt.ErrInvalidField, text,
-				map[string]any{jwt.ErrorFieldID: "main", jwt.ErrorFieldField: tc.field})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := createJwt(t, tc.fields, tc.values)
+				text := "unable to create jwt rest middleware: invalid jwt rest middleware field"
+				if tc.cause != "" {
+					text += ": " + tc.cause
+				}
+				if err == nil {
+					t.Fatal("error = nil")
+				}
+				testutil.Error(t, errors.Unwrap(err), jwt.ErrInvalidField, text,
+					map[string]any{jwt.ErrorFieldID: "main", jwt.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
 	t.Run("should fail on an undecodable key", func(t *testing.T) {
 		badFile := filepath.Join(t.TempDir(), "bad.pem")
 		testutil.NoError(t, os.WriteFile(badFile, []byte("garbage"), 0o600))
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name   string
 			fields container.Bag
 			field  string
 		}{
-			"pkix":        {container.Bag{jwt.ConfigFieldPublicKey: jwtPEM("PUBLIC KEY", []byte("x"))}, jwt.ConfigFieldPublicKey},
-			"pkcs1":       {container.Bag{jwt.ConfigFieldPublicKey: jwtPEM("RSA PUBLIC KEY", []byte("x"))}, jwt.ConfigFieldPublicKey},
-			"certificate": {container.Bag{jwt.ConfigFieldPublicKey: jwtPEM("CERTIFICATE", []byte("x"))}, jwt.ConfigFieldPublicKey},
-			"file":        {container.Bag{jwt.ConfigFieldPublicKeyFile: badFile}, jwt.ConfigFieldPublicKeyFile},
+			{"pkix", container.Bag{jwt.ConfigFieldPublicKey: jwtPEM("PUBLIC KEY", []byte("x"))}, jwt.ConfigFieldPublicKey},
+			{"pkcs1", container.Bag{jwt.ConfigFieldPublicKey: jwtPEM("RSA PUBLIC KEY", []byte("x"))}, jwt.ConfigFieldPublicKey},
+			{"certificate", container.Bag{jwt.ConfigFieldPublicKey: jwtPEM("CERTIFICATE", []byte("x"))}, jwt.ConfigFieldPublicKey},
+			{"file", container.Bag{jwt.ConfigFieldPublicKeyFile: badFile}, jwt.ConfigFieldPublicKeyFile},
 		} {
-			_, err := createJwt(t, tc.fields, nil)
-			if err == nil {
-				t.Fatalf("%s: error = nil", name)
-			}
-			if !errors.Is(err, jwt.ErrInvalidField) {
-				t.Fatalf("%s: error = %v, want %v", name, err, jwt.ErrInvalidField)
-			}
-			var e *flam.Error
-			if !errors.As(errors.Unwrap(err), &e) {
-				t.Fatalf("%s: error = %T", name, err)
-			}
-			testutil.Context(t, e, map[string]any{jwt.ErrorFieldID: "main", jwt.ErrorFieldField: tc.field})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := createJwt(t, tc.fields, nil)
+				if err == nil {
+					t.Fatal("error = nil")
+				}
+				if !errors.Is(err, jwt.ErrInvalidField) {
+					t.Fatalf("error = %v, want %v", err, jwt.ErrInvalidField)
+				}
+				var e *flam.Error
+				if !errors.As(errors.Unwrap(err), &e) {
+					t.Fatalf("error = %T", err)
+				}
+				testutil.Context(t, e, map[string]any{jwt.ErrorFieldID: "main", jwt.ErrorFieldField: tc.field})
+			})
 		}
 	})
 }
@@ -396,45 +421,58 @@ func Test_Jwt(t *testing.T) {
 
 	t.Run("should serve a valid token with its claims and subject", func(t *testing.T) {
 		m := hsMiddleware(t, container.Bag{})
-		for name, req := range map[string]*http.Request{
-			"bearer":       bearer(hs256(jwtClaims("alice", gojwt.MapClaims{"role": "admin"}))),
-			"lower scheme": authRequest("/items/1", "Authorization", "bearer "+hs256(jwtClaims("alice", gojwt.MapClaims{"role": "admin"}))),
-			"extra spaces": authRequest("/items/1", "Authorization", "Bearer  "+hs256(jwtClaims("alice", gojwt.MapClaims{"role": "admin"}))+" "),
+		for _, tc := range []struct {
+			name string
+			req  *http.Request
+		}{
+			{"bearer", bearer(hs256(jwtClaims("alice", gojwt.MapClaims{"role": "admin"})))},
+			{"lower scheme", authRequest("/items/1", "Authorization", "bearer "+hs256(jwtClaims("alice", gojwt.MapClaims{"role": "admin"})))},
+			{"extra spaces", authRequest("/items/1", "Authorization", "Bearer  "+hs256(jwtClaims("alice", gojwt.MapClaims{"role": "admin"}))+" ")},
 		} {
-			result := authServe(t, req, m)
-			testutil.Equal(t, name+" status", result.rec.Code, http.StatusNoContent)
-			testutil.Equal(t, name+" served", result.served, true)
-			testutil.Equal(t, name+" principal", result.principal, "alice")
-			testutil.Equal(t, name+" has principal", result.hasPrinc, true)
-			testutil.Equal(t, name+" has claims", result.hasClaims, true)
-			testutil.Equal(t, name+" role", result.claims["role"], any("admin"))
-			testutil.Equal(t, name+" sub", result.claims["sub"], any("alice"))
+			t.Run(tc.name, func(t *testing.T) {
+				result := authServe(t, tc.req, m)
+				testutil.Equal(t, "status", result.rec.Code, http.StatusNoContent)
+				testutil.Equal(t, "served", result.served, true)
+				testutil.Equal(t, "principal", result.principal, "alice")
+				testutil.Equal(t, "has principal", result.hasPrinc, true)
+				testutil.Equal(t, "has claims", result.hasClaims, true)
+				testutil.Equal(t, "role", result.claims["role"], any("admin"))
+				testutil.Equal(t, "sub", result.claims["sub"], any("alice"))
+			})
 		}
 	})
 
 	t.Run("should serve a valid token without subject without principal", func(t *testing.T) {
 		m := hsMiddleware(t, container.Bag{})
-		for name, claims := range map[string]gojwt.MapClaims{
-			"no subject":    jwtClaims(nil, nil),
-			"empty subject": jwtClaims("", nil),
+		for _, tc := range []struct {
+			name   string
+			claims gojwt.MapClaims
+		}{
+			{"no subject", jwtClaims(nil, nil)},
+			{"empty subject", jwtClaims("", nil)},
 		} {
-			result := authServe(t, bearer(hs256(claims)), m)
-			testutil.Equal(t, name+" served", result.served, true)
-			testutil.Equal(t, name+" has principal", result.hasPrinc, false)
-			testutil.Equal(t, name+" has claims", result.hasClaims, true)
+			t.Run(tc.name, func(t *testing.T) {
+				result := authServe(t, bearer(hs256(tc.claims)), m)
+				testutil.Equal(t, "served", result.served, true)
+				testutil.Equal(t, "has principal", result.hasPrinc, false)
+				testutil.Equal(t, "has claims", result.hasClaims, true)
+			})
 		}
 	})
 
 	t.Run("should answer a request without bearer token with a 401", func(t *testing.T) {
 		m := hsMiddleware(t, container.Bag{})
-		for name, req := range map[string]*http.Request{
-			"no header":   authRequest("/items/1"),
-			"empty":       authRequest("/items/1", "Authorization", ""),
-			"basic":       authRequest("/items/1", "Authorization", "Basic YTpi"),
-			"bearer-like": authRequest("/items/1", "Authorization", "BearerX abc"),
+		for _, tc := range []struct {
+			name string
+			req  *http.Request
+		}{
+			{"no header", authRequest("/items/1")},
+			{"empty", authRequest("/items/1", "Authorization", "")},
+			{"basic", authRequest("/items/1", "Authorization", "Basic YTpi")},
+			{"bearer-like", authRequest("/items/1", "Authorization", "BearerX abc")},
 		} {
-			t.Run(name, func(t *testing.T) {
-				assertProblem(t, authServe(t, req, m), http.StatusUnauthorized, "missing bearer token", "WWW-Authenticate", jwt.ChallengeMissing)
+			t.Run(tc.name, func(t *testing.T) {
+				assertProblem(t, authServe(t, tc.req, m), http.StatusUnauthorized, "missing bearer token", "WWW-Authenticate", jwt.ChallengeMissing)
 			})
 		}
 	})
@@ -454,27 +492,30 @@ func Test_Jwt(t *testing.T) {
 		unsigned, err := gojwt.NewWithClaims(gojwt.SigningMethodNone, jwtClaims("alice", nil)).SignedString(gojwt.UnsafeAllowNoneSignatureType)
 		testutil.NoError(t, err)
 		valid := hs256(jwtClaims("alice", nil))
-		for name, token := range map[string]string{
-			"empty":            "",
-			"garbage":          "garbage",
-			"unsigned":         unsigned,
-			"tampered":         valid[:len(valid)-2] + "AA",
-			"other secret":     jwtSign(t, gojwt.SigningMethodHS256, []byte(strings.Repeat("x", 32)), jwtClaims("alice", nil)),
-			"other algorithm":  jwtSign(t, gojwt.SigningMethodHS384, []byte(jwtSecret+jwtSecret), jwtClaims("alice", nil)),
-			"expired":          hs256(jwtClaims("alice", gojwt.MapClaims{"exp": epoch.Add(-31 * time.Second).Unix()})),
-			"not yet valid":    hs256(jwtClaims("alice", gojwt.MapClaims{"nbf": epoch.Add(31 * time.Second).Unix()})),
-			"no expiration":    hs256(jwtClaims("alice", gojwt.MapClaims{"exp": nil})),
-			"other issuer":     hs256(jwtClaims("alice", gojwt.MapClaims{"iss": "other"})),
-			"no issuer":        hs256(jwtClaims("alice", gojwt.MapClaims{"iss": nil})),
-			"other audience":   hs256(jwtClaims("alice", gojwt.MapClaims{"aud": "other"})),
-			"no audience":      hs256(jwtClaims("alice", gojwt.MapClaims{"aud": nil})),
-			"subject number":   hs256(jwtClaims(7, nil)),
-			"subject null":     hs256(gojwt.MapClaims{"sub": nil, "iss": "issuer", "aud": "audience", "exp": epoch.Add(time.Hour).Unix()}),
-			"rsa key as hmac":  jwtSign(t, gojwt.SigningMethodHS256, []byte(jwtPKIX(t, &keys.rsa.PublicKey)), jwtClaims("alice", nil)),
-			"rsa signed token": jwtSign(t, gojwt.SigningMethodRS256, keys.rsa, jwtClaims("alice", nil)),
+		for _, tc := range []struct {
+			name  string
+			token string
+		}{
+			{"empty", ""},
+			{"garbage", "garbage"},
+			{"unsigned", unsigned},
+			{"tampered", valid[:len(valid)-2] + "AA"},
+			{"other secret", jwtSign(t, gojwt.SigningMethodHS256, []byte(strings.Repeat("x", 32)), jwtClaims("alice", nil))},
+			{"other algorithm", jwtSign(t, gojwt.SigningMethodHS384, []byte(jwtSecret+jwtSecret), jwtClaims("alice", nil))},
+			{"expired", hs256(jwtClaims("alice", gojwt.MapClaims{"exp": epoch.Add(-31 * time.Second).Unix()}))},
+			{"not yet valid", hs256(jwtClaims("alice", gojwt.MapClaims{"nbf": epoch.Add(31 * time.Second).Unix()}))},
+			{"no expiration", hs256(jwtClaims("alice", gojwt.MapClaims{"exp": nil}))},
+			{"other issuer", hs256(jwtClaims("alice", gojwt.MapClaims{"iss": "other"}))},
+			{"no issuer", hs256(jwtClaims("alice", gojwt.MapClaims{"iss": nil}))},
+			{"other audience", hs256(jwtClaims("alice", gojwt.MapClaims{"aud": "other"}))},
+			{"no audience", hs256(jwtClaims("alice", gojwt.MapClaims{"aud": nil}))},
+			{"subject number", hs256(jwtClaims(7, nil))},
+			{"subject null", hs256(gojwt.MapClaims{"sub": nil, "iss": "issuer", "aud": "audience", "exp": epoch.Add(time.Hour).Unix()})},
+			{"rsa key as hmac", jwtSign(t, gojwt.SigningMethodHS256, []byte(jwtPKIX(t, &keys.rsa.PublicKey)), jwtClaims("alice", nil))},
+			{"rsa signed token", jwtSign(t, gojwt.SigningMethodRS256, keys.rsa, jwtClaims("alice", nil))},
 		} {
-			t.Run(name, func(t *testing.T) {
-				result := authServe(t, bearer(token), m)
+			t.Run(tc.name, func(t *testing.T) {
+				result := authServe(t, bearer(tc.token), m)
 				assertProblem(t, result, http.StatusUnauthorized, "invalid bearer token", "WWW-Authenticate", jwt.ChallengeInvalid)
 				testutil.Equal(t, "body", strings.Contains(result.rec.Body.String(), "expired"), false)
 			})
@@ -483,11 +524,16 @@ func Test_Jwt(t *testing.T) {
 
 	t.Run("should accept the time claims within the leeway", func(t *testing.T) {
 		m := hsMiddleware(t, container.Bag{jwt.ConfigFieldLeeway: 30 * time.Second})
-		for name, claims := range map[string]gojwt.MapClaims{
-			"expired":       jwtClaims("alice", gojwt.MapClaims{"exp": epoch.Add(-29 * time.Second).Unix()}),
-			"not yet valid": jwtClaims("alice", gojwt.MapClaims{"nbf": epoch.Add(29 * time.Second).Unix()}),
+		for _, tc := range []struct {
+			name   string
+			claims gojwt.MapClaims
+		}{
+			{"expired", jwtClaims("alice", gojwt.MapClaims{"exp": epoch.Add(-29 * time.Second).Unix()})},
+			{"not yet valid", jwtClaims("alice", gojwt.MapClaims{"nbf": epoch.Add(29 * time.Second).Unix()})},
 		} {
-			testutil.Equal(t, name+" served", authServe(t, bearer(hs256(claims)), m).served, true)
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "served", authServe(t, bearer(hs256(tc.claims)), m).served, true)
+			})
 		}
 	})
 
@@ -504,22 +550,25 @@ func Test_Jwt(t *testing.T) {
 	})
 
 	t.Run("should verify the tokens of the public key algorithms", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name       string
 			algorithms []any
 			public     any
 			method     gojwt.SigningMethod
 			private    any
 		}{
-			"rs256": {[]any{"RS256"}, &keys.rsa.PublicKey, gojwt.SigningMethodRS256, keys.rsa},
-			"ps384": {[]any{"RS256", "PS384"}, &keys.rsa.PublicKey, gojwt.SigningMethodPS384, keys.rsa},
-			"es256": {[]any{"ES256"}, &keys.p256.PublicKey, gojwt.SigningMethodES256, keys.p256},
-			"eddsa": {[]any{"EdDSA"}, keys.ed.Public(), gojwt.SigningMethodEdDSA, keys.ed},
+			{"rs256", []any{"RS256"}, &keys.rsa.PublicKey, gojwt.SigningMethodRS256, keys.rsa},
+			{"ps384", []any{"RS256", "PS384"}, &keys.rsa.PublicKey, gojwt.SigningMethodPS384, keys.rsa},
+			{"es256", []any{"ES256"}, &keys.p256.PublicKey, gojwt.SigningMethodES256, keys.p256},
+			{"eddsa", []any{"EdDSA"}, keys.ed.Public(), gojwt.SigningMethodEdDSA, keys.ed},
 		} {
-			m, err := createJwt(t, container.Bag{jwt.ConfigFieldAlgorithms: tc.algorithms, jwt.ConfigFieldPublicKey: jwtPKIX(t, tc.public)}, nil)
-			testutil.NoError(t, err)
-			result := authServe(t, bearer(jwtSign(t, tc.method, tc.private, jwtClaims("alice", nil))), m)
-			testutil.Equal(t, name+" served", result.served, true)
-			testutil.Equal(t, name+" principal", result.principal, "alice")
+			t.Run(tc.name, func(t *testing.T) {
+				m, err := createJwt(t, container.Bag{jwt.ConfigFieldAlgorithms: tc.algorithms, jwt.ConfigFieldPublicKey: jwtPKIX(t, tc.public)}, nil)
+				testutil.NoError(t, err)
+				result := authServe(t, bearer(jwtSign(t, tc.method, tc.private, jwtClaims("alice", nil))), m)
+				testutil.Equal(t, "served", result.served, true)
+				testutil.Equal(t, "principal", result.principal, "alice")
+			})
 		}
 	})
 
@@ -546,13 +595,20 @@ func Test_Jwt(t *testing.T) {
 }
 
 func Test_Jwt_ClaimsOf(t *testing.T) {
-	var nilCtx context.Context
-	for name, ctx := range map[string]context.Context{
-		"nil":      nilCtx,
-		"no value": context.Background(),
-	} {
-		claims, ok := jwt.ClaimsOf(ctx)
-		testutil.Equal(t, name+" claims", claims, gojwt.MapClaims(nil))
-		testutil.Equal(t, name+" ok", ok, false)
-	}
+	t.Run("should hold no claims in a nil or bare context", func(t *testing.T) {
+		var nilCtx context.Context
+		for _, tc := range []struct {
+			name string
+			ctx  context.Context
+		}{
+			{"nil", nilCtx},
+			{"no value", context.Background()},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				claims, ok := jwt.ClaimsOf(tc.ctx)
+				testutil.Equal(t, "claims", claims, gojwt.MapClaims(nil))
+				testutil.Equal(t, "ok", ok, false)
+			})
+		}
+	})
 }

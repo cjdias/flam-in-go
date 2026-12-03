@@ -64,7 +64,9 @@
 // after which it is [StateDead], kept with its last error until the
 // application deletes it. When the worker stops, it claims no more jobs,
 // waits for the ones under way, and makes their context done once
-// [ConfigFieldStopTimeout] elapses.
+// [ConfigFieldStopTimeout] elapses: a job failing then is released,
+// pending again at once with its attempt not counted, rather than retried
+// after a backoff or made dead.
 //
 // The table is created or updated by the queues when created, with gorm
 // AutoMigrate, unless [ConfigFieldMigrate] is false, in which case the

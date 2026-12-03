@@ -55,27 +55,32 @@ func httpApp(t *testing.T, baseURL string, values map[string]any) *testutil.App 
 }
 
 func Test_HTTP_Declarations(t *testing.T) {
-	testutil.Equal(t, "Driver", httpcheck.Driver, "flam.health.checks.driver.http")
-	testutil.Equal(t, "ConfigFieldURL", httpcheck.ConfigFieldURL, "url")
-	testutil.Equal(t, "ConfigFieldClient", httpcheck.ConfigFieldClient, "client")
-	testutil.Equal(t, "ConfigFieldMinStatus", httpcheck.ConfigFieldMinStatus, "min_status")
-	testutil.Equal(t, "ConfigFieldMaxStatus", httpcheck.ConfigFieldMaxStatus, "max_status")
-	testutil.Equal(t, "ConfigFieldTimeout", httpcheck.ConfigFieldTimeout, "timeout")
-	testutil.Equal(t, "ErrorFieldID", httpcheck.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldField", httpcheck.ErrorFieldField, "field")
-	testutil.Equal(t, "ErrorFieldClient", httpcheck.ErrorFieldClient, "client")
-	testutil.Equal(t, "ErrorFieldURL", httpcheck.ErrorFieldURL, "url")
-	testutil.Equal(t, "ErrorFieldStatus", httpcheck.ErrorFieldStatus, "status")
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "Driver", httpcheck.Driver, "flam.health.checks.driver.http")
+		testutil.Equal(t, "ConfigFieldURL", httpcheck.ConfigFieldURL, "url")
+		testutil.Equal(t, "ConfigFieldClient", httpcheck.ConfigFieldClient, "client")
+		testutil.Equal(t, "ConfigFieldMinStatus", httpcheck.ConfigFieldMinStatus, "min_status")
+		testutil.Equal(t, "ConfigFieldMaxStatus", httpcheck.ConfigFieldMaxStatus, "max_status")
+		testutil.Equal(t, "ConfigFieldTimeout", httpcheck.ConfigFieldTimeout, "timeout")
+		testutil.Equal(t, "ErrorFieldID", httpcheck.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldField", httpcheck.ErrorFieldField, "field")
+		testutil.Equal(t, "ErrorFieldClient", httpcheck.ErrorFieldClient, "client")
+		testutil.Equal(t, "ErrorFieldURL", httpcheck.ErrorFieldURL, "url")
+		testutil.Equal(t, "ErrorFieldStatus", httpcheck.ErrorFieldStatus, "status")
+	})
 }
 
 func Test_HTTP_Bundle(t *testing.T) {
-	b := httpcheck.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.health.checks.http")
+	t.Run("should expose its id", func(t *testing.T) {
+		testutil.Equal(t, "Id()", httpcheck.NewBundle().Id(), "flam.health.checks.http")
+	})
 
-	a := newApp(t, nil, b)
-	c := creatorOf(t, a)
-	testutil.Equal(t, "Accept(driver)", c.Accept(checkBag("search", httpcheck.Driver, nil)), true)
-	testutil.Equal(t, "Accept(other)", c.Accept(checkBag("search", "other", nil)), false)
+	t.Run("should register a creator accepting only its driver", func(t *testing.T) {
+		a := newApp(t, nil, httpcheck.NewBundle())
+		c := creatorOf(t, a)
+		testutil.Equal(t, "Accept(driver)", c.Accept(checkBag("search", httpcheck.Driver, nil)), true)
+		testutil.Equal(t, "Accept(other)", c.Accept(checkBag("search", "other", nil)), false)
+	})
 }
 
 func Test_HTTP_Create(t *testing.T) {
@@ -83,46 +88,54 @@ func Test_HTTP_Create(t *testing.T) {
 
 	t.Run("should refuse an invalid field", func(t *testing.T) {
 		for _, tc := range []struct {
+			name   string
 			fields container.Bag
 			field  string
 		}{
-			{container.Bag{health.ConfigFieldKind: "none", httpcheck.ConfigFieldURL: target}, health.ConfigFieldKind},
-			{container.Bag{httpcheck.ConfigFieldClient: 1, httpcheck.ConfigFieldURL: target}, httpcheck.ConfigFieldClient},
-			{container.Bag{httpcheck.ConfigFieldURL: 1}, httpcheck.ConfigFieldURL},
-			{container.Bag{}, httpcheck.ConfigFieldURL},
-			{container.Bag{httpcheck.ConfigFieldURL: "/health"}, httpcheck.ConfigFieldURL},
-			{container.Bag{httpcheck.ConfigFieldURL: "ftp://localhost/health"}, httpcheck.ConfigFieldURL},
-			{container.Bag{httpcheck.ConfigFieldURL: "http:///health"}, httpcheck.ConfigFieldURL},
-			{container.Bag{httpcheck.ConfigFieldURL: "http://local host"}, httpcheck.ConfigFieldURL},
-			{container.Bag{httpcheck.ConfigFieldClient: "main", httpcheck.ConfigFieldURL: "%zz"}, httpcheck.ConfigFieldURL},
-			{container.Bag{httpcheck.ConfigFieldURL: target, httpcheck.ConfigFieldMinStatus: "200"}, httpcheck.ConfigFieldMinStatus},
-			{container.Bag{httpcheck.ConfigFieldURL: target, httpcheck.ConfigFieldMinStatus: 99}, httpcheck.ConfigFieldMinStatus},
-			{container.Bag{httpcheck.ConfigFieldURL: target, httpcheck.ConfigFieldMinStatus: 200.5}, httpcheck.ConfigFieldMinStatus},
-			{container.Bag{httpcheck.ConfigFieldURL: target, httpcheck.ConfigFieldMinStatus: int64(600)}, httpcheck.ConfigFieldMinStatus},
-			{container.Bag{httpcheck.ConfigFieldURL: target, httpcheck.ConfigFieldMinStatus: 300}, httpcheck.ConfigFieldMaxStatus},
-			{container.Bag{httpcheck.ConfigFieldURL: target, httpcheck.ConfigFieldMaxStatus: 600}, httpcheck.ConfigFieldMaxStatus},
-			{container.Bag{httpcheck.ConfigFieldURL: target, httpcheck.ConfigFieldMaxStatus: 600.0}, httpcheck.ConfigFieldMaxStatus},
-			{container.Bag{httpcheck.ConfigFieldURL: target, httpcheck.ConfigFieldTimeout: "-1s"}, httpcheck.ConfigFieldTimeout},
+			{"unknown kind", container.Bag{health.ConfigFieldKind: "none", httpcheck.ConfigFieldURL: target}, health.ConfigFieldKind},
+			{"non-string client", container.Bag{httpcheck.ConfigFieldClient: 1, httpcheck.ConfigFieldURL: target}, httpcheck.ConfigFieldClient},
+			{"non-string url", container.Bag{httpcheck.ConfigFieldURL: 1}, httpcheck.ConfigFieldURL},
+			{"missing url", container.Bag{}, httpcheck.ConfigFieldURL},
+			{"relative url without client", container.Bag{httpcheck.ConfigFieldURL: "/health"}, httpcheck.ConfigFieldURL},
+			{"unsupported scheme", container.Bag{httpcheck.ConfigFieldURL: "ftp://localhost/health"}, httpcheck.ConfigFieldURL},
+			{"url without host", container.Bag{httpcheck.ConfigFieldURL: "http:///health"}, httpcheck.ConfigFieldURL},
+			{"unparsable url", container.Bag{httpcheck.ConfigFieldURL: "http://local host"}, httpcheck.ConfigFieldURL},
+			{"unparsable path with client", container.Bag{httpcheck.ConfigFieldClient: "main", httpcheck.ConfigFieldURL: "%zz"}, httpcheck.ConfigFieldURL},
+			{"non-numeric min status", container.Bag{httpcheck.ConfigFieldURL: target, httpcheck.ConfigFieldMinStatus: "200"}, httpcheck.ConfigFieldMinStatus},
+			{"min status under 100", container.Bag{httpcheck.ConfigFieldURL: target, httpcheck.ConfigFieldMinStatus: 99}, httpcheck.ConfigFieldMinStatus},
+			{"fractional min status", container.Bag{httpcheck.ConfigFieldURL: target, httpcheck.ConfigFieldMinStatus: 200.5}, httpcheck.ConfigFieldMinStatus},
+			{"min status over 599", container.Bag{httpcheck.ConfigFieldURL: target, httpcheck.ConfigFieldMinStatus: int64(600)}, httpcheck.ConfigFieldMinStatus},
+			{"min status over max status", container.Bag{httpcheck.ConfigFieldURL: target, httpcheck.ConfigFieldMinStatus: 300}, httpcheck.ConfigFieldMaxStatus},
+			{"max status over 599", container.Bag{httpcheck.ConfigFieldURL: target, httpcheck.ConfigFieldMaxStatus: 600}, httpcheck.ConfigFieldMaxStatus},
+			{"float max status over 599", container.Bag{httpcheck.ConfigFieldURL: target, httpcheck.ConfigFieldMaxStatus: 600.0}, httpcheck.ConfigFieldMaxStatus},
+			{"negative timeout", container.Bag{httpcheck.ConfigFieldURL: target, httpcheck.ConfigFieldTimeout: "-1s"}, httpcheck.ConfigFieldTimeout},
 		} {
-			a := httpApp(t, "http://localhost", nil)
-			check, err := creatorOf(t, a).Create(checkBag("search", httpcheck.Driver, tc.fields))
-			testutil.Error(t, err, httpcheck.ErrInvalidField,
-				"unable to create http health check: invalid http health check field",
-				map[string]any{httpcheck.ErrorFieldID: "search", httpcheck.ErrorFieldField: tc.field})
-			testutil.Equal(t, "check", check, nil)
+			t.Run(tc.name, func(t *testing.T) {
+				a := httpApp(t, "http://localhost", nil)
+				check, err := creatorOf(t, a).Create(checkBag("search", httpcheck.Driver, tc.fields))
+				testutil.Error(t, err, httpcheck.ErrInvalidField,
+					"unable to create http health check: invalid http health check field",
+					map[string]any{httpcheck.ErrorFieldID: "search", httpcheck.ErrorFieldField: tc.field})
+				testutil.Equal(t, "check", check, nil)
+			})
 		}
 	})
 
 	t.Run("should accept the statuses as integers and integral floats", func(t *testing.T) {
 		a := httpApp(t, "http://localhost", nil)
-		for _, fields := range []container.Bag{
-			{httpcheck.ConfigFieldMinStatus: 100, httpcheck.ConfigFieldMaxStatus: 599},
-			{httpcheck.ConfigFieldMinStatus: int64(200), httpcheck.ConfigFieldMaxStatus: int64(200)},
-			{httpcheck.ConfigFieldMinStatus: 200.0, httpcheck.ConfigFieldMaxStatus: 399.0},
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+		}{
+			{"widest int range", container.Bag{httpcheck.ConfigFieldMinStatus: 100, httpcheck.ConfigFieldMaxStatus: 599}},
+			{"int64 single status", container.Bag{httpcheck.ConfigFieldMinStatus: int64(200), httpcheck.ConfigFieldMaxStatus: int64(200)}},
+			{"integral floats", container.Bag{httpcheck.ConfigFieldMinStatus: 200.0, httpcheck.ConfigFieldMaxStatus: 399.0}},
 		} {
-			fields[httpcheck.ConfigFieldURL] = target
-			_, err := creatorOf(t, a).Create(checkBag("search", httpcheck.Driver, fields))
-			testutil.NoError(t, err)
+			t.Run(tc.name, func(t *testing.T) {
+				tc.fields[httpcheck.ConfigFieldURL] = target
+				_, err := creatorOf(t, a).Create(checkBag("search", httpcheck.Driver, tc.fields))
+				testutil.NoError(t, err)
+			})
 		}
 	})
 
@@ -177,15 +190,20 @@ func Test_HTTP_Check(t *testing.T) {
 		server := httpServer(t)
 		a := httpApp(t, server.URL, nil)
 		c := creatorOf(t, a)
-		for _, fields := range []container.Bag{
-			{httpcheck.ConfigFieldURL: server.URL + "/ok"},
-			{httpcheck.ConfigFieldURL: server.URL + "/down", httpcheck.ConfigFieldMinStatus: 500, httpcheck.ConfigFieldMaxStatus: 503},
-			{httpcheck.ConfigFieldClient: "main", httpcheck.ConfigFieldURL: "/ok"},
-			{httpcheck.ConfigFieldClient: "main"},
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+		}{
+			{"default range", container.Bag{httpcheck.ConfigFieldURL: server.URL + "/ok"}},
+			{"configured range", container.Bag{httpcheck.ConfigFieldURL: server.URL + "/down", httpcheck.ConfigFieldMinStatus: 500, httpcheck.ConfigFieldMaxStatus: 503}},
+			{"client with path", container.Bag{httpcheck.ConfigFieldClient: "main", httpcheck.ConfigFieldURL: "/ok"}},
+			{"client without url", container.Bag{httpcheck.ConfigFieldClient: "main"}},
 		} {
-			check, err := c.Create(checkBag("search", httpcheck.Driver, fields))
-			testutil.NoError(t, err)
-			testutil.NoError(t, check.Check(context.Background()))
+			t.Run(tc.name, func(t *testing.T) {
+				check, err := c.Create(checkBag("search", httpcheck.Driver, tc.fields))
+				testutil.NoError(t, err)
+				testutil.NoError(t, check.Check(context.Background()))
+			})
 		}
 	})
 

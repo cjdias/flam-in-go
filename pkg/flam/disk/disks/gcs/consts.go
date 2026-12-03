@@ -1,7 +1,25 @@
 package gcs
 
+import "github.com/cjdias/flam-in-go/pkg/flam/disk"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.disk.disks.gcs"
+
+// Configuration paths of the values taken by the fields missing from a
+// disk configuration.
+const (
+	// DefaultEndpointConfigPath is the path of the default of
+	// [ConfigFieldEndpoint], empty unless changed.
+	DefaultEndpointConfigPath = disk.DiskDefaultsConfigPath + ".gcs.endpoint"
+
+	// DefaultCredentialsTypeConfigPath is the path of the default of
+	// [ConfigFieldCredentialsType], "service_account" unless changed.
+	DefaultCredentialsTypeConfigPath = disk.DiskDefaultsConfigPath + ".gcs.credentials_type"
+
+	// DefaultAnonymousConfigPath is the path of the default of
+	// [ConfigFieldAnonymous], false unless changed.
+	DefaultAnonymousConfigPath = disk.DiskDefaultsConfigPath + ".gcs.anonymous"
+)
 
 // Driver is the driver name of the gcs disks, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -49,22 +67,6 @@ const (
 	// authenticates with the application default credentials of Google
 	// Cloud.
 	ConfigFieldAnonymous = "anonymous"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// disk configuration.
-const (
-	// DefaultEndpointConfigPath is the path of the default of
-	// [ConfigFieldEndpoint], empty unless changed.
-	DefaultEndpointConfigPath = "flam.disk.defaults.disks.gcs.endpoint"
-
-	// DefaultCredentialsTypeConfigPath is the path of the default of
-	// [ConfigFieldCredentialsType], "service_account" unless changed.
-	DefaultCredentialsTypeConfigPath = "flam.disk.defaults.disks.gcs.credentials_type"
-
-	// DefaultAnonymousConfigPath is the path of the default of
-	// [ConfigFieldAnonymous], false unless changed.
-	DefaultAnonymousConfigPath = "flam.disk.defaults.disks.gcs.anonymous"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.

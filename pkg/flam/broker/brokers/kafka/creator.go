@@ -5,7 +5,6 @@ import (
 	"go.uber.org/dig"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
-	"github.com/cjdias/flam-in-go/pkg/flam/broker"
 	"github.com/cjdias/flam-in-go/pkg/flam/broker/brokers/internal/base"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
 )
@@ -76,11 +75,11 @@ func (c *creator) Create(
 	r.Check(ConfigFieldRetryBackoff, retryBackoff > 0) // a zero backoff retries a failing handler in a busy loop
 	telemetry := r.Telemetry()
 	if field := r.Invalid(); field != "" {
-		return nil, base.NewErrInvalidField(ErrInvalidField, creatorCreateMessage, id, field)
+		return nil, newErrInvalidField(creatorCreateMessage, id, field)
 	}
 	tel, err := base.NewTelemetry(c.telemetry, telemetry, id, messagingSystem)
 	if err != nil {
-		return nil, base.NewErr(broker.ErrRegister, creatorCreateMessage, id, err)
+		return nil, base.NewErrRegister(creatorCreateMessage, id, err)
 	}
 
 	writer := &kafkago.Writer{

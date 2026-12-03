@@ -22,28 +22,41 @@ var (
 	// ErrRegister is the error wrapped, along with the error of the
 	// registerer, by the error returned from the creator when the metrics
 	// cannot be registered, such as when their namespace is not a valid
-	// metric name, or when other metrics of the same names are
-	// registered.
+	// metric name, when other metrics of the same names are registered,
+	// or when the duration histogram of the namespace is registered
+	// already with other buckets.
 	ErrRegister = errors.New("unable to register metrics rest middleware metrics")
 )
 
-// newErrCreate returns the error wrapping the sentinel, joined with the
-// cause when not nil, with the message and the ErrorFieldID context field,
-// and the ErrorFieldField one when field is not empty.
-func newErrCreate(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
 	message string,
 	id string,
 	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrMissingRegisterer returns the error wrapping ErrMissingRegisterer
+// with the message and the ErrorFieldID context field.
+func newErrMissingRegisterer(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrMissingRegisterer, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrRegister returns the error wrapping ErrRegister, joined with the
+// cause, with the message and the ErrorFieldID context field.
+func newErrRegister(
+	message string,
+	id string,
 	cause error,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	e := flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrRegister, cause), message).
 		With(ErrorFieldID, id)
-	if field != "" {
-		e = e.With(ErrorFieldField, field)
-	}
-	return e
 }

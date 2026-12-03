@@ -138,11 +138,16 @@ func Test_Serializer(t *testing.T) {
 
 	t.Run("should write each level in upper case", func(t *testing.T) {
 		s := newSerializer(t, stringify.Id, nil)
-		for level, name := range map[flam.LogLevel]string{
-			flam.LogNone: "NONE", flam.LogFatal: "FATAL", flam.LogError: "ERROR", flam.LogWarning: "WARNING",
-			flam.LogNotice: "NOTICE", flam.LogInfo: "INFO", flam.LogDebug: "DEBUG",
+		for _, tc := range []struct {
+			level flam.LogLevel
+			name  string
+		}{
+			{flam.LogNone, "NONE"}, {flam.LogFatal, "FATAL"}, {flam.LogError, "ERROR"}, {flam.LogWarning, "WARNING"},
+			{flam.LogNotice, "NOTICE"}, {flam.LogInfo, "INFO"}, {flam.LogDebug, "DEBUG"},
 		} {
-			testutil.Equal(t, name, s.Serialize(ts, level, "m", nil), "2026-11-02T09:43:00.123+0100 ["+name+"] m")
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "line", s.Serialize(ts, tc.level, "m", nil), "2026-11-02T09:43:00.123+0100 ["+tc.name+"] m")
+			})
 		}
 	})
 

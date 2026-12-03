@@ -6,6 +6,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 )
@@ -81,6 +82,18 @@ func NotPanics(t testing.TB, name string, fn func()) {
 		}
 	}()
 	fn()
+}
+
+// Eventually polls cond every millisecond until it reports true, failing
+// the test, and stopping it, when it still reports false after the
+// timeout, with name telling what was waited for.
+func Eventually(t testing.TB, name string, timeout time.Duration, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(timeout); !cond(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s not reached within %v", name, timeout)
+		}
+	}
 }
 
 // SamePointer reports whether a and b are maps, slices or pointers sharing

@@ -99,55 +99,74 @@ func Test_New(t *testing.T) {
 
 	t.Run("should use every feature", func(t *testing.T) {
 		values := container.Bag{}
-		for path, value := range map[string]any{
-			database.DialectConfigPath + ".main":       container.Bag{factory.ConfigFieldDriver: sqlite.Driver, sqlite.ConfigFieldPath: ":memory:"},
-			database.ConnectionConfigPath + ".main":    container.Bag{database.ConfigFieldDialect: "main"},
-			migration.MigratorConfigPath + ".main":     container.Bag{migration.ConfigFieldConnection: "main"},
-			redis.ConnectionConfigPath + ".main":       container.Bag{factory.ConfigFieldDriver: mini.Driver},
-			cache.AdaptorConfigPath + ".main":          container.Bag{factory.ConfigFieldDriver: "flam.cache.adaptors.driver.redis", "connection": "main"},
-			translator.ConfigPath + ".en.translations": container.Bag{"welcome": "Welcome, {0}!"},
-			parserstandard.DefaultTranslatorConfigPath: "en",
+		for _, v := range []struct {
+			path  string
+			value any
+		}{
+			{database.DialectConfigPath + ".main", container.Bag{factory.ConfigFieldDriver: sqlite.Driver, sqlite.ConfigFieldPath: ":memory:"}},
+			{database.ConnectionConfigPath + ".main", container.Bag{database.ConfigFieldDialect: "main"}},
+			{migration.MigratorConfigPath + ".main", container.Bag{migration.ConfigFieldConnection: "main"}},
+			{redis.ConnectionConfigPath + ".main", container.Bag{factory.ConfigFieldDriver: mini.Driver}},
+			{cache.AdaptorConfigPath + ".main", container.Bag{factory.ConfigFieldDriver: "flam.cache.adaptors.driver.redis", "connection": "main"}},
+			{translator.ConfigPath + ".en.translations", container.Bag{"welcome": "Welcome, {0}!"}},
+			{parserstandard.DefaultTranslatorConfigPath, "en"},
 		} {
-			testutil.NoError(t, values.Set(path, value))
+			testutil.NoError(t, values.Set(v.path, v.value))
 		}
 		a := full.New(values)
 		testutil.NoError(t, a.Boot())
-		testutil.NoError(t, a.Invoke(func(
-			migrators flam.IMigratorFactory, adaptors flam.ICacheAdaptorFactory, translators flam.ITranslatorFactory,
-			validators flam.IValidatorFactory, kennel flam.IKennel,
-		) error {
-			m, err := migrators.Get("main")
-			if err != nil {
+		defer func() { testutil.NoError(t, a.Close()) }()
+
+		t.Run("should list the migrations", func(t *testing.T) {
+			testutil.NoError(t, a.Invoke(func(migrators flam.IMigratorFactory) error {
+				m, err := migrators.Get("main")
+				if err != nil {
+					return err
+				}
+				_, err = m.List()
 				return err
-			}
-			if _, err := m.List(); err != nil {
-				return err
-			}
-			adaptor, err := adaptors.Get("main")
-			if err != nil {
-				return err
-			}
-			if err := adaptor.Set(context.Background(), &item{Id: 1}); err != nil {
-				return err
-			}
-			tr, err := translators.Get("en")
-			if err != nil {
-				return err
-			}
-			got, err := tr.T("welcome", "Ann")
-			testutil.Equal(t, "T()", got, "Welcome, Ann!")
-			if err != nil {
-				return err
-			}
-			v, err := validators.Get(validatorstandard.Id)
-			if err != nil {
-				return err
-			}
-			testutil.Equal(t, "Validate()", v.Validate(&item{Id: 1}), any([]flam.ValidationError{
-				{ParamName: "Name", ErrorId: 104, ErrorMessage: "Name is a required field"},
 			}))
-			return kennel.Add("job", true, "standard", job{})
-		}))
-		testutil.NoError(t, a.Close())
+		})
+
+		t.Run("should cache through the redis adaptor", func(t *testing.T) {
+			testutil.NoError(t, a.Invoke(func(adaptors flam.ICacheAdaptorFactory) error {
+				adaptor, err := adaptors.Get("main")
+				if err != nil {
+					return err
+				}
+				return adaptor.Set(context.Background(), &item{Id: 1})
+			}))
+		})
+
+		t.Run("should translate", func(t *testing.T) {
+			testutil.NoError(t, a.Invoke(func(translators flam.ITranslatorFactory) error {
+				tr, err := translators.Get("en")
+				if err != nil {
+					return err
+				}
+				got, err := tr.T("welcome", "Ann")
+				testutil.Equal(t, "T()", got, "Welcome, Ann!")
+				return err
+			}))
+		})
+
+		t.Run("should validate", func(t *testing.T) {
+			testutil.NoError(t, a.Invoke(func(validators flam.IValidatorFactory) error {
+				v, err := validators.Get(validatorstandard.Id)
+				if err != nil {
+					return err
+				}
+				testutil.Equal(t, "Validate()", v.Validate(&item{Id: 1}), any([]flam.ValidationError{
+					{ParamName: "Name", ErrorId: 104, ErrorMessage: "Name is a required field"},
+				}))
+				return nil
+			}))
+		})
+
+		t.Run("should add a job to the kennel", func(t *testing.T) {
+			testutil.NoError(t, a.Invoke(func(kennel flam.IKennel) error {
+				return kennel.Add("job", true, "standard", job{})
+			}))
+		})
 	})
 }

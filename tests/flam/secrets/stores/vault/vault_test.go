@@ -64,6 +64,7 @@ type server struct {
 	responses map[string]response
 	requests  []request
 	delay     time.Duration
+	gate      chan struct{} // held until closed, unless nil
 }
 
 // newServer returns a started fake server, or a TLS one, of the responses.
@@ -89,12 +90,18 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request) {
 		namespace: r.Header.Get(vault.HeaderNamespace),
 	})
 	resp, ok := s.responses[r.URL.EscapedPath()]
-	delay := s.delay
+	delay, gate := s.delay, s.gate
 	s.mu.Unlock()
 
 	if delay > 0 {
 		select {
 		case <-time.After(delay):
+		case <-r.Context().Done():
+		}
+	}
+	if gate != nil {
+		select {
+		case <-gate:
 		case <-r.Context().Done():
 		}
 	}
@@ -110,6 +117,15 @@ func (s *server) slow(delay time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.delay = delay
+}
+
+// hold holds the responses of the server until the returned release is
+// called.
+func (s *server) hold() (release func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.gate = make(chan struct{})
+	return sync.OnceFunc(func() { close(s.gate) })
 }
 
 // received returns a copy of the requests received.
@@ -325,38 +341,62 @@ func Test_Bundle(t *testing.T) {
 func Test_Creator(t *testing.T) {
 	t.Run("should accept its driver only", func(t *testing.T) {
 		c := creators(t, container.Bag{}, testutil.NewClock(time.Unix(0, 0)))[0]
-		for driver, want := range map[string]bool{
-			vault.Driver:                     true,
-			"":                               false,
-			"vault":                          false,
-			"flam.secrets.stores.driver.env": false,
+		for _, tc := range []struct {
+			name   string
+			driver string
+			want   bool
+		}{
+			{"its driver", vault.Driver, true},
+			{"no driver", "", false},
+			{"its id", "vault", false},
+			{"another driver", "flam.secrets.stores.driver.env", false},
 		} {
-			testutil.Equal(t, driver, c.Accept(container.Bag{factory.ConfigFieldDriver: driver}), want)
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Accept()", c.Accept(container.Bag{factory.ConfigFieldDriver: tc.driver}), tc.want)
+			})
 		}
 	})
 
 	t.Run("should refuse the invalid fields", func(t *testing.T) {
-		for field, values := range map[string][]any{
-			vault.ConfigFieldAddress:    {1, "", "vault:8200", "ftp://vault", "http://", "http://%zz"},
-			vault.ConfigFieldMount:      {1, "", "/", "a//b", "a/../b", "."},
-			vault.ConfigFieldNamespace:  {1},
-			vault.ConfigFieldToken:      {1},
-			vault.ConfigFieldTokenFile:  {1},
-			vault.ConfigFieldCAFile:     {1},
-			vault.ConfigFieldTimeout:    {"soon", "-1s", 10},
-			vault.ConfigFieldCacheTTL:   {"soon", -time.Second},
-			vault.ConfigFieldSkipVerify: {"yes"},
+		for _, tc := range []struct {
+			name  string
+			field string
+			value any
+		}{
+			{"numeric address", vault.ConfigFieldAddress, 1},
+			{"empty address", vault.ConfigFieldAddress, ""},
+			{"address without scheme", vault.ConfigFieldAddress, "vault:8200"},
+			{"address of another scheme", vault.ConfigFieldAddress, "ftp://vault"},
+			{"address without host", vault.ConfigFieldAddress, "http://"},
+			{"unparsable address", vault.ConfigFieldAddress, "http://%zz"},
+			{"numeric mount", vault.ConfigFieldMount, 1},
+			{"empty mount", vault.ConfigFieldMount, ""},
+			{"root mount", vault.ConfigFieldMount, "/"},
+			{"mount with an empty segment", vault.ConfigFieldMount, "a//b"},
+			{"mount with a parent segment", vault.ConfigFieldMount, "a/../b"},
+			{"current directory mount", vault.ConfigFieldMount, "."},
+			{"numeric namespace", vault.ConfigFieldNamespace, 1},
+			{"numeric token", vault.ConfigFieldToken, 1},
+			{"numeric token file", vault.ConfigFieldTokenFile, 1},
+			{"numeric CA file", vault.ConfigFieldCAFile, 1},
+			{"unparsable timeout", vault.ConfigFieldTimeout, "soon"},
+			{"negative timeout", vault.ConfigFieldTimeout, "-1s"},
+			{"zero timeout", vault.ConfigFieldTimeout, "0s"},
+			{"numeric timeout", vault.ConfigFieldTimeout, 10},
+			{"unparsable cache ttl", vault.ConfigFieldCacheTTL, "soon"},
+			{"negative cache ttl", vault.ConfigFieldCacheTTL, -time.Second},
+			{"text skip verify", vault.ConfigFieldSkipVerify, "yes"},
 		} {
-			for _, value := range values {
+			t.Run(tc.name, func(t *testing.T) {
 				_, err := create(t, container.Bag{
 					vault.ConfigFieldAddress: "http://vault:8200",
 					vault.ConfigFieldToken:   token,
-					field:                    value,
+					tc.field:                 tc.value,
 				})
 				testutil.Error(t, err, vault.ErrInvalidField,
 					"unable to create vault secret store: invalid vault secret store field",
-					map[string]any{vault.ErrorFieldID: "vault", vault.ErrorFieldField: field})
-			}
+					map[string]any{vault.ErrorFieldID: "vault", vault.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
@@ -422,19 +462,26 @@ func Test_Creator(t *testing.T) {
 		dir := t.TempDir()
 		invalid := filepath.Join(dir, "invalid.pem")
 		testutil.NoError(t, os.WriteFile(invalid, []byte("not a certificate"), 0o600))
-		for file, text := range map[string]string{
-			filepath.Join(dir, "missing.pem"): "unable to create vault secret store: unable to load vault certificate authorities: open ",
-			invalid:                           "unable to create vault secret store: unable to load vault certificate authorities",
+		for _, tc := range []struct {
+			name string
+			file string
+			text string
+		}{
+			{"missing file", filepath.Join(dir, "missing.pem"),
+				"unable to create vault secret store: unable to load vault certificate authorities: open "},
+			{"invalid file", invalid, "unable to create vault secret store: unable to load vault certificate authorities"},
 		} {
-			_, err := create(t, container.Bag{
-				vault.ConfigFieldAddress: "https://vault:8200",
-				vault.ConfigFieldToken:   token,
-				vault.ConfigFieldCAFile:  file,
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, container.Bag{
+					vault.ConfigFieldAddress: "https://vault:8200",
+					vault.ConfigFieldToken:   token,
+					vault.ConfigFieldCAFile:  tc.file,
+				})
+				checkError(t, err, vault.ErrCAFile, map[string]any{vault.ErrorFieldID: "vault"})
+				if !strings.HasPrefix(err.Error(), tc.text) {
+					t.Errorf("error = %v, want %q", err, tc.text)
+				}
 			})
-			checkError(t, err, vault.ErrCAFile, map[string]any{vault.ErrorFieldID: "vault"})
-			if !strings.HasPrefix(err.Error(), text) {
-				t.Errorf("error = %v, want %q", err, text)
-			}
 		}
 	})
 }
@@ -456,17 +503,19 @@ func Test_Store_Get(t *testing.T) {
 	t.Run("should read the field of the secret of the key", func(t *testing.T) {
 		s := mustCreate(t, srv, container.Bag{vault.ConfigFieldNamespace: "team"})
 		// in order, the last key reading the secret requested last
-		for _, tc := range []struct{ key, want string }{
-			{"db#password", "s3cret"},
-			{"db#user", "admin"},
-			{"db#port", "5432"},
-			{"db#tags", `["a"]`},
-			{"db#empty", ""},
-			{"app/my conf#k", "v"},
+		for _, tc := range []struct{ name, key, want string }{
+			{"string field", "db#password", "s3cret"},
+			{"another string field", "db#user", "admin"},
+			{"number field", "db#port", "5432"},
+			{"list field", "db#tags", `["a"]`},
+			{"empty field", "db#empty", ""},
+			{"path with a space", "app/my conf#k", "v"},
 		} {
-			got, err := s.Get(context.Background(), tc.key)
-			testutil.NoError(t, err)
-			testutil.Equal(t, tc.key, got, tc.want)
+			t.Run(tc.name, func(t *testing.T) {
+				got, err := s.Get(context.Background(), tc.key)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "Get()", got, tc.want)
+			})
 		}
 		requests := srv.received()
 		testutil.Equal(t, "last request", requests[len(requests)-1], request{
@@ -483,19 +532,36 @@ func Test_Store_Get(t *testing.T) {
 
 	t.Run("should refuse the keys of another form", func(t *testing.T) {
 		s := mustCreate(t, srv, container.Bag{})
-		for _, key := range []string{"", "db", "db#", "#password", "/db#password", "db/#password", "a/../db#password", "./db#password"} {
-			_, err := s.Get(context.Background(), key)
-			checkError(t, err, secrets.ErrInvalidKey, keyContext(key))
-			testutil.Equal(t, key+" text", err.Error(), "unable to get vault secret: invalid secret key")
+		for _, tc := range []struct{ name, key string }{
+			{"empty key", ""},
+			{"path without field", "db"},
+			{"path with an empty field", "db#"},
+			{"field without path", "#password"},
+			{"absolute path", "/db#password"},
+			{"path with a trailing slash", "db/#password"},
+			{"path with a parent segment", "a/../db#password"},
+			{"path with a current segment", "./db#password"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := s.Get(context.Background(), tc.key)
+				checkError(t, err, secrets.ErrInvalidKey, keyContext(tc.key))
+				testutil.Equal(t, "text", err.Error(), "unable to get vault secret: invalid secret key")
+			})
 		}
 	})
 
 	t.Run("should not find a missing secret or field", func(t *testing.T) {
 		s := mustCreate(t, srv, container.Bag{})
-		for _, key := range []string{"missing#password", "db#missing", "deleted#password"} {
-			_, err := s.Get(context.Background(), key)
-			checkError(t, err, secrets.ErrNotFound, keyContext(key))
-			testutil.Equal(t, key+" text", err.Error(), "unable to get vault secret: secret not found")
+		for _, tc := range []struct{ name, key string }{
+			{"missing secret", "missing#password"},
+			{"missing field", "db#missing"},
+			{"deleted secret", "deleted#password"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := s.Get(context.Background(), tc.key)
+				checkError(t, err, secrets.ErrNotFound, keyContext(tc.key))
+				testutil.Equal(t, "text", err.Error(), "unable to get vault secret: secret not found")
+			})
 		}
 	})
 
@@ -509,9 +575,14 @@ func Test_Store_Get(t *testing.T) {
 
 	t.Run("should fail on an invalid response", func(t *testing.T) {
 		s := mustCreate(t, srv, container.Bag{})
-		for _, key := range []string{"broken#password", "scalar#password"} {
-			_, err := s.Get(context.Background(), key)
-			checkError(t, err, vault.ErrResponse, keyContext(key))
+		for _, tc := range []struct{ name, key string }{
+			{"truncated body", "broken#password"},
+			{"scalar data", "scalar#password"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := s.Get(context.Background(), tc.key)
+				checkError(t, err, vault.ErrResponse, keyContext(tc.key))
+			})
 		}
 	})
 
@@ -533,16 +604,40 @@ func Test_Store_Get(t *testing.T) {
 		}
 	})
 
-	t.Run("should be bound by the context only without timeout", func(t *testing.T) {
-		slow := newServer(t, false, map[string]response{"/v1/secret/data/db": secret(`{"k":"v"}`)})
-		slow.slow(10 * time.Millisecond)
-		got, err := mustCreate(t, slow, container.Bag{vault.ConfigFieldTimeout: "0s"}).Get(context.Background(), "db#k")
-		testutil.NoError(t, err)
-		testutil.Equal(t, "Get()", got, "v")
+	t.Run("should share the request of a secret being read, waiting within the context", func(t *testing.T) {
+		srv := newServer(t, false, map[string]response{"/v1/secret/data/db": secret(`{"k":"v"}`)})
+		release := srv.hold()
+		t.Cleanup(release)
+		s := mustCreate(t, srv, container.Bag{vault.ConfigFieldCacheTTL: "0s"})
+		type result struct {
+			value string
+			err   error
+		}
+		first := make(chan result, 1)
+		go func() {
+			value, err := s.Get(context.Background(), "db#k")
+			first <- result{value, err}
+		}()
+		testutil.Eventually(t, "request", time.Second, func() bool { return len(srv.received()) == 1 })
 
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		_, err = mustCreate(t, slow, container.Bag{vault.ConfigFieldTimeout: "0s"}).Get(ctx, "db#k")
+		_, err := s.GetMap(ctx, "db")
+		checkError(t, err, vault.ErrRequest, keyContext("db"))
+		testutil.Equal(t, "canceled", errors.Is(err, context.Canceled), true)
+
+		release()
+		got := <-first
+		testutil.NoError(t, got.err)
+		testutil.Equal(t, "Get()", got.value, "v")
+		testutil.Equal(t, "requests", len(srv.received()), 1)
+	})
+
+	t.Run("should be bound by the context too", func(t *testing.T) {
+		srv := newServer(t, false, map[string]response{"/v1/secret/data/db": secret(`{"k":"v"}`)})
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err := mustCreate(t, srv, container.Bag{}).Get(ctx, "db#k")
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("error = %v, want a cancellation", err)
 		}
@@ -568,10 +663,18 @@ func Test_Store_GetMap(t *testing.T) {
 
 	t.Run("should refuse an invalid path", func(t *testing.T) {
 		s := mustCreate(t, srv, container.Bag{})
-		for _, path := range []string{"", "/", "db/", "../db", "a//b"} {
-			_, err := s.GetMap(context.Background(), path)
-			checkError(t, err, secrets.ErrInvalidKey, keyContext(path))
-			testutil.Equal(t, path+" text", err.Error(), "unable to get vault secrets: invalid secret key")
+		for _, tc := range []struct{ name, path string }{
+			{"empty path", ""},
+			{"root path", "/"},
+			{"path with a trailing slash", "db/"},
+			{"path with a parent segment", "../db"},
+			{"path with an empty segment", "a//b"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := s.GetMap(context.Background(), tc.path)
+				checkError(t, err, secrets.ErrInvalidKey, keyContext(tc.path))
+				testutil.Equal(t, "text", err.Error(), "unable to get vault secrets: invalid secret key")
+			})
 		}
 	})
 

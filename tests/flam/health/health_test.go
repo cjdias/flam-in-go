@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -111,37 +111,56 @@ func (b fakeBundle) Register(a flam.IApp) error {
 	return a.Provide(func() []flam.IHealthCheck { return b.checks }, dig.Group(health.CheckGroup+",flatten"))
 }
 
+// waitingContext is a context closing waiting once a probe waits on it,
+// as once it waits for a run of a check.
+type waitingContext struct {
+	context.Context
+
+	once    sync.Once
+	waiting chan struct{}
+}
+
+func (c *waitingContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.waiting) })
+	return c.Context.Done()
+}
+
 // waitTimers waits for the clock to hold n timers.
-func waitTimers(clock *testutil.Clock, n int) {
-	for clock.Timers() != n {
-		runtime.Gosched()
-	}
+func waitTimers(t *testing.T, clock *testutil.Clock, n int) {
+	t.Helper()
+	testutil.Eventually(t, "clock timers", 5*time.Second, func() bool { return clock.Timers() == n })
 }
 
 func Test_Declarations(t *testing.T) {
-	for _, tc := range [][2]string{
-		{health.CheckConfigPath, "flam.health.checks"},
-		{health.CheckCreatorGroup, "flam.health.checks.creator"},
-		{health.CheckGroup, "flam.health.checks"},
-		{health.TimeoutConfigPath, "flam.health.timeout"},
-		{health.CacheConfigPath, "flam.health.cache"},
-		{health.ConfigFieldKind, "kind"},
-		{health.DefaultKindConfigPath, "flam.health.defaults.checks.kind"},
-		{health.KindLiveness, "liveness"},
-		{health.KindReadiness, "readiness"},
-		{health.KindBoth, "both"},
-		{health.ErrorFieldID, "id"},
-		{health.ErrorFieldField, "field"},
-		{health.ErrorFieldKind, "kind"},
-		{health.ErrorFieldPanic, "panic"},
-	} {
-		testutil.Equal(t, "const", tc[0], tc[1])
-	}
-	testutil.Equal(t, "HealthLiveness", flam.HealthLiveness, flam.HealthKind(1))
-	testutil.Equal(t, "HealthReadiness", flam.HealthReadiness, flam.HealthKind(2))
-	testutil.Equal(t, "HealthBoth", flam.HealthBoth, flam.HealthKind(3))
-	testutil.Equal(t, "HealthStatusUp", flam.HealthStatusUp, flam.HealthStatus("up"))
-	testutil.Equal(t, "HealthStatusDown", flam.HealthStatusDown, flam.HealthStatus("down"))
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, tc := range [][2]string{
+			{health.CheckConfigPath, "flam.health.checks"},
+			{health.CheckDefaultsConfigPath, "flam.health.defaults.checks"},
+			{health.CheckCreatorGroup, "flam.health.checks.creator"},
+			{health.CheckGroup, "flam.health.checks"},
+			{health.TimeoutConfigPath, "flam.health.timeout"},
+			{health.CacheConfigPath, "flam.health.cache"},
+			{health.ConfigFieldKind, "kind"},
+			{health.DefaultKindConfigPath, "flam.health.defaults.checks.kind"},
+			{health.KindLiveness, "liveness"},
+			{health.KindReadiness, "readiness"},
+			{health.KindBoth, "both"},
+			{health.ErrorFieldID, "id"},
+			{health.ErrorFieldField, "field"},
+			{health.ErrorFieldKind, "kind"},
+			{health.ErrorFieldPanic, "panic"},
+		} {
+			testutil.Equal(t, "const", tc[0], tc[1])
+		}
+	})
+
+	t.Run("should declare the kinds and the statuses", func(t *testing.T) {
+		testutil.Equal(t, "HealthLiveness", flam.HealthLiveness, flam.HealthKind(1))
+		testutil.Equal(t, "HealthReadiness", flam.HealthReadiness, flam.HealthKind(2))
+		testutil.Equal(t, "HealthBoth", flam.HealthBoth, flam.HealthKind(3))
+		testutil.Equal(t, "HealthStatusUp", flam.HealthStatusUp, flam.HealthStatus("up"))
+		testutil.Equal(t, "HealthStatusDown", flam.HealthStatusDown, flam.HealthStatus("down"))
+	})
 }
 
 func Test_HealthReport(t *testing.T) {
@@ -175,10 +194,19 @@ func Test_NewCheck(t *testing.T) {
 	})
 
 	t.Run("should refuse an invalid kind", func(t *testing.T) {
-		for _, kind := range []flam.HealthKind{0, 4, -1} {
-			_, err := health.NewCheck("a", kind, ok)
-			testutil.Error(t, err, health.ErrInvalidKind, "unable to create health check: invalid health check kind",
-				map[string]any{health.ErrorFieldID: "a", health.ErrorFieldKind: int(kind)})
+		for _, tc := range []struct {
+			name string
+			kind flam.HealthKind
+		}{
+			{"zero kind", 0},
+			{"kind above both", 4},
+			{"negative kind", -1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := health.NewCheck("a", tc.kind, ok)
+				testutil.Error(t, err, health.ErrInvalidKind, "unable to create health check: invalid health check kind",
+					map[string]any{health.ErrorFieldID: "a", health.ErrorFieldKind: int(tc.kind)})
+			})
 		}
 	})
 
@@ -201,24 +229,43 @@ func Test_NewCheck(t *testing.T) {
 }
 
 func Test_ParseKind(t *testing.T) {
-	for _, tc := range []struct {
-		value any
-		kind  flam.HealthKind
-		ok    bool
-	}{
-		{"liveness", flam.HealthLiveness, true},
-		{"readiness", flam.HealthReadiness, true},
-		{"both", flam.HealthBoth, true},
-		{flam.HealthReadiness, flam.HealthReadiness, true},
-		{"Both", 0, false},
-		{flam.HealthKind(7), 7, false},
-		{1, 0, false},
-		{nil, 0, false},
-	} {
-		kind, valid := health.ParseKind(tc.value)
-		testutil.Equal(t, "kind", kind, tc.kind)
-		testutil.Equal(t, "ok", valid, tc.ok)
-	}
+	t.Run("should parse a kind name or a valid kind", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			value any
+			kind  flam.HealthKind
+		}{
+			{"liveness name", "liveness", flam.HealthLiveness},
+			{"readiness name", "readiness", flam.HealthReadiness},
+			{"both name", "both", flam.HealthBoth},
+			{"kind value", flam.HealthReadiness, flam.HealthReadiness},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				kind, valid := health.ParseKind(tc.value)
+				testutil.Equal(t, "kind", kind, tc.kind)
+				testutil.Equal(t, "ok", valid, true)
+			})
+		}
+	})
+
+	t.Run("should refuse anything else", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			value any
+			kind  flam.HealthKind
+		}{
+			{"name in another case", "Both", 0},
+			{"invalid kind value", flam.HealthKind(7), 7},
+			{"integer", 1, 0},
+			{"nil", nil, 0},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				kind, valid := health.ParseKind(tc.value)
+				testutil.Equal(t, "kind", kind, tc.kind)
+				testutil.Equal(t, "ok", valid, false)
+			})
+		}
+	})
 }
 
 func Test_Registry_Add(t *testing.T) {
@@ -235,9 +282,17 @@ func Test_Registry_Add(t *testing.T) {
 
 	t.Run("should refuse a nil check", func(t *testing.T) {
 		r := newRegistry(t, testutil.NewClock(start), nil)
-		for _, check := range []flam.IHealthCheck{nil, (*fakeCheck)(nil)} {
-			testutil.Error(t, r.Add(check), health.ErrNilCheck, "unable to add health check: nil health check",
-				map[string]any{health.ErrorFieldID: ""})
+		for _, tc := range []struct {
+			name  string
+			check flam.IHealthCheck
+		}{
+			{"nil interface", nil},
+			{"nil pointer", (*fakeCheck)(nil)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Error(t, r.Add(tc.check), health.ErrNilCheck, "unable to add health check: nil health check",
+					map[string]any{health.ErrorFieldID: ""})
+			})
 		}
 	})
 
@@ -315,7 +370,7 @@ func Test_Registry_Probes(t *testing.T) {
 
 		reports := make(chan flam.HealthReport)
 		go func() { reports <- r.Readiness(context.Background()) }()
-		waitTimers(clock, 1)
+		waitTimers(t, clock, 1)
 		clock.Advance(3 * time.Second)
 
 		testutil.Equal(t, "Readiness()", <-reports, flam.HealthReport{
@@ -338,7 +393,7 @@ func Test_Registry_Probes(t *testing.T) {
 
 		reports := make(chan flam.HealthReport)
 		go func() { reports <- r.Liveness(context.Background()) }()
-		waitTimers(clock, 1)
+		waitTimers(t, clock, 1)
 		clock.Advance(2*time.Second - 1)
 		clock.Advance(1)
 
@@ -347,7 +402,7 @@ func Test_Registry_Probes(t *testing.T) {
 		testutil.Equal(t, "Duration", report.Checks[0].Duration, 2*time.Second)
 	})
 
-	t.Run("should end the checks with the context of the probe", func(t *testing.T) {
+	t.Run("should end the probe with its context", func(t *testing.T) {
 		r := newRegistry(t, testutil.NewClock(start), nil)
 		ctx, cancel := context.WithCancel(context.Background())
 		release := make(chan struct{})
@@ -394,7 +449,7 @@ func Test_Registry_Probes(t *testing.T) {
 		testutil.Equal(t, "calls", calls.Load(), int32(2))
 	})
 
-	t.Run("should not cache the results of a probe whose context is done", func(t *testing.T) {
+	t.Run("should not run nor cache the checks of a probe whose context is done", func(t *testing.T) {
 		r := newRegistry(t, testutil.NewClock(start), map[string]any{health.CacheConfigPath: "1s"})
 		var calls atomic.Int32
 		testutil.NoError(t, r.Add(mustCheck(t, "a", flam.HealthBoth, func(context.Context) error {
@@ -404,10 +459,72 @@ func Test_Registry_Probes(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		r.Liveness(ctx)
-		r.Liveness(context.Background())
-		r.Liveness(context.Background())
-		testutil.Equal(t, "calls", calls.Load(), int32(2))
+		testutil.Equal(t, "Liveness() cancelled", r.Liveness(ctx).Checks, []flam.HealthCheckReport{
+			{Id: "a", Status: flam.HealthStatusDown, Error: "context canceled"},
+		})
+		testutil.Equal(t, "calls", calls.Load(), int32(0))
+		testutil.Equal(t, "Healthy()", r.Liveness(context.Background()).Healthy(), true)
+		testutil.Equal(t, "Healthy() cached", r.Liveness(context.Background()).Healthy(), true)
+		testutil.Equal(t, "calls", calls.Load(), int32(1))
+	})
+
+	t.Run("should not run a check again while a run outlives its timeout", func(t *testing.T) {
+		clock := testutil.NewClock(start)
+		r := newRegistry(t, clock, map[string]any{health.TimeoutConfigPath: "1s"})
+		var calls atomic.Int32
+		release := make(chan struct{})
+		testutil.NoError(t, r.Add(mustCheck(t, "stuck", flam.HealthBoth, func(context.Context) error {
+			calls.Add(1)
+			<-release // ignores its context
+			return nil
+		})))
+
+		reports := make(chan flam.HealthReport)
+		go func() { reports <- r.Liveness(context.Background()) }()
+		waitTimers(t, clock, 1)
+		clock.Advance(time.Second)
+		timedOut := []flam.HealthCheckReport{{
+			Id: "stuck", Status: flam.HealthStatusDown, Duration: time.Second,
+			Error: "unable to run health check: health check timed out",
+		}}
+		testutil.Equal(t, "first Liveness()", (<-reports).Checks, timedOut)
+
+		timedOut[0].Duration = 0
+		for i := range 3 {
+			testutil.Equal(t, fmt.Sprintf("Readiness() %d", i), r.Readiness(context.Background()).Checks, timedOut)
+		}
+		testutil.Equal(t, "calls while stuck", calls.Load(), int32(1))
+		testutil.Equal(t, "timers while stuck", clock.Timers(), 0)
+
+		close(release)
+		testutil.Eventually(t, "a new run", 5*time.Second, func() bool {
+			return r.Liveness(context.Background()).Healthy() && calls.Load() == 2
+		})
+	})
+
+	t.Run("should share a run under way between the probes", func(t *testing.T) {
+		clock := testutil.NewClock(start)
+		r := newRegistry(t, clock, nil)
+		var calls atomic.Int32
+		started, release := make(chan struct{}), make(chan struct{})
+		testutil.NoError(t, r.Add(mustCheck(t, "slow", flam.HealthBoth, func(context.Context) error {
+			calls.Add(1)
+			close(started)
+			<-release
+			return errBoom
+		})))
+
+		reports := make(chan flam.HealthReport, 2)
+		go func() { reports <- r.Liveness(context.Background()) }()
+		<-started
+		waiting := &waitingContext{Context: context.Background(), waiting: make(chan struct{})}
+		go func() { reports <- r.Readiness(waiting) }()
+		<-waiting.waiting
+		close(release)
+		for i := range 2 {
+			testutil.Equal(t, fmt.Sprintf("Error %d", i), (<-reports).Checks[0].Error, "boom")
+		}
+		testutil.Equal(t, "calls", calls.Load(), int32(1))
 	})
 
 	t.Run("should run the checks for every probe without cache", func(t *testing.T) {
@@ -425,19 +542,32 @@ func Test_Registry_Probes(t *testing.T) {
 }
 
 func Test_Registry_Config(t *testing.T) {
-	for _, path := range []string{health.TimeoutConfigPath, health.CacheConfigPath} {
-		for _, value := range []any{"abc", "-1s", 5} {
-			a := newApp(t, testutil.NewClock(start), map[string]any{path: value}, health.NewBundle())
-			err := a.Invoke(func(flam.IHealthRegistry) {})
-			if !errors.Is(err, health.ErrInvalidField) {
-				t.Fatalf("Invoke() = %v, want health.ErrInvalidField", err)
-			}
-			var e *flam.Error
-			errors.As(err, &e)
-			testutil.Equal(t, "Error()", e.Error(), "unable to create health registry: invalid health field")
-			testutil.Context(t, e, map[string]any{health.ErrorFieldField: path})
+	t.Run("should refuse an invalid duration", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			path  string
+			value any
+		}{
+			{"unparsable timeout", health.TimeoutConfigPath, "abc"},
+			{"negative timeout", health.TimeoutConfigPath, "-1s"},
+			{"non-string timeout", health.TimeoutConfigPath, 5},
+			{"unparsable cache", health.CacheConfigPath, "abc"},
+			{"negative cache", health.CacheConfigPath, "-1s"},
+			{"non-string cache", health.CacheConfigPath, 5},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				a := newApp(t, testutil.NewClock(start), map[string]any{tc.path: tc.value}, health.NewBundle())
+				err := a.Invoke(func(flam.IHealthRegistry) {})
+				if !errors.Is(err, health.ErrInvalidField) {
+					t.Fatalf("Invoke() = %v, want health.ErrInvalidField", err)
+				}
+				var e *flam.Error
+				errors.As(err, &e)
+				testutil.Equal(t, "Error()", e.Error(), "unable to create health registry: invalid health field")
+				testutil.Context(t, e, map[string]any{health.ErrorFieldField: tc.path})
+			})
 		}
-	}
+	})
 }
 
 func Test_Bundle(t *testing.T) {

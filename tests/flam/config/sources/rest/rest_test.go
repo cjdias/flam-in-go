@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -340,16 +341,24 @@ func Test_Bundle(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func Test_Creator_Accept(t *testing.T) {
-	c := creator(t, newApp(t, nil, rest.NewBundle()))
-	for driver, want := range map[string]bool{
-		rest.Driver:                       true,
-		"":                                false,
-		"rest":                            false,
-		"flam.config.sources.driver.file": false,
-	} {
-		testutil.Equal(t, driver, c.Accept(container.Bag{factory.ConfigFieldDriver: driver}), want)
-	}
-	testutil.Equal(t, "no driver", c.Accept(container.Bag{}), false)
+	t.Run("should accept only its own driver", func(t *testing.T) {
+		c := creator(t, newApp(t, nil, rest.NewBundle()))
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+			want   bool
+		}{
+			{"its driver", container.Bag{factory.ConfigFieldDriver: rest.Driver}, true},
+			{"empty driver", container.Bag{factory.ConfigFieldDriver: ""}, false},
+			{"bare driver name", container.Bag{factory.ConfigFieldDriver: "rest"}, false},
+			{"another driver", container.Bag{factory.ConfigFieldDriver: "flam.config.sources.driver.file"}, false},
+			{"no driver", container.Bag{}, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Accept()", c.Accept(tc.fields), tc.want)
+			})
+		}
+	})
 }
 
 func Test_Creator_Create(t *testing.T) {
@@ -389,27 +398,29 @@ func Test_Creator_Create(t *testing.T) {
 		testutil.Equal(t, "Bag()", s.Bag(), flam.IBag(container.Bag{"a": 1, "b": container.Bag{"c": 2}}))
 	})
 
-	contentTypes := []struct {
-		contentType string
-		body        string
-	}{
-		{"application/json", `{"a": 1}`},
-		{"application/json; charset=utf-8", `{"a": 1}`},
-		{"APPLICATION/JSON", `{"a": 1}`},
-		{"application/vnd.config+json", `{"a": 1}`},
-		{"application/yaml", "a: 1"},
-		{"application/x-yaml", "a: 1"},
-		{"text/yaml; charset=utf-8", "a: 1"},
-		{"application/vnd.config+yaml", "a: 1"},
-	}
-	for _, c := range contentTypes {
-		t.Run("should name the parser after the content type "+c.contentType, func(t *testing.T) {
-			e := newEndpoint(t, "")
-			e.answer(http.StatusOK, c.contentType, c.body)
-			s := mustCreate(t, newApp(t, nil, allBundles()...), container.Bag{rest.ConfigFieldURI: e.URL})
-			testutil.Equal(t, "Bag()", s.Bag(), flam.IBag(container.Bag{"a": 1}))
-		})
-	}
+	t.Run("should name the parser after the content type", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			contentType string
+			body        string
+		}{
+			{"json", "application/json", `{"a": 1}`},
+			{"json with a charset", "application/json; charset=utf-8", `{"a": 1}`},
+			{"upper-case json", "APPLICATION/JSON", `{"a": 1}`},
+			{"json suffix", "application/vnd.config+json", `{"a": 1}`},
+			{"yaml", "application/yaml", "a: 1"},
+			{"x-yaml", "application/x-yaml", "a: 1"},
+			{"text yaml with a charset", "text/yaml; charset=utf-8", "a: 1"},
+			{"yaml suffix", "application/vnd.config+yaml", "a: 1"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				e := newEndpoint(t, "")
+				e.answer(http.StatusOK, tc.contentType, tc.body)
+				s := mustCreate(t, newApp(t, nil, allBundles()...), container.Bag{rest.ConfigFieldURI: e.URL})
+				testutil.Equal(t, "Bag()", s.Bag(), flam.IBag(container.Bag{"a": 1}))
+			})
+		}
+	})
 
 	t.Run("should use the configured parser whatever the content type", func(t *testing.T) {
 		e := newEndpoint(t, "")
@@ -588,15 +599,21 @@ func Test_Creator_Dependencies(t *testing.T) {
 	})
 
 	t.Run("should fail for a nil client", func(t *testing.T) {
-		for name, client := range map[string]flam.IConfigRestClient{
-			"nil": nil, "nil pointer": (*http.Client)(nil),
+		for _, tc := range []struct {
+			name   string
+			client flam.IConfigRestClient
+		}{
+			{"nil interface", nil},
+			{"nil pointer", (*http.Client)(nil)},
 		} {
-			app := newApp(t, nil, allBundles()...)
-			withClient(t, app, client, nil)
-			_, err := create(t, app, container.Bag{rest.ConfigFieldURI: "http://localhost"})
-			if !errors.Is(err, rest.ErrClient) || !errors.Is(err, rest.ErrNilClient) {
-				t.Errorf("%s: Create() = %v, want ErrClient wrapping ErrNilClient", name, err)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				app := newApp(t, nil, allBundles()...)
+				withClient(t, app, tc.client, nil)
+				_, err := create(t, app, container.Bag{rest.ConfigFieldURI: "http://localhost"})
+				if !errors.Is(err, rest.ErrClient) || !errors.Is(err, rest.ErrNilClient) {
+					t.Errorf("Create() = %v, want ErrClient wrapping ErrNilClient", err)
+				}
+			})
 		}
 	})
 }
@@ -619,6 +636,48 @@ func Test_Responses_Errors(t *testing.T) {
 			map[string]any{"id": "rest", "method": "GET", "uri": "http://localhost/config"})
 		if !errors.Is(err, boom) {
 			t.Fatal("the error does not wrap the client error")
+		}
+	})
+
+	t.Run("should redact the credentials of the URI in the errors", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			uri  string
+			want string
+		}{
+			{"a password", "http://user:secret@localhost/config", "http://user:xxxxx@localhost/config"},
+			{"query values", "http://localhost/config?token=secret&a=1&a=2", "http://localhost/config?a=xxxxx&a=xxxxx&token=xxxxx"},
+			{"both", "http://user:secret@localhost/config?token=secret", "http://user:xxxxx@localhost/config?token=xxxxx"},
+			{"no credentials", "http://user@localhost/config", "http://user@localhost/config"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				e := newEndpoint(t, `{"a": 1}`)
+				e.answer(http.StatusNotFound, "application/json", `{"a": 1}`)
+				app := newApp(t, nil, allBundles()...)
+				withClient(t, app, clientFunc(func(req *http.Request) (*http.Response, error) {
+					req.URL.Host = strings.TrimPrefix(e.URL, "http://")
+					return http.DefaultClient.Do(req)
+				}), nil)
+				_, err := create(t, app, container.Bag{rest.ConfigFieldURI: tc.uri})
+				testutil.Error(t, err, rest.ErrStatus,
+					"unable to create rest config source: unexpected rest config response status",
+					map[string]any{"id": "rest", "method": "GET", "uri": tc.want, "status": http.StatusNotFound})
+			})
+		}
+	})
+
+	t.Run("should redact the credentials of the URI in the errors of the http client", func(t *testing.T) {
+		app := newApp(t, nil, allBundles()...)
+		withClient(t, app, clientFunc(func(req *http.Request) (*http.Response, error) {
+			return nil, &url.Error{Op: "Get", URL: req.URL.String(), Err: errors.New("connection refused")}
+		}), nil)
+		_, err := create(t, app, container.Bag{rest.ConfigFieldURI: "http://user:secret@localhost/config?token=secret"})
+		testutil.Error(t, err, rest.ErrRequest,
+			`unable to create rest config source: rest config request failed: `+
+				`Get "http://user:xxxxx@localhost/config?token=xxxxx": connection refused`,
+			map[string]any{"id": "rest", "method": "GET", "uri": "http://user:xxxxx@localhost/config?token=xxxxx"})
+		if strings.Contains(err.Error(), "secret") {
+			t.Fatalf("error = %q, holding a credential", err)
 		}
 	})
 
@@ -657,20 +716,31 @@ func Test_Responses_Errors(t *testing.T) {
 		testutil.Equal(t, "a", s.Bag().Int("a"), 1)
 	})
 
-	for _, contentType := range []string{"", "text/plain", "application/xml", "invalid;;", "application/jsonx"} {
-		t.Run(fmt.Sprintf("should fail without a parser for the content type %q", contentType), func(t *testing.T) {
-			e := newEndpoint(t, "")
-			e.answer(http.StatusOK, contentType, `{"a": 1}`)
-			_, err := create(t, newApp(t, nil, allBundles()...), container.Bag{rest.ConfigFieldURI: e.URL})
-			want := contentType
-			if contentType == "" {
-				want = "text/plain; charset=utf-8" // sniffed by the server
-			}
-			testutil.Error(t, err, rest.ErrContentType,
-				"unable to create rest config source: unsupported rest config response content type",
-				map[string]any{"id": "rest", "uri": e.URL, "content_type": want})
-		})
-	}
+	t.Run("should fail without a parser for the content type", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			contentType string
+		}{
+			{"no content type", ""},
+			{"plain text", "text/plain"},
+			{"xml", "application/xml"},
+			{"malformed content type", "invalid;;"},
+			{"json-like content type", "application/jsonx"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				e := newEndpoint(t, "")
+				e.answer(http.StatusOK, tc.contentType, `{"a": 1}`)
+				_, err := create(t, newApp(t, nil, allBundles()...), container.Bag{rest.ConfigFieldURI: e.URL})
+				want := tc.contentType
+				if tc.contentType == "" {
+					want = "text/plain; charset=utf-8" // sniffed by the server
+				}
+				testutil.Error(t, err, rest.ErrContentType,
+					"unable to create rest config source: unsupported rest config response content type",
+					map[string]any{"id": "rest", "uri": e.URL, "content_type": want})
+			})
+		}
+	})
 
 	t.Run("should fail when the parser named by the content type is not available", func(t *testing.T) {
 		e := newEndpoint(t, "")
@@ -695,17 +765,25 @@ func Test_Responses_Errors(t *testing.T) {
 		}
 	})
 
-	for _, path := range []string{"missing", "data.missing", "data.value", "data.list", "data.null"} {
-		t.Run("should fail for no bag at the path "+path, func(t *testing.T) {
-			e := newEndpoint(t, `{"data": {"value": 1, "list": [{"a": 1}], "null": null}}`)
-			_, err := create(t, newApp(t, nil, allBundles()...), container.Bag{
-				rest.ConfigFieldURI: e.URL, rest.ConfigFieldPath: path,
+	t.Run("should fail for no bag at the path", func(t *testing.T) {
+		for _, tc := range []struct{ name, path string }{
+			{"missing key", "missing"},
+			{"missing nested key", "data.missing"},
+			{"scalar value", "data.value"},
+			{"list value", "data.list"},
+			{"null value", "data.null"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				e := newEndpoint(t, `{"data": {"value": 1, "list": [{"a": 1}], "null": null}}`)
+				_, err := create(t, newApp(t, nil, allBundles()...), container.Bag{
+					rest.ConfigFieldURI: e.URL, rest.ConfigFieldPath: tc.path,
+				})
+				testutil.Error(t, err, rest.ErrResponsePath,
+					"unable to create rest config source: no config bag at the rest response path",
+					map[string]any{"id": "rest", "uri": e.URL, "path": tc.path})
 			})
-			testutil.Error(t, err, rest.ErrResponsePath,
-				"unable to create rest config source: no config bag at the rest response path",
-				map[string]any{"id": "rest", "uri": e.URL, "path": path})
-		})
-	}
+		}
+	})
 
 	t.Run("should close the response body, on success and on failure", func(t *testing.T) {
 		app := newApp(t, nil, allBundles()...)
@@ -1070,27 +1148,29 @@ func Test_Source_Timestamp(t *testing.T) {
 		reload(t, s, true, container.Bag{"a": 2})
 	})
 
-	for name, body := range map[string]string{
-		"missing":   `{"data": {"a": 1}}`,
-		"null":      `{"meta": {"at": null}, "data": {"a": 1}}`,
-		"a bool":    `{"meta": {"at": true}, "data": {"a": 1}}`,
-		"a bag":     `{"meta": {"at": {"b": 1}}, "data": {"a": 1}}`,
-		"a list":    `{"meta": {"at": [1]}, "data": {"a": 1}}`,
-		"no object": `{"meta": 1, "data": {"a": 1}}`,
-	} {
-		t.Run("should fail to create the source for a timestamp "+name, func(t *testing.T) {
-			e := newEndpoint(t, body)
-			s, err := create(t, newApp(t, nil, allBundles()...), container.Bag{
-				rest.ConfigFieldURI: e.URL, rest.ConfigFieldPath: "data", rest.ConfigFieldTimestampPath: "meta.at",
+	t.Run("should fail to create the source without a usable timestamp", func(t *testing.T) {
+		for _, tc := range []struct{ name, body string }{
+			{"missing timestamp", `{"data": {"a": 1}}`},
+			{"null timestamp", `{"meta": {"at": null}, "data": {"a": 1}}`},
+			{"bool timestamp", `{"meta": {"at": true}, "data": {"a": 1}}`},
+			{"bag timestamp", `{"meta": {"at": {"b": 1}}, "data": {"a": 1}}`},
+			{"list timestamp", `{"meta": {"at": [1]}, "data": {"a": 1}}`},
+			{"timestamp parent that is not an object", `{"meta": 1, "data": {"a": 1}}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				e := newEndpoint(t, tc.body)
+				s, err := create(t, newApp(t, nil, allBundles()...), container.Bag{
+					rest.ConfigFieldURI: e.URL, rest.ConfigFieldPath: "data", rest.ConfigFieldTimestampPath: "meta.at",
+				})
+				if s != nil {
+					t.Fatal("Create() returned a source with an error")
+				}
+				testutil.Error(t, err, rest.ErrTimestamp,
+					"unable to create rest config source: no timestamp at the rest response timestamp path",
+					map[string]any{"id": "rest", "uri": e.URL, "timestamp_path": "meta.at"})
 			})
-			if s != nil {
-				t.Fatal("Create() returned a source with an error")
-			}
-			testutil.Error(t, err, rest.ErrTimestamp,
-				"unable to create rest config source: no timestamp at the rest response timestamp path",
-				map[string]any{"id": "rest", "uri": e.URL, "timestamp_path": "meta.at"})
-		})
-	}
+		}
+	})
 
 	t.Run("should keep its values and timestamp when the timestamp is missing on reload", func(t *testing.T) {
 		e := newEndpoint(t, `{"meta": {"at": 1}, "data": {"a": 1}}`)
@@ -1183,17 +1263,25 @@ func noTimeoutClient(t *testing.T, app *testutil.App) {
 func Test_Source_Timeout(t *testing.T) {
 	t.Run("should bound the requests of a client with no timeout", func(t *testing.T) {
 		uri := stalledEndpoint(t)
-		for name, timeout := range map[string]any{"a duration": 50 * time.Millisecond, "a string": "50ms"} {
-			app := newApp(t, nil, allBundles()...)
-			noTimeoutClient(t, app)
-			start := time.Now()
-			_, err := create(t, app, container.Bag{rest.ConfigFieldURI: uri, rest.ConfigFieldTimeout: timeout})
-			if !errors.Is(err, rest.ErrRequest) || !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("%s: Create() = %v, want ErrRequest wrapping context.DeadlineExceeded", name, err)
-			}
-			if elapsed := time.Since(start); elapsed > 900*time.Millisecond {
-				t.Fatalf("%s: Create() took %v", name, elapsed)
-			}
+		for _, tc := range []struct {
+			name    string
+			timeout any
+		}{
+			{"timeout as a duration", 50 * time.Millisecond},
+			{"timeout as a string", "50ms"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				app := newApp(t, nil, allBundles()...)
+				noTimeoutClient(t, app)
+				start := time.Now()
+				_, err := create(t, app, container.Bag{rest.ConfigFieldURI: uri, rest.ConfigFieldTimeout: tc.timeout})
+				if !errors.Is(err, rest.ErrRequest) || !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("Create() = %v, want ErrRequest wrapping context.DeadlineExceeded", err)
+				}
+				if elapsed := time.Since(start); elapsed > 900*time.Millisecond {
+					t.Fatalf("Create() took %v", elapsed)
+				}
+			})
 		}
 	})
 
@@ -1320,33 +1408,45 @@ func Test_Source_MaxSize(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func Test_Source_Compare(t *testing.T) {
-	scenarios := []struct {
-		name     string
-		from, to string
-		changed  bool
-	}{
-		{"an equal nested document", `{"a": {"b": [1, {"c": 0.5}]}}`, `{"a": {"b": [1, {"c": 0.5}]}}`, false},
-		{"a changed float", `{"a": 0.5}`, `{"a": 1.5}`, true},
-		{"a float becoming a string", `{"a": 0.5}`, `{"a": "0.5"}`, true},
-		{"a bag becoming a string", `{"a": {"b": 1}}`, `{"a": "b"}`, true},
-		{"a bag with another key", `{"a": {"b": 1}}`, `{"a": {"c": 1}}`, true},
-		{"a bag with another size", `{"a": {"b": 1}}`, `{"a": {"b": 1, "c": 1}}`, true},
-		{"a bag with another value", `{"a": {"b": 1}}`, `{"a": {"b": 2}}`, true},
-		{"a list becoming a string", `{"a": [1]}`, `{"a": "1"}`, true},
-		{"a list with another size", `{"a": [1]}`, `{"a": [1, 2]}`, true},
-		{"a list with another item", `{"a": [1]}`, `{"a": [2]}`, true},
-		{"an empty document", `{}`, `null`, false},
+	// reloadFrom serves from, creates the source, then serves to and reloads it.
+	reloadFrom := func(t *testing.T, from, to string) bool {
+		t.Helper()
+		e := newEndpoint(t, from)
+		source := mustCreate(t, newApp(t, nil, allBundles()...), container.Bag{rest.ConfigFieldURI: e.URL})
+		e.answer(http.StatusOK, "application/json", to)
+		changed, err := source.Reload()
+		testutil.NoError(t, err)
+		return changed
 	}
-	for _, s := range scenarios {
-		t.Run("should compare "+s.name, func(t *testing.T) {
-			e := newEndpoint(t, s.from)
-			source := mustCreate(t, newApp(t, nil, allBundles()...), container.Bag{rest.ConfigFieldURI: e.URL})
-			e.answer(http.StatusOK, "application/json", s.to)
-			changed, err := source.Reload()
-			testutil.NoError(t, err)
-			testutil.Equal(t, "changed", changed, s.changed)
-		})
-	}
+
+	t.Run("should report equal values as unchanged", func(t *testing.T) {
+		for _, tc := range []struct{ name, from, to string }{
+			{"equal nested document", `{"a": {"b": [1, {"c": 0.5}]}}`, `{"a": {"b": [1, {"c": 0.5}]}}`},
+			{"empty document becoming null", `{}`, `null`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "changed", reloadFrom(t, tc.from, tc.to), false)
+			})
+		}
+	})
+
+	t.Run("should report different values as changed", func(t *testing.T) {
+		for _, tc := range []struct{ name, from, to string }{
+			{"changed float", `{"a": 0.5}`, `{"a": 1.5}`},
+			{"float becoming a string", `{"a": 0.5}`, `{"a": "0.5"}`},
+			{"bag becoming a string", `{"a": {"b": 1}}`, `{"a": "b"}`},
+			{"bag with another key", `{"a": {"b": 1}}`, `{"a": {"c": 1}}`},
+			{"bag with another size", `{"a": {"b": 1}}`, `{"a": {"b": 1, "c": 1}}`},
+			{"bag with another value", `{"a": {"b": 1}}`, `{"a": {"b": 2}}`},
+			{"list becoming a string", `{"a": [1]}`, `{"a": "1"}`},
+			{"list with another size", `{"a": [1]}`, `{"a": [1, 2]}`},
+			{"list with another item", `{"a": [1]}`, `{"a": [2]}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "changed", reloadFrom(t, tc.from, tc.to), true)
+			})
+		}
+	})
 
 	t.Run("should take NaN values as unchanged", func(t *testing.T) {
 		e := newEndpoint(t, "")

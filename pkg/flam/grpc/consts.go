@@ -8,37 +8,52 @@ const bundleId = "flam.grpc"
 const (
 	// ServerConfigPath is the configuration path holding one server
 	// configuration per server id, as read by the server factory.
-	ServerConfigPath = "flam.grpc.servers"
+	ServerConfigPath = bundleId + ".servers"
+
+	// ServerDefaultsConfigPath is the configuration path holding the defaults
+	// of the fields of the server drivers, one entry per driver, set by their
+	// bundles.
+	ServerDefaultsConfigPath = bundleId + ".defaults.servers"
 
 	// ServerCreatorGroup is the container group the server driver bundles
 	// provide their [flam.IGrpcServerCreator] in, collected by the server
 	// factory.
-	ServerCreatorGroup = "flam.grpc.servers.creator"
+	ServerCreatorGroup = bundleId + ".servers.creator"
 
 	// LoggerConfigPath is the configuration path holding one logger
 	// adaptor configuration per adaptor id, as read by the logger adaptor
 	// factory.
-	LoggerConfigPath = "flam.grpc.loggers"
+	LoggerConfigPath = bundleId + ".loggers"
+
+	// LoggerDefaultsConfigPath is the configuration path holding the defaults
+	// of the fields of the logger drivers, one entry per driver, set by their
+	// bundles.
+	LoggerDefaultsConfigPath = bundleId + ".defaults.loggers"
 
 	// LoggerCreatorGroup is the container group the logger adaptor driver
 	// bundles provide their [flam.IGrpcLoggerAdaptorCreator] in, collected
 	// by the logger adaptor factory.
-	LoggerCreatorGroup = "flam.grpc.loggers.creator"
+	LoggerCreatorGroup = bundleId + ".loggers.creator"
 
 	// InterceptorConfigPath is the configuration path holding one
 	// interceptor configuration per interceptor id, as read by the
 	// interceptor factory.
-	InterceptorConfigPath = "flam.grpc.interceptors"
+	InterceptorConfigPath = bundleId + ".interceptors"
+
+	// InterceptorDefaultsConfigPath is the configuration path holding the
+	// defaults of the fields of the interceptor drivers, one entry per driver,
+	// set by their bundles.
+	InterceptorDefaultsConfigPath = bundleId + ".defaults.interceptors"
 
 	// InterceptorCreatorGroup is the container group the interceptor
 	// driver bundles provide their [flam.IGrpcInterceptorCreator] in,
 	// collected by the interceptor factory.
-	InterceptorCreatorGroup = "flam.grpc.interceptors.creator"
+	InterceptorCreatorGroup = bundleId + ".interceptors.creator"
 
 	// ServiceGroup is the container group the application provides its
 	// [flam.IGrpcServiceRegister] values in, registering their services on
 	// the servers of their group when created.
-	ServiceGroup = "flam.grpc.services"
+	ServiceGroup = bundleId + ".services"
 )
 
 // Configuration paths of the values taken by the fields missing from a
@@ -49,12 +64,12 @@ const (
 	// [github.com/cjdias/flam-in-go/pkg/flam/grpc/loggers/standard] to its
 	// adaptor, and unset otherwise: the servers then have no logger
 	// adaptor.
-	DefaultLoggerConfigPath = "flam.grpc.defaults.servers.logger"
+	DefaultLoggerConfigPath = ServerDefaultsConfigPath + ".logger"
 
 	// DefaultInterceptorsConfigPath is the path of the default list of the
 	// ids of the interceptors of the servers, unset unless set by the
 	// application: the servers then have no interceptor.
-	DefaultInterceptorsConfigPath = "flam.grpc.defaults.servers.interceptors"
+	DefaultInterceptorsConfigPath = ServerDefaultsConfigPath + ".interceptors"
 )
 
 // Context fields of the [*flam.Error] values returned by the package.

@@ -116,26 +116,15 @@ func appBroker(t *testing.T, app *testutil.App) flam.IBroker {
 	return b
 }
 
-// eventually fails the test unless the condition holds within 5 seconds.
-func eventually(t *testing.T, name string, condition func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !condition() {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s: condition not met in time", name)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
 // fakeBroker records the messages published, failing with publishErr,
 // and holds the handler of its only subscription, failing with
-// subscribeErr.
+// subscribeErr. It broadcasts its messages unless shared.
 type fakeBroker struct {
 	flam.IBroker
 
 	subscribeErr error
 	publishErr   error
+	shared       bool // shares the messages among its subscriptions
 
 	mu        sync.Mutex
 	topic     string
@@ -145,6 +134,8 @@ type fakeBroker struct {
 }
 
 func (b *fakeBroker) Id() string { return "fake" }
+
+func (b *fakeBroker) Broadcasts() bool { return !b.shared }
 
 func (b *fakeBroker) Subscribe(_ context.Context, topic string, handler flam.BrokerHandler) (flam.IBrokerSubscription, error) {
 	if b.subscribeErr != nil {
@@ -189,6 +180,45 @@ type fakeSubscription struct {
 func (s *fakeSubscription) Close() error {
 	s.closes++
 	return s.err
+}
+
+// hooked calls onSet before each Set of its adaptor, and fails its
+// DelKeys with delErr when set.
+type hooked struct {
+	flam.ICacheKeyedAdaptor
+
+	onSet  func()
+	delErr error
+}
+
+func (h *hooked) Set(ctx context.Context, objects ...any) error {
+	if h.onSet != nil {
+		h.onSet()
+	}
+	return h.ICacheKeyedAdaptor.Set(ctx, objects...)
+}
+
+func (h *hooked) DelKeys(ctx context.Context, keys ...string) error {
+	if h.delErr != nil {
+		return h.delErr
+	}
+	return h.ICacheKeyedAdaptor.DelKeys(ctx, keys...)
+}
+
+// invalidation returns the message of another adaptor invalidating the
+// keys.
+func invalidation(keys string) flam.IBrokerMessage {
+	return broker.NewMessage("", "topic", []byte(keys), map[string]string{invalidating.HeaderInstance: "other"})
+}
+
+// name returns the name of the user of the id held by the adaptor, "" when
+// none.
+func name(t *testing.T, a flam.ICacheAdaptor, id uint) string {
+	t.Helper()
+	u := &user{Id: id}
+	_, err := a.Get(context.Background(), u)
+	testutil.NoError(t, err)
+	return u.Name
 }
 
 // recorder records the keys given to the DelKeys method of its adaptor.
@@ -325,49 +355,70 @@ func Test_InvalidatingCreator(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for _, c := range []struct {
+		for _, tc := range []struct {
+			name   string
 			fields container.Bag
 			field  string
 		}{
-			{container.Bag{}, invalidating.ConfigFieldAdaptor},
-			{container.Bag{invalidating.ConfigFieldAdaptor: ""}, invalidating.ConfigFieldAdaptor},
-			{container.Bag{invalidating.ConfigFieldAdaptor: 1}, invalidating.ConfigFieldAdaptor},
-			{container.Bag{invalidating.ConfigFieldAdaptor: "main"}, invalidating.ConfigFieldAdaptor},
-			{container.Bag{invalidating.ConfigFieldAdaptor: "local1"}, invalidating.ConfigFieldBroker},
-			{container.Bag{invalidating.ConfigFieldAdaptor: "local1", invalidating.ConfigFieldBroker: ""}, invalidating.ConfigFieldBroker},
-			{container.Bag{invalidating.ConfigFieldAdaptor: "local1", invalidating.ConfigFieldBroker: "main",
+			{"missing adaptor", container.Bag{}, invalidating.ConfigFieldAdaptor},
+			{"empty adaptor", container.Bag{invalidating.ConfigFieldAdaptor: ""}, invalidating.ConfigFieldAdaptor},
+			{"non-string adaptor", container.Bag{invalidating.ConfigFieldAdaptor: 1}, invalidating.ConfigFieldAdaptor},
+			{"adaptor wrapping itself", container.Bag{invalidating.ConfigFieldAdaptor: "main"}, invalidating.ConfigFieldAdaptor},
+			{"missing broker", container.Bag{invalidating.ConfigFieldAdaptor: "local1"}, invalidating.ConfigFieldBroker},
+			{"empty broker", container.Bag{invalidating.ConfigFieldAdaptor: "local1", invalidating.ConfigFieldBroker: ""}, invalidating.ConfigFieldBroker},
+			{"empty topic", container.Bag{invalidating.ConfigFieldAdaptor: "local1", invalidating.ConfigFieldBroker: "main",
 				invalidating.ConfigFieldTopic: ""}, invalidating.ConfigFieldTopic},
-			{container.Bag{invalidating.ConfigFieldAdaptor: "local1", invalidating.ConfigFieldBroker: "main",
+			{"non-string topic", container.Bag{invalidating.ConfigFieldAdaptor: "local1", invalidating.ConfigFieldBroker: "main",
 				invalidating.ConfigFieldTopic: 1}, invalidating.ConfigFieldTopic},
-			{container.Bag{invalidating.ConfigFieldAdaptor: "local1", invalidating.ConfigFieldBroker: "main",
+			{"non-bool publish set", container.Bag{invalidating.ConfigFieldAdaptor: "local1", invalidating.ConfigFieldBroker: "main",
 				invalidating.ConfigFieldPublishSet: "yes"}, invalidating.ConfigFieldPublishSet},
 		} {
-			_, err := invalidatingAdaptor(t, c.fields, nil, false)
-			testutil.Error(t, errors.Unwrap(err), invalidating.ErrInvalidField,
-				"unable to create invalidating cache adaptor: invalid invalidating cache adaptor field",
-				map[string]any{invalidating.ErrorFieldID: "main", invalidating.ErrorFieldField: c.field})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := invalidatingAdaptor(t, tc.fields, nil, false)
+				testutil.Error(t, errors.Unwrap(err), invalidating.ErrInvalidField,
+					"unable to create invalidating cache adaptor: invalid invalidating cache adaptor field",
+					map[string]any{invalidating.ErrorFieldID: "main", invalidating.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
 	t.Run("should fail with an unknown adaptor or broker", func(t *testing.T) {
-		for _, c := range []struct {
+		for _, tc := range []struct {
+			name     string
 			fields   container.Bag
 			sentinel error
 			field    string
 		}{
-			{container.Bag{invalidating.ConfigFieldAdaptor: "nope", invalidating.ConfigFieldBroker: "main"},
+			{"unknown adaptor", container.Bag{invalidating.ConfigFieldAdaptor: "nope", invalidating.ConfigFieldBroker: "main"},
 				invalidating.ErrAdaptor, invalidating.ErrorFieldAdaptor},
-			{container.Bag{invalidating.ConfigFieldAdaptor: "local1", invalidating.ConfigFieldBroker: "nope"},
+			{"unknown broker", container.Bag{invalidating.ConfigFieldAdaptor: "local1", invalidating.ConfigFieldBroker: "nope"},
 				invalidating.ErrBroker, invalidating.ErrorFieldBroker},
 		} {
-			_, err := invalidatingAdaptor(t, c.fields, nil, true)
-			if !errors.Is(err, c.sentinel) || !errors.Is(err, factory.ErrUnknownID) {
-				t.Fatalf("Get() = %v, want %v and factory.ErrUnknownID", err, c.sentinel)
-			}
-			var e *flam.Error
-			errors.As(errors.Unwrap(err), &e)
-			testutil.Context(t, e, map[string]any{invalidating.ErrorFieldID: "main", c.field: "nope"})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := invalidatingAdaptor(t, tc.fields, nil, true)
+				if !errors.Is(err, tc.sentinel) || !errors.Is(err, factory.ErrUnknownID) {
+					t.Fatalf("Get() = %v, want %v and factory.ErrUnknownID", err, tc.sentinel)
+				}
+				var e *flam.Error
+				errors.As(errors.Unwrap(err), &e)
+				testutil.Context(t, e, map[string]any{invalidating.ErrorFieldID: "main", tc.field: "nope"})
+			})
 		}
+	})
+
+	t.Run("should fail with a broker sharing its messages", func(t *testing.T) {
+		_, err := invalidatingAdaptor(t, container.Bag{
+			invalidating.ConfigFieldAdaptor: "local1",
+			invalidating.ConfigFieldBroker:  "main",
+		}, map[string]any{
+			broker.BrokerConfigPath + ".main": container.Bag{
+				factory.ConfigFieldDriver:   brokerredis.Driver,
+				brokerredis.ConfigFieldMode: brokerredis.ModeStreams,
+			},
+		}, true)
+		testutil.Error(t, errors.Unwrap(err), invalidating.ErrNotBroadcast,
+			"unable to create invalidating cache adaptor: invalidating cache adaptor broker does not broadcast",
+			map[string]any{invalidating.ErrorFieldID: "main", invalidating.ErrorFieldBroker: "main"})
 	})
 
 	t.Run("should fail without the broker factory", func(t *testing.T) {
@@ -406,38 +457,53 @@ func Test_InvalidatingCreator(t *testing.T) {
 
 func Test_InvalidatingNewAdaptor(t *testing.T) {
 	local, _ := newMemoryAdaptor(t, 10, 0)
-	for _, tc := range []struct {
-		wrapped  flam.ICacheAdaptor
-		broker   flam.IBroker
-		topic    string
-		sentinel error
-		text     string
-		ctx      map[string]any
-	}{
-		{nil, &fakeBroker{}, "topic", invalidating.ErrNilAdaptor, "nil invalidating cache adaptor wrapped adaptor",
-			map[string]any{invalidating.ErrorFieldID: "main"}},
-		{(*recorder)(nil), &fakeBroker{}, "topic", invalidating.ErrNilAdaptor, "nil invalidating cache adaptor wrapped adaptor",
-			map[string]any{invalidating.ErrorFieldID: "main"}},
-		{struct{ flam.ICacheAdaptor }{local}, &fakeBroker{}, "topic", invalidating.ErrNotKeyed,
-			"invalidating cache adaptor wrapped adaptor tells no keys",
-			map[string]any{invalidating.ErrorFieldID: "main", invalidating.ErrorFieldAdaptor: "main"}},
-		{local, nil, "topic", invalidating.ErrNilBroker, "nil invalidating cache adaptor broker",
-			map[string]any{invalidating.ErrorFieldID: "main"}},
-		{local, (*fakeBroker)(nil), "topic", invalidating.ErrNilBroker, "nil invalidating cache adaptor broker",
-			map[string]any{invalidating.ErrorFieldID: "main"}},
-		{local, &fakeBroker{}, "", invalidating.ErrInvalidField, "invalid invalidating cache adaptor field",
-			map[string]any{invalidating.ErrorFieldID: "main", invalidating.ErrorFieldField: invalidating.ConfigFieldTopic}},
-		{local, &fakeBroker{subscribeErr: errBoom}, "topic", invalidating.ErrSubscribe,
-			"unable to subscribe invalidating cache adaptor: boom",
-			map[string]any{invalidating.ErrorFieldID: "main", invalidating.ErrorFieldTopic: "topic"}},
-	} {
-		a, err := invalidating.NewAdaptor("main", tc.wrapped, tc.broker, tc.topic, true)
-		testutil.Error(t, err, tc.sentinel, "unable to create invalidating cache adaptor: "+tc.text, tc.ctx)
-		testutil.Equal(t, "adaptor", a, nil)
-	}
-	if _, err := invalidating.NewAdaptor("main", local, &fakeBroker{subscribeErr: errBoom}, "topic", true); !errors.Is(err, errBoom) {
-		t.Fatalf("NewAdaptor() = %v, want boom", err)
-	}
+
+	t.Run("should fail with invalid arguments", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			wrapped  flam.ICacheAdaptor
+			broker   flam.IBroker
+			topic    string
+			sentinel error
+			text     string
+			ctx      map[string]any
+		}{
+			{"nil adaptor", nil, &fakeBroker{}, "topic", invalidating.ErrNilAdaptor, "nil invalidating cache adaptor wrapped adaptor",
+				map[string]any{invalidating.ErrorFieldID: "main"}},
+			{"typed nil adaptor", (*recorder)(nil), &fakeBroker{}, "topic", invalidating.ErrNilAdaptor, "nil invalidating cache adaptor wrapped adaptor",
+				map[string]any{invalidating.ErrorFieldID: "main"}},
+			{"adaptor telling no keys", struct{ flam.ICacheAdaptor }{local}, &fakeBroker{}, "topic", invalidating.ErrNotKeyed,
+				"invalidating cache adaptor wrapped adaptor tells no keys",
+				map[string]any{invalidating.ErrorFieldID: "main", invalidating.ErrorFieldAdaptor: "main"}},
+			{"nil broker", local, nil, "topic", invalidating.ErrNilBroker, "nil invalidating cache adaptor broker",
+				map[string]any{invalidating.ErrorFieldID: "main"}},
+			{"typed nil broker", local, (*fakeBroker)(nil), "topic", invalidating.ErrNilBroker, "nil invalidating cache adaptor broker",
+				map[string]any{invalidating.ErrorFieldID: "main"}},
+			{"empty topic", local, &fakeBroker{}, "", invalidating.ErrInvalidField, "invalid invalidating cache adaptor field",
+				map[string]any{invalidating.ErrorFieldID: "main", invalidating.ErrorFieldField: invalidating.ConfigFieldTopic}},
+			{"broker not broadcasting", local, &fakeBroker{shared: true}, "topic", invalidating.ErrNotBroadcast,
+				"invalidating cache adaptor broker does not broadcast",
+				map[string]any{invalidating.ErrorFieldID: "main", invalidating.ErrorFieldBroker: "fake"}},
+			{"broker not telling whether it broadcasts", local, struct{ flam.IBroker }{&fakeBroker{}}, "topic", invalidating.ErrNotBroadcast,
+				"invalidating cache adaptor broker does not broadcast",
+				map[string]any{invalidating.ErrorFieldID: "main", invalidating.ErrorFieldBroker: "fake"}},
+			{"failing subscription", local, &fakeBroker{subscribeErr: errBoom}, "topic", invalidating.ErrSubscribe,
+				"unable to subscribe invalidating cache adaptor: boom",
+				map[string]any{invalidating.ErrorFieldID: "main", invalidating.ErrorFieldTopic: "topic"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				a, err := invalidating.NewAdaptor("main", tc.wrapped, tc.broker, tc.topic, true)
+				testutil.Error(t, err, tc.sentinel, "unable to create invalidating cache adaptor: "+tc.text, tc.ctx)
+				testutil.Equal(t, "adaptor", a, nil)
+			})
+		}
+	})
+
+	t.Run("should wrap the subscription error of the broker", func(t *testing.T) {
+		if _, err := invalidating.NewAdaptor("main", local, &fakeBroker{subscribeErr: errBoom}, "topic", true); !errors.Is(err, errBoom) {
+			t.Fatalf("NewAdaptor() = %v, want boom", err)
+		}
+	})
 }
 
 func Test_InvalidatingAdaptor(t *testing.T) {
@@ -545,17 +611,21 @@ func Test_InvalidatingAdaptor(t *testing.T) {
 	t.Run("should fail with the errors of the broker, after writing", func(t *testing.T) {
 		a, local, b := newFakeInvalidating(t, true)
 		b.publishErr = errBoom
-		for _, c := range []struct {
-			err     error
+		for _, tc := range []struct {
+			name    string
+			call    func() error
 			message string
 		}{
-			{a.Set(context.Background(), &user{Id: 1}), "unable to set in invalidating cache"},
-			{a.SetEphemeral(context.Background(), time.Minute, &user{Id: 2}), "unable to set in invalidating cache"},
-			{a.Del(context.Background(), &user{Id: 3}), "unable to delete from invalidating cache"},
+			{"Set", func() error { return a.Set(context.Background(), &user{Id: 1}) }, "unable to set in invalidating cache"},
+			{"SetEphemeral", func() error { return a.SetEphemeral(context.Background(), time.Minute, &user{Id: 2}) },
+				"unable to set in invalidating cache"},
+			{"Del", func() error { return a.Del(context.Background(), &user{Id: 3}) }, "unable to delete from invalidating cache"},
 		} {
-			testutil.Error(t, c.err, invalidating.ErrPublish,
-				c.message+": unable to publish invalidating cache adaptor keys: boom",
-				map[string]any{invalidating.ErrorFieldID: "main", invalidating.ErrorFieldTopic: "topic"})
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Error(t, tc.call(), invalidating.ErrPublish,
+					tc.message+": unable to publish invalidating cache adaptor keys: boom",
+					map[string]any{invalidating.ErrorFieldID: "main", invalidating.ErrorFieldTopic: "topic"})
+			})
 		}
 		testutil.Equal(t, "Has()", has(t, local, 1, 2), []bool{true, true})
 	})
@@ -576,14 +646,19 @@ func Test_InvalidatingAdaptor(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		for _, err := range []error{
-			a.Set(ctx, &user{Id: 1}),
-			a.SetEphemeral(ctx, time.Minute, &user{Id: 1}),
-			a.Del(ctx, &user{Id: 1}),
+		for _, tc := range []struct {
+			name string
+			call func() error
+		}{
+			{"Set", func() error { return a.Set(ctx, &user{Id: 1}) }},
+			{"SetEphemeral", func() error { return a.SetEphemeral(ctx, time.Minute, &user{Id: 1}) }},
+			{"Del", func() error { return a.Del(ctx, &user{Id: 1}) }},
 		} {
-			if !errors.Is(err, cache.ErrStorage) {
-				t.Fatalf("error = %v, want cache.ErrStorage", err)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				if err := tc.call(); !errors.Is(err, cache.ErrStorage) {
+					t.Fatalf("error = %v, want cache.ErrStorage", err)
+				}
+			})
 		}
 		testutil.Equal(t, "payloads", b.payloads(), []string{})
 	})
@@ -598,6 +673,117 @@ func Test_InvalidatingAdaptor(t *testing.T) {
 			}
 		}
 		testutil.Equal(t, "closes", b.sub.closes, 1)
+	})
+}
+
+func Test_InvalidatingFill(t *testing.T) {
+	t.Run("should store a value read before any invalidation, publishing its key", func(t *testing.T) {
+		a, local, b := newFakeInvalidating(t, true)
+		ctx := cache.NewFillContext(context.Background())
+		_, err := a.Get(ctx, &user{Id: 1})
+		testutil.NoError(t, err)
+		testutil.NoError(t, a.Set(ctx, &user{Id: 1, Name: "loaded"}))
+		testutil.Equal(t, "name", name(t, local, 1), "loaded")
+		testutil.Equal(t, "payloads", b.payloads(), []string{`["adaptors.user:1"]`})
+	})
+
+	t.Run("should store the values of the keys the fill did not read", func(t *testing.T) {
+		a, local, _ := newFakeInvalidating(t, false)
+		testutil.NoError(t, a.SetEphemeral(cache.NewFillContext(context.Background()), time.Minute, &user{Id: 1, Name: "loaded"}))
+		testutil.Equal(t, "name", name(t, local, 1), "loaded")
+	})
+
+	t.Run("should skip a value whose key was invalidated since the fill read it", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			invalidate func(t *testing.T, a flam.ICacheKeyedAdaptor, b *fakeBroker)
+			want       string
+		}{
+			{"by another adaptor", func(t *testing.T, _ flam.ICacheKeyedAdaptor, b *fakeBroker) {
+				testutil.NoError(t, b.handler(context.Background(), invalidation(`["adaptors.user:1"]`)))
+			}, ""},
+			{"by a removal", func(t *testing.T, a flam.ICacheKeyedAdaptor, _ *fakeBroker) {
+				testutil.NoError(t, a.Del(context.Background(), &user{Id: 1}))
+			}, ""},
+			{"by a write", func(t *testing.T, a flam.ICacheKeyedAdaptor, _ *fakeBroker) {
+				testutil.NoError(t, a.Set(context.Background(), &user{Id: 1, Name: "new"}))
+			}, "new"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				a, local, b := newFakeInvalidating(t, true)
+				ctx := cache.NewFillContext(context.Background())
+				_, err := a.Get(ctx, &user{Id: 1})
+				testutil.NoError(t, err)
+				tc.invalidate(t, a, b)
+				published := len(b.payloads())
+				testutil.NoError(t, a.SetEphemeral(ctx, time.Minute, &user{Id: 1, Name: "stale"}))
+				testutil.Equal(t, "name", name(t, local, 1), tc.want)
+				testutil.Equal(t, "payloads", len(b.payloads()), published)
+			})
+		}
+	})
+
+	t.Run("should remove a value invalidated while the fill stored it", func(t *testing.T) {
+		local, _ := newMemoryAdaptor(t, 10, 0)
+		wrapped := &hooked{ICacheKeyedAdaptor: local.(flam.ICacheKeyedAdaptor)}
+		b := &fakeBroker{}
+		a, err := invalidating.NewAdaptor("main", wrapped, b, "topic", false)
+		testutil.NoError(t, err)
+		ctx := cache.NewFillContext(context.Background())
+		_, err = a.Get(ctx, &user{Id: 1})
+		testutil.NoError(t, err)
+		wrapped.onSet = func() { // the invalidation removes the key before the value is stored
+			testutil.NoError(t, b.handler(context.Background(), invalidation(`["adaptors.user:1"]`)))
+		}
+		testutil.NoError(t, a.Set(ctx, &user{Id: 1, Name: "stale"}))
+		testutil.Equal(t, "Has()", has(t, local, 1), []bool{false})
+
+		wrapped.delErr = errBoom
+		ctx = cache.NewFillContext(context.Background())
+		_, err = a.Get(ctx, &user{Id: 2})
+		testutil.NoError(t, err)
+		wrapped.onSet = func() { _ = b.handler(context.Background(), invalidation(`["adaptors.user:2"]`)) }
+		if err := a.Set(ctx, &user{Id: 2, Name: "stale"}); !errors.Is(err, errBoom) {
+			t.Fatalf("Set() = %v, want boom", err)
+		}
+	})
+
+	t.Run("should fail with the errors of the wrapped adaptor", func(t *testing.T) {
+		g, s := memoryParts(t)
+		local, err := memory.NewAdaptor("main", failingGenerator{g}, s, testutil.NewClock(memoryNow), 10, 0)
+		testutil.NoError(t, err)
+		a, err := invalidating.NewAdaptor("main", local, &fakeBroker{}, "topic", true)
+		testutil.NoError(t, err)
+		ctx := cache.NewFillContext(context.Background())
+		_, err = a.Get(ctx, &user{Name: "bad"})
+		testutil.Error(t, err, errBoom, "unable to get from memory cache: boom", map[string]any{memory.ErrorFieldID: "main"})
+
+		canceled, cancel := context.WithCancel(context.Background())
+		cancel()
+		if err := a.Set(cache.NewFillContext(canceled), &user{Id: 1}); !errors.Is(err, cache.ErrStorage) {
+			t.Fatalf("Set() = %v, want cache.ErrStorage", err)
+		}
+	})
+
+	t.Run("should not store a value a loader read before an invalidation", func(t *testing.T) {
+		a, local, b := newFakeInvalidating(t, true)
+		invalidate := true
+		l, err := cache.NewLoader(a, func(_ context.Context, u *user) error {
+			if invalidate { // the source changes while the value is loaded
+				testutil.NoError(t, b.handler(context.Background(), invalidation(`["adaptors.user:1"]`)))
+			}
+			u.Name = "loaded"
+			return nil
+		})
+		testutil.NoError(t, err)
+		got := &user{Id: 1}
+		testutil.NoError(t, l.Get(context.Background(), got))
+		testutil.Equal(t, "loaded", got.Name, "loaded")
+		testutil.Equal(t, "Has() after an invalidated load", has(t, local, 1), []bool{false})
+
+		invalidate = false
+		testutil.NoError(t, l.Get(context.Background(), &user{Id: 1}))
+		testutil.Equal(t, "Has() after a load", has(t, local, 1), []bool{true})
 	})
 }
 
@@ -626,10 +812,10 @@ func Test_InvalidatingPropagation(t *testing.T) {
 
 		testutil.NoError(t, a.Del(context.Background(), &user{Id: 1}))
 		testutil.Equal(t, "local1 after Del", has(t, local1, 1), []bool{false})
-		eventually(t, "local2 removes 1", func() bool { return !has(t, local2, 1)[0] })
+		testutil.Eventually(t, "local2 removing 1", 5*time.Second, func() bool { return !has(t, local2, 1)[0] })
 
 		testutil.NoError(t, b.Set(context.Background(), &user{Id: 2, Name: "new"}))
-		eventually(t, "local1 removes 2", func() bool { return !has(t, local1, 2)[0] })
+		testutil.Eventually(t, "local1 removing 2", 5*time.Second, func() bool { return !has(t, local1, 2)[0] })
 		testutil.Equal(t, "local2 keeps its own", has(t, local2, 2), []bool{true})
 		testutil.Equal(t, "local1 keeps 3", has(t, local1, 3), []bool{true})
 		testutil.Equal(t, "local2 keeps 3", has(t, local2, 3), []bool{true})
@@ -655,8 +841,8 @@ func Test_InvalidatingPropagation(t *testing.T) {
 		// first adaptor removed the key of the second, it handled its own
 		testutil.NoError(t, first.DelKeys(context.Background(), "x"))
 		testutil.NoError(t, second.DelKeys(context.Background(), "y"))
-		eventually(t, "first removes y", func() bool { return len(rec1.calls()) == 2 })
-		eventually(t, "second removes x", func() bool { return len(rec2.calls()) == 2 })
+		testutil.Eventually(t, "first removing y", 5*time.Second, func() bool { return len(rec1.calls()) == 2 })
+		testutil.Eventually(t, "second removing x", 5*time.Second, func() bool { return len(rec2.calls()) == 2 })
 		testutil.Equal(t, "first", rec1.calls(), [][]string{{"x"}, {"y"}})
 		// the second removed y, and x, in any order, as its own removal
 		// races with the handling of the message of the first

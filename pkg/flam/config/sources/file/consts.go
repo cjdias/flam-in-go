@@ -1,11 +1,35 @@
 package file
 
 import (
+	"github.com/cjdias/flam-in-go/pkg/flam/config"
 	"github.com/cjdias/flam-in-go/pkg/flam/disk/disks/local"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.config.sources.file"
+
+// Configuration paths of the values taken by the fields missing from a
+// source configuration.
+const (
+	// DefaultPriorityConfigPath is the path of the default of
+	// [ConfigFieldPriority], 0 unless changed.
+	DefaultPriorityConfigPath = config.SourceDefaultsConfigPath + ".file.priority"
+
+	// DefaultReloadConfigPath is the path of the default of
+	// [ConfigFieldReload], true unless changed.
+	DefaultReloadConfigPath = config.SourceDefaultsConfigPath + ".file.reload"
+
+	// DefaultDiskConfigPath is the path of the default of
+	// [ConfigFieldDisk], the disk of
+	// [github.com/cjdias/flam-in-go/pkg/flam/disk/disks/local.Id] unless
+	// changed.
+	DefaultDiskConfigPath = config.SourceDefaultsConfigPath + ".file.disk"
+
+	// DefaultParserConfigPath is the path of the default of
+	// [ConfigFieldParser], empty, so named after the file extension, unless
+	// changed.
+	DefaultParserConfigPath = config.SourceDefaultsConfigPath + ".file.parser"
+)
 
 // Driver is the driver name of the file sources, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -34,29 +58,6 @@ const (
 	// ConfigFieldParser is the field holding the id of the parser of the
 	// file. When empty, the parser is named after the file extension.
 	ConfigFieldParser = "parser"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// source configuration.
-const (
-	// DefaultPriorityConfigPath is the path of the default of
-	// [ConfigFieldPriority], 0 unless changed.
-	DefaultPriorityConfigPath = "flam.config.defaults.sources.file.priority"
-
-	// DefaultReloadConfigPath is the path of the default of
-	// [ConfigFieldReload], true unless changed.
-	DefaultReloadConfigPath = "flam.config.defaults.sources.file.reload"
-
-	// DefaultDiskConfigPath is the path of the default of
-	// [ConfigFieldDisk], the disk of
-	// [github.com/cjdias/flam-in-go/pkg/flam/disk/disks/local.Id] unless
-	// changed.
-	DefaultDiskConfigPath = "flam.config.defaults.sources.file.disk"
-
-	// DefaultParserConfigPath is the path of the default of
-	// [ConfigFieldParser], empty, so named after the file extension, unless
-	// changed.
-	DefaultParserConfigPath = "flam.config.defaults.sources.file.parser"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator and

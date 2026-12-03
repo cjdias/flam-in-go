@@ -42,9 +42,9 @@ func New[R flam.IResource](
 
 	resources := map[string]flam.IBag{}
 	if !value.IsNil(config) {
-		entries, _ := factoryBagAs(config.Get(""))
+		entries, _ := container.AsBag(config.Get(""))
 		for id, entry := range entries {
-			if bag, isBag := factoryBagAs(entry); isBag {
+			if bag, isBag := container.AsBag(entry); isBag {
 				if bag == nil {
 					bag = container.Bag{} // an empty slot is an empty configuration
 				}
@@ -372,19 +372,4 @@ func factoryCloseResource(
 		return closer.Close()
 	}
 	return nil
-}
-
-// factoryBagAs returns v as a container.Bag when it is a Bag or a
-// map[string]any, sharing the same underlying map, and reports whether it
-// was one of those.
-func factoryBagAs(
-	v any,
-) (container.Bag, bool) {
-	switch t := v.(type) {
-	case container.Bag:
-		return t, true
-	case map[string]any:
-		return t, true
-	}
-	return nil, false
 }

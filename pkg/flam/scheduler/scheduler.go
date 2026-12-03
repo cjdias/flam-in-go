@@ -2,7 +2,10 @@ package scheduler
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"runtime/debug"
+	"slices"
 	"sync"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
@@ -28,12 +31,14 @@ type scheduler struct {
 
 	// mu guards the state of the scheduler: closed, set by Close, which
 	// also closes closeCh, and the run under way, if any, with the done
-	// channel closed once it ended.
-	mu      sync.Mutex
-	closed  bool
-	closeCh chan struct{}
-	running bool
-	done    chan struct{}
+	// channel closed once it ended, and the failures of the last runs of
+	// the jobs, by job id.
+	mu       sync.Mutex
+	closed   bool
+	closeCh  chan struct{}
+	running  bool
+	done     chan struct{}
+	failures map[string]error
 
 	// gate is read locked by each run of a job, and write locked by the
 	// stop of the run of the scheduler, once the context of the jobs is
@@ -79,9 +84,11 @@ func (s *scheduler) Id() string {
 
 // Run schedules the active jobs, and runs each at the times matched by
 // its schedule until the context is done or the scheduler is closed,
-// then stops, as Close tells, returning nil. It fails when a run is under
-// way, once the scheduler is closed, and when the trigger of a job cannot
-// be created. A nil context never ends.
+// then stops, as Close tells, returning the failures of the jobs whose
+// last run failed, joined in job id order, so that they are not
+// lost without logger, a run ended by the stop not counting. It fails
+// when a run is under way, once the scheduler is closed, and when the
+// trigger of a job cannot be created. A nil context never ends.
 func (s *scheduler) Run(
 	ctx context.Context,
 ) error {
@@ -93,13 +100,14 @@ func (s *scheduler) Run(
 	switch {
 	case s.closed:
 		s.mu.Unlock()
-		return newErr(ErrClosed, schedulerRunMessage, ProcessId)
+		return newErrClosed(schedulerRunMessage, ProcessId)
 	case s.running:
 		s.mu.Unlock()
-		return newErr(ErrRunning, schedulerRunMessage, ProcessId)
+		return newErrRunning(schedulerRunMessage, ProcessId)
 	}
 	s.running = true
 	s.done = make(chan struct{})
+	s.failures = map[string]error{}
 	s.mu.Unlock()
 
 	runCtx, cancel := context.WithCancel(ctx)
@@ -110,8 +118,7 @@ func (s *scheduler) Run(
 		case <-s.closeCh:
 		}
 	}
-	s.stop(cancel, triggers)
-	return err
+	return errors.Join(append([]error{err}, s.stop(cancel, triggers)...)...)
 }
 
 func (s *scheduler) IsRunning() bool {
@@ -133,7 +140,7 @@ func (s *scheduler) schedule(
 		}
 		t, err := s.triggers.NewCron(TriggerIdPrefix+j.id, j.schedule, s.callback(ctx, j))
 		if err != nil {
-			return triggers, newErrJoined(ErrSchedule, schedulerRunMessage, j.id, err)
+			return triggers, newErrSchedule(schedulerRunMessage, j.id, err)
 		}
 		triggers = append(triggers, t)
 	}
@@ -141,11 +148,12 @@ func (s *scheduler) schedule(
 }
 
 // stop closes the triggers, so that no run of a job starts, cancels the
-// context of the runs under way, waits for them, and ends the run.
+// context of the runs under way, waits for them, and ends the run,
+// returning the failures of the last runs of the jobs, in job id order.
 func (s *scheduler) stop(
 	cancel context.CancelFunc,
 	triggers []flam.ICronTrigger,
-) {
+) []error {
 	for _, t := range triggers {
 		_ = t.Close() // always nil
 	}
@@ -154,14 +162,24 @@ func (s *scheduler) stop(
 	defer s.gate.Unlock()
 
 	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	s.running = false
 	close(s.done)
 	s.done = nil
-	s.mu.Unlock()
+	var errs []error
+	for _, id := range slices.Sorted(maps.Keys(s.failures)) {
+		if err := s.failures[id]; err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errs
 }
 
 // callback returns the callback of the trigger of the job, running it
-// with the context, unless the context is done, as the scheduler stops.
+// with the context, unless the context is done, as the scheduler stops,
+// and keeping the failure of the run, or clearing the one of the previous
+// run, unless the run was skipped, or ended by the stop.
 func (s *scheduler) callback(
 	ctx context.Context,
 	j *job,
@@ -170,8 +188,14 @@ func (s *scheduler) callback(
 		s.gate.RLock()
 		defer s.gate.RUnlock()
 
-		if ctx.Err() == nil {
-			s.runJob(ctx, j)
+		if ctx.Err() != nil {
+			return nil
+		}
+		ran, err := s.runJob(ctx, j)
+		if ran && ctx.Err() == nil {
+			s.mu.Lock()
+			s.failures[j.id] = err
+			s.mu.Unlock()
 		}
 		return nil
 	}
@@ -179,42 +203,57 @@ func (s *scheduler) callback(
 
 // runJob runs the job once, holding its lock when a singleton, the lock
 // being acquired from its locker, or the run skipped when another holds
-// it, and signals the run to the logger.
+// it, and the context of the run cancelled when the lock is lost, signals
+// the run to the logger, and returns whether the job was not skipped,
+// along with its failures joined.
 func (s *scheduler) runJob(
 	ctx context.Context,
 	j *job,
-) {
+) (ran bool, err error) {
+	jobCtx := ctx
 	if j.locker != nil {
-		lock, acquired, err := j.locker.TryAcquire(ctx, j.lockKey, j.lockTTL)
+		lock, acquired, lockErr := j.locker.TryAcquire(ctx, j.lockKey, j.lockTTL)
 		switch {
-		case err != nil:
-			s.signal(flam.LogError, schedulerFailedMessage, j, container.Bag{
-				ContextFieldError: newErrJoined(ErrLock, schedulerJobMessage, j.id, err),
-			})
-			return
+		case lockErr != nil:
+			return true, s.fail(j, container.Bag{}, newErrLock(schedulerJobMessage, j.id, lockErr))
 		case !acquired:
 			s.signal(flam.LogDebug, schedulerSkippedMessage, j, container.Bag{})
-			return
+			return false, nil
 		}
 		defer func() {
-			if err := lock.Release(context.WithoutCancel(ctx)); err != nil {
-				s.signal(flam.LogError, schedulerFailedMessage, j, container.Bag{
-					ContextFieldError: newErrJoined(ErrLock, schedulerJobMessage, j.id, err),
-				})
+			if releaseErr := lock.Release(context.WithoutCancel(ctx)); releaseErr != nil {
+				err = errors.Join(err, s.fail(j, container.Bag{}, newErrLock(schedulerJobMessage, j.id, releaseErr)))
 			}
 		}()
+		var unwatch func()
+		jobCtx, unwatch = watchLock(ctx, j, lock)
+		defer unwatch()
 	}
 
 	s.signal(flam.LogInfo, schedulerStartedMessage, j, container.Bag{})
 	start := s.clock.Now()
-	err := s.call(ctx, j)
+	err = s.call(jobCtx, j)
+	if cause := context.Cause(jobCtx); errors.Is(cause, ErrLockLost) {
+		err = newErrLockLost(schedulerJobMessage, j.id, err)
+	}
 	ctxBag := container.Bag{ContextFieldDuration: s.clock.Since(start)}
 	if err != nil {
-		ctxBag[ContextFieldError] = err
-		s.signal(flam.LogError, schedulerFailedMessage, j, ctxBag)
-		return
+		return true, s.fail(j, ctxBag, err)
 	}
 	s.signal(flam.LogInfo, schedulerDoneMessage, j, ctxBag)
+	return true, nil
+}
+
+// fail signals the failure of the job to the logger, if any, with the
+// context, and returns it.
+func (s *scheduler) fail(
+	j *job,
+	ctx container.Bag,
+	err error,
+) error {
+	ctx[ContextFieldError] = err
+	s.signal(flam.LogError, schedulerFailedMessage, j, ctx)
+	return err
 }
 
 // call runs the job on a goroutine of its own, so that neither a panic
@@ -245,14 +284,14 @@ func (s *scheduler) call(
 			case r != nil:
 				err = newErrPanic(schedulerJobMessage, j.id, r, debug.Stack())
 			case !returned:
-				err = newErr(ErrExit, schedulerJobMessage, j.id)
+				err = newErrExit(schedulerJobMessage, j.id)
 			}
 		}()
 
 		result := j.job.Run(jobCtx)
 		returned = true
 		if !value.IsNil(result) {
-			err = newErrJoined(ErrJob, schedulerJobMessage, j.id, result)
+			err = newErrJob(schedulerJobMessage, j.id, result)
 		}
 	}()
 	<-done
@@ -262,6 +301,32 @@ func (s *scheduler) call(
 		err = newErrTimeout(schedulerJobMessage, j.id, j.timeout, err)
 	}
 	return err
+}
+
+// watchLock returns a context derived from ctx, cancelled with the cause
+// wrapping ErrLockLost once the lock of the job is lost, as another
+// instance may then run the job, and the function releasing it, which
+// stops watching the lock, so that releasing the lock does not cancel it.
+func watchLock(
+	ctx context.Context,
+	j *job,
+	lock flam.ILock,
+) (context.Context, func()) {
+	lockCtx, cancel := context.WithCancelCause(ctx)
+	done, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		select {
+		case <-lock.Lost():
+			cancel(newErrLockLost(schedulerJobMessage, j.id, nil))
+		case <-done:
+		}
+	}()
+	return lockCtx, func() {
+		close(done)
+		<-stopped
+		cancel(nil)
+	}
 }
 
 // signal signals the message about the job to the logger, if any, at the

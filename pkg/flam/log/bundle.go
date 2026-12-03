@@ -23,6 +23,9 @@ import (
 // The logger stamps its entries with the [flam.IClock] of the container
 // and keeps them until flushed, then writes each of them to every stream
 // stored in the stream factory, which filters them by level and channel.
+// It keeps at most the number of entries read from
+// [MaxEntriesConfigPath], 10000 by default, dropping the oldest ones
+// beyond, the next flush writing a warning of the number dropped.
 // To the entries given with a context, it adds the fields extracted from
 // it by the [flam.ILogContextExtractor] values of the
 // [ContextExtractorGroup] group, the contexts given along winning over
@@ -54,9 +57,13 @@ import (
 // application stops the flushing and flushes the logger a last time, a
 // periodic flush fired before but run afterwards flushing nothing, then
 // closes the stream factory, then the serializer factory, even when one
-// fails, returning their errors joined. As the flusher and the factories
-// are taken from the container, closing an application that never used
-// them creates them first, and fails when they cannot be created.
+// fails, returning their errors joined. The entries logged after that
+// last flush, such as by the bundles closed after the log bundle, are not
+// written, the streams being closed: they are kept, up to
+// [MaxEntriesConfigPath], until Flush is called. As the flusher and the
+// factories are taken from the container, closing an application that
+// never used them creates them first, and fails when they cannot be
+// created.
 func NewBundle() flam.IBundle {
 	return &bundleImpl{}
 }

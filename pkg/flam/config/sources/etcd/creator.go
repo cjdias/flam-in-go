@@ -127,7 +127,7 @@ func (c *creator) Create(
 	if strs[ConfigFieldCAFile] != "" || certFile != "" || skipVerify || creatorSecure(endpoints) {
 		var err error
 		if tlsConfig, err = creatorTLS(strs[ConfigFieldCAFile], certFile, keyFile, skipVerify); err != nil {
-			return nil, newErr(ErrTLS, creatorCreateMessage, id, err)
+			return nil, newErrTLS(creatorCreateMessage, id, err)
 		}
 	}
 
@@ -140,7 +140,7 @@ func (c *creator) Create(
 		Logger:      zap.NewNop(),
 	})
 	if err != nil {
-		return nil, newErr(ErrClient, creatorCreateMessage, id, err)
+		return nil, newErrClient(creatorCreateMessage, id, err)
 	}
 
 	if recursive && !strings.HasSuffix(key, "/") {
@@ -179,7 +179,7 @@ func (c *creator) field(
 	defaultPath string,
 	builtIn any,
 ) any {
-	return base.Field(c.config, bag, field, defaultPath, builtIn)
+	return settings.Field(c.config, bag, field, defaultPath, builtIn)
 }
 
 // creatorValidEndpoints reports whether the list of endpoints is not

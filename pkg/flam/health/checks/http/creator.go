@@ -2,7 +2,6 @@ package http
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"math"
 	nethttp "net/http"
@@ -57,8 +56,7 @@ func (c *creator) Create(
 ) (flam.IHealthCheck, error) {
 	id := bag.String(factory.ConfigFieldId)
 	invalid := func(field string) error {
-		return newErr(ErrInvalidField, creatorCreateMessage, id, nil).
-			With(ErrorFieldField, field)
+		return newErrInvalidField(creatorCreateMessage, id, field)
 	}
 
 	kind, ok := health.ParseKind(settings.Field(c.config, bag, health.ConfigFieldKind, health.DefaultKindConfigPath, defaultKind))
@@ -92,10 +90,9 @@ func (c *creator) Create(
 	switch {
 	case client == "":
 	case c.clients == nil:
-		return nil, newErr(ErrNoFactory, creatorCreateMessage, id, nil)
+		return nil, newErrNoFactory(creatorCreateMessage, id)
 	case !c.clients.Has(client):
-		return nil, newErr(ErrUnknownClient, creatorCreateMessage, id, nil).
-			With(ErrorFieldClient, client)
+		return nil, newErrUnknownClient(creatorCreateMessage, id, client)
 	}
 
 	r := &request{
@@ -150,9 +147,7 @@ func (r *request) check(
 		_ = response.Body.Close()
 	}()
 	if status := response.StatusCode; status < r.low || status > r.high {
-		return newErr(fmt.Errorf("%w: %d", ErrStatus, status), checkMessage, r.id, nil).
-			With(ErrorFieldURL, r.url).
-			With(ErrorFieldStatus, status)
+		return newErrStatus(checkMessage, r.id, r.url, status)
 	}
 	return nil
 }
@@ -164,21 +159,17 @@ func (r *request) send(
 	if r.client == "" {
 		response, err := nethttp.DefaultClient.Do(r.template.Clone(ctx))
 		if err != nil {
-			return nil, newErr(ErrRequest, checkMessage, r.id, err).
-				With(ErrorFieldURL, r.url)
+			return nil, newErrRequest(checkMessage, r.id, r.url, err)
 		}
 		return response, nil
 	}
 	client, err := r.clients.Get(r.client)
 	if err != nil {
-		return nil, newErr(ErrClient, checkMessage, r.id, err).
-			With(ErrorFieldClient, r.client)
+		return nil, newErrClient(checkMessage, r.id, r.client, err)
 	}
 	response, err := client.Request(ctx, nethttp.MethodGet, r.url, nil)
 	if err != nil {
-		return nil, newErr(ErrRequest, checkMessage, r.id, err).
-			With(ErrorFieldClient, r.client).
-			With(ErrorFieldURL, r.url)
+		return nil, newErrRequestClient(checkMessage, r.id, r.client, r.url, err)
 	}
 	return response, nil
 }

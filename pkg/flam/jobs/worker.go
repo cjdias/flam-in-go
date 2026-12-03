@@ -8,9 +8,11 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/plugin/dbresolver"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/backoff"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/poller"
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/token"
 )
 
@@ -26,17 +28,10 @@ type worker struct {
 	maxBackoff  time.Duration
 	retention   time.Duration
 	cleanup     time.Duration
-	stopTimeout time.Duration
 	skipLocked  bool
+	poller      *poller.Poller
 
 	wakeCh chan struct{} // holds a pending wakeup
-	stop   chan struct{} // closed by Close
-
-	mu      sync.Mutex
-	running bool
-	closed  bool
-
-	lastCleanup time.Time // read and written by the dispatcher only
 }
 
 // compile time check that *worker implements IWatchdogProcess
@@ -47,9 +42,7 @@ func (w *worker) Id() string {
 }
 
 func (w *worker) IsRunning() bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.running
+	return w.poller.IsRunning()
 }
 
 // Run claims and runs the jobs of the queue, up to the concurrency at
@@ -61,61 +54,29 @@ func (w *worker) IsRunning() bool {
 func (w *worker) Run(
 	ctx context.Context,
 ) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-
-	w.mu.Lock()
-	switch {
-	case w.closed:
-		w.mu.Unlock()
+	run, status := w.poller.Begin(ctx)
+	switch status {
+	case poller.Closed:
 		return nil
-	case w.running:
-		w.mu.Unlock()
-		return newErrQueue(ErrRunning, workerRunMessage, w.queue.id, nil)
+	case poller.Running:
+		return newErrRunning(workerRunMessage, w.queue.id)
 	}
-	w.running = true
-	w.mu.Unlock()
-	defer func() {
-		w.mu.Lock()
-		w.running = false
-		w.mu.Unlock()
-	}()
+	defer run.End()
 
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go func() {
-		select {
-		case <-w.stop:
-			cancel()
-		case <-runCtx.Done():
-		}
-	}()
-	base := context.WithoutCancel(ctx)
-	handlerCtx, handlerCancel := context.WithCancel(base)
-	defer handlerCancel()
-
-	if sub := w.subscribe(runCtx); sub != nil {
+	if sub := w.subscribe(run.Ctx); sub != nil {
 		defer func() { _ = sub.Close() }()
 	}
 
 	var wg sync.WaitGroup
-	w.dispatch(runCtx, base, handlerCtx, &wg)
-	timer := w.queue.clock.AfterFunc(w.stopTimeout, handlerCancel)
+	w.dispatch(run, &wg)
 	wg.Wait()
-	timer.Stop()
 	return nil
 }
 
 // Close stops the worker, making a Run under way stop claiming jobs and
 // return once the jobs under way end, and the later ones return at once.
 func (w *worker) Close() error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if !w.closed {
-		w.closed = true
-		close(w.stop)
-	}
+	w.poller.Close()
 	return nil
 }
 
@@ -142,45 +103,43 @@ func (w *worker) subscribe(
 		return nil
 	})
 	if err != nil {
-		w.queue.log(flam.LogWarning, newErrQueue(ErrWakeup, workerRunMessage, w.queue.id, err).
-			With(ErrorFieldBroker, b.Id()))
+		w.queue.log(flam.LogWarning, newErrWakeup(workerRunMessage, w.queue.id, b.Id(), err))
 		return nil
 	}
 	return sub
 }
 
 // dispatch claims the jobs while a slot is free, running each in a
-// goroutine of the wait group, and waits for the poll delay or a wakeup
-// when none is pending, until the run context is done.
+// goroutine of the wait group with the work context of the run, and waits
+// for the poll delay or a wakeup when none is pending, until the context
+// of the run is done.
 func (w *worker) dispatch(
-	runCtx context.Context,
-	base context.Context,
-	handlerCtx context.Context,
+	run *poller.Run,
 	wg *sync.WaitGroup,
 ) {
 	slots := make(chan struct{}, w.concurrency)
-	for runCtx.Err() == nil {
-		w.clean(base)
+	for run.Ctx.Err() == nil {
+		w.clean(run.Base)
 		select {
 		case slots <- struct{}{}:
-		case <-runCtx.Done():
+		case <-run.Ctx.Done():
 			return
 		}
 
-		j, err := w.claim(base)
+		j, err := w.claim(run.Base)
 		if err != nil {
 			w.queue.log(flam.LogError, err)
 		}
 		if j == nil {
 			<-slots
-			if !w.wait(runCtx) {
+			if !w.wait(run.Ctx) {
 				return
 			}
 			continue
 		}
 		wg.Go(func() {
 			defer func() { <-slots }()
-			w.execute(base, handlerCtx, j)
+			w.execute(run.Base, run.Work, j)
 		})
 	}
 }
@@ -206,16 +165,15 @@ func (w *worker) wait(
 func (w *worker) clean(
 	ctx context.Context,
 ) {
-	now := w.queue.now()
-	if !w.lastCleanup.IsZero() && now.Sub(w.lastCleanup) < w.cleanup {
+	now, due := w.poller.Due(w.cleanup)
+	if !due {
 		return
 	}
-	w.lastCleanup = now
 	err := w.queue.conn.WithContext(ctx).
 		Where("queue = ? AND state = ? AND finished_at < ?", w.queue.id, StateDone, now.Add(-w.retention)).
 		Delete(&Row{}).Error
 	if err != nil {
-		w.queue.log(flam.LogError, newErrQueue(ErrCleanup, workerCleanMessage, w.queue.id, err))
+		w.queue.log(flam.LogError, newErrCleanup(workerCleanMessage, w.queue.id, err))
 	}
 }
 
@@ -260,7 +218,7 @@ func (w *worker) claim(
 			return nil
 		}
 
-		db := w.queue.conn.WithContext(ctx)
+		db := w.queue.conn.Clauses(dbresolver.Write).WithContext(ctx)
 		var err error
 		if w.skipLocked {
 			err = db.Transaction(attempt)
@@ -269,11 +227,11 @@ func (w *worker) claim(
 		}
 		switch {
 		case err != nil:
-			return nil, newErrQueue(ErrClaim, workerClaimMessage, w.queue.id, err)
+			return nil, newErrClaim(workerClaimMessage, w.queue.id, err)
 		case lost:
 			continue
 		case claimed != nil && claimed.row.Attempt > claimed.row.MaxAttempts:
-			w.bury(ctx, claimed, newErrJob(ErrLeaseExpired, workerExecuteMessage, claimed, nil), now)
+			w.bury(ctx, claimed, newErrLeaseExpired(workerExecuteMessage, claimed), now)
 			continue
 		}
 		return claimed, nil
@@ -281,7 +239,9 @@ func (w *worker) claim(
 }
 
 // execute runs the job with its handler, and records its outcome: done,
-// pending again after a backoff, or dead once out of attempts.
+// pending again after a backoff, or dead once out of attempts. A job
+// failing once the stop timeout made its context done is released,
+// pending again at once, its attempt not counted.
 func (w *worker) execute(
 	ctx context.Context,
 	handlerCtx context.Context,
@@ -292,6 +252,12 @@ func (w *worker) execute(
 	switch {
 	case err == nil:
 		w.complete(ctx, j, now)
+	case handlerCtx.Err() != nil:
+		w.record(ctx, j, map[string]any{
+			"state":        StatePending,
+			"locked_until": nil,
+			"attempt":      j.row.Attempt - 1,
+		})
 	case j.row.Attempt >= j.row.MaxAttempts:
 		w.bury(ctx, j, err, now)
 	default:
@@ -313,21 +279,16 @@ func (w *worker) handle(
 ) (err *flam.Error) {
 	h, ok := w.handlers[j.row.Kind]
 	if !ok {
-		return newErrJob(ErrUnknownKind, workerExecuteMessage, j, nil)
+		return newErrUnknownKind(workerExecuteMessage, j)
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			var cause error
-			if panicErr, isErr := r.(error); isErr {
-				cause = panicErr
-			}
-			err = newErrJob(ErrHandlerPanic, workerExecuteMessage, j, cause).
-				With(ErrorFieldPanic, r).
-				With(ErrorFieldStack, string(debug.Stack()))
+			cause, _ := r.(error)
+			err = newErrHandlerPanic(workerExecuteMessage, j, r, string(debug.Stack()), cause)
 		}
 	}()
 	if e := h.Handle(ctx, j); e != nil {
-		return newErrJob(ErrHandler, workerExecuteMessage, j, e)
+		return newErrHandler(workerExecuteMessage, j, e)
 	}
 	return nil
 }
@@ -357,7 +318,7 @@ func (w *worker) bury(
 	err *flam.Error,
 	now time.Time,
 ) {
-	dead := newErrJob(ErrDead, workerExecuteMessage, j, err)
+	dead := newErrDead(workerExecuteMessage, j, err)
 	for field, value := range err.Context() {
 		dead = dead.With(field, value)
 	}
@@ -377,18 +338,12 @@ func (w *worker) record(
 	j *job,
 	values map[string]any,
 ) {
-	db := w.queue.conn.WithContext(ctx).Model(&Row{}).Where("id = ? AND token = ?", j.row.ID, j.row.Token)
-	var res *gorm.DB
-	if values == nil {
-		res = db.Delete(&Row{})
-	} else {
-		res = db.Updates(values)
-	}
+	lost, err := poller.Record(w.queue.conn.WithContext(ctx), &Row{}, j.row.ID, j.row.Token, values)
 	switch {
-	case res.Error != nil:
-		w.queue.log(flam.LogError, newErrJob(ErrRecord, workerRecordMessage, j, res.Error))
-	case res.RowsAffected == 0:
-		w.queue.log(flam.LogWarning, newErrJob(ErrLeaseLost, workerRecordMessage, j, nil))
+	case err != nil:
+		w.queue.log(flam.LogError, newErrRecord(workerRecordMessage, j, err))
+	case lost:
+		w.queue.log(flam.LogWarning, newErrLeaseLost(workerRecordMessage, j))
 	}
 }
 

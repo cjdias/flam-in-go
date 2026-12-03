@@ -40,17 +40,80 @@ var (
 	ErrPublish = errors.New("unable to publish on broker")
 )
 
-// newErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message and the ErrorFieldID context field.
-func newErr(
-	sentinel error,
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
 	message string,
 	id string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrNoFactory returns the error wrapping ErrNoFactory with the message
+// and the ErrorFieldID context field.
+func newErrNoFactory(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNoFactory, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrUnknownBroker returns the error wrapping ErrUnknownBroker with the
+// message and the ErrorFieldID and ErrorFieldBroker context fields.
+func newErrUnknownBroker(
+	message string,
+	id string,
+	broker string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrUnknownBroker, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldBroker, broker)
+}
+
+// newErrBroker returns the error wrapping ErrBroker, joined with the
+// cause, with the message and the ErrorFieldID and ErrorFieldBroker
+// context fields.
+func newErrBroker(
+	message string,
+	id string,
+	broker string,
 	cause error,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message).
-		With(ErrorFieldID, id)
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrBroker, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldBroker, broker)
+}
+
+// newErrPing returns the error wrapping ErrPing, joined with the cause,
+// with the message and the ErrorFieldID and ErrorFieldBroker context
+// fields.
+func newErrPing(
+	message string,
+	id string,
+	broker string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrPing, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldBroker, broker)
+}
+
+// newErrPublish returns the error wrapping ErrPublish, joined with the
+// cause, with the message and the ErrorFieldID, ErrorFieldBroker and
+// ErrorFieldTopic context fields.
+func newErrPublish(
+	message string,
+	id string,
+	broker string,
+	topic string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrPublish, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldBroker, broker).
+		With(ErrorFieldTopic, topic)
 }

@@ -1,7 +1,22 @@
 package metrics
 
+import "github.com/cjdias/flam-in-go/pkg/flam/grpc"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.grpc.interceptors.metrics"
+
+// Configuration paths of the values taken by the fields missing from an
+// interceptor configuration.
+const (
+	// DefaultNamespaceConfigPath is the path of the default of
+	// [ConfigFieldNamespace], "flam" unless changed.
+	DefaultNamespaceConfigPath = grpc.InterceptorDefaultsConfigPath + ".metrics.namespace"
+
+	// DefaultBucketsConfigPath is the path of the default of
+	// [ConfigFieldBuckets], the default buckets of the Prometheus client,
+	// from 5ms to 10s, unless changed.
+	DefaultBucketsConfigPath = grpc.InterceptorDefaultsConfigPath + ".metrics.buckets"
+)
 
 const (
 	// Id is the id of the interceptor configured by the bundle returned
@@ -25,19 +40,6 @@ const (
 	// increasing numbers, a []float64 or a []any of whole or floating
 	// numbers.
 	ConfigFieldBuckets = "buckets"
-)
-
-// Configuration paths of the values taken by the fields missing from an
-// interceptor configuration.
-const (
-	// DefaultNamespaceConfigPath is the path of the default of
-	// [ConfigFieldNamespace], "flam" unless changed.
-	DefaultNamespaceConfigPath = "flam.grpc.defaults.interceptors.metrics.namespace"
-
-	// DefaultBucketsConfigPath is the path of the default of
-	// [ConfigFieldBuckets], the default buckets of the Prometheus client,
-	// from 5ms to 10s, unless changed.
-	DefaultBucketsConfigPath = "flam.grpc.defaults.interceptors.metrics.buckets"
 )
 
 // Names of the metrics, following the namespace and the "grpc" subsystem.

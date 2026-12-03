@@ -165,40 +165,48 @@ func serve(t *testing.T, method, target, pattern string, handler http.HandlerFun
 }
 
 func Test_Declarations(t *testing.T) {
-	for name, tc := range map[string][2]string{
-		"Id":                         {middleware.Id, "metrics"},
-		"Driver":                     {middleware.Driver, "flam.rest.middlewares.driver.metrics"},
-		"ConfigFieldNamespace":       {middleware.ConfigFieldNamespace, "namespace"},
-		"ConfigFieldBuckets":         {middleware.ConfigFieldBuckets, "buckets"},
-		"ConfigFieldCodeClass":       {middleware.ConfigFieldCodeClass, "code_class"},
-		"DefaultNamespaceConfigPath": {middleware.DefaultNamespaceConfigPath, "flam.rest.defaults.middlewares.metrics.namespace"},
-		"DefaultBucketsConfigPath":   {middleware.DefaultBucketsConfigPath, "flam.rest.defaults.middlewares.metrics.buckets"},
-		"DefaultCodeClassConfigPath": {middleware.DefaultCodeClassConfigPath, "flam.rest.defaults.middlewares.metrics.code_class"},
-		"MetricRequests":             {middleware.MetricRequests, "requests_total"},
-		"MetricDuration":             {middleware.MetricDuration, "request_duration_seconds"},
-		"MetricInFlight":             {middleware.MetricInFlight, "requests_in_flight"},
-		"Subsystem":                  {middleware.Subsystem, "rest"},
-		"LabelService":               {middleware.LabelService, "service"},
-		"LabelEndpoint":              {middleware.LabelEndpoint, "endpoint"},
-		"LabelPattern":               {middleware.LabelPattern, "pattern"},
-		"LabelMethod":                {middleware.LabelMethod, "method"},
-		"LabelCode":                  {middleware.LabelCode, "code"},
-		"MethodOther":                {middleware.MethodOther, "OTHER"},
-		"CodePanic":                  {middleware.CodePanic, "panic"},
-		"ErrorFieldID":               {middleware.ErrorFieldID, "id"},
-		"ErrorFieldField":            {middleware.ErrorFieldField, "field"},
-	} {
-		testutil.Equal(t, name, tc[0], tc[1])
-	}
-	for name, err := range map[string]error{
-		"ErrInvalidField":      middleware.ErrInvalidField,
-		"ErrMissingRegisterer": middleware.ErrMissingRegisterer,
-		"ErrRegister":          middleware.ErrRegister,
-	} {
-		if err == nil {
-			t.Errorf("%s = nil", name)
+	t.Run("should declare the constants", func(t *testing.T) {
+		for _, tc := range []struct{ name, got, want string }{
+			{"Id", middleware.Id, "metrics"},
+			{"Driver", middleware.Driver, "flam.rest.middlewares.driver.metrics"},
+			{"ConfigFieldNamespace", middleware.ConfigFieldNamespace, "namespace"},
+			{"ConfigFieldBuckets", middleware.ConfigFieldBuckets, "buckets"},
+			{"ConfigFieldCodeClass", middleware.ConfigFieldCodeClass, "code_class"},
+			{"DefaultNamespaceConfigPath", middleware.DefaultNamespaceConfigPath, "flam.rest.defaults.middlewares.metrics.namespace"},
+			{"DefaultBucketsConfigPath", middleware.DefaultBucketsConfigPath, "flam.rest.defaults.middlewares.metrics.buckets"},
+			{"DefaultCodeClassConfigPath", middleware.DefaultCodeClassConfigPath, "flam.rest.defaults.middlewares.metrics.code_class"},
+			{"MetricRequests", middleware.MetricRequests, "requests_total"},
+			{"MetricDuration", middleware.MetricDuration, "request_duration_seconds"},
+			{"MetricInFlight", middleware.MetricInFlight, "requests_in_flight"},
+			{"Subsystem", middleware.Subsystem, "rest"},
+			{"LabelService", middleware.LabelService, "service"},
+			{"LabelEndpoint", middleware.LabelEndpoint, "endpoint"},
+			{"LabelPattern", middleware.LabelPattern, "pattern"},
+			{"LabelMethod", middleware.LabelMethod, "method"},
+			{"LabelCode", middleware.LabelCode, "code"},
+			{"MethodOther", middleware.MethodOther, "OTHER"},
+			{"CodePanic", middleware.CodePanic, "panic"},
+			{"ErrorFieldID", middleware.ErrorFieldID, "id"},
+			{"ErrorFieldField", middleware.ErrorFieldField, "field"},
+		} {
+			testutil.Equal(t, tc.name, tc.got, tc.want)
 		}
-	}
+	})
+
+	t.Run("should declare the sentinels", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			err  error
+		}{
+			{"ErrInvalidField", middleware.ErrInvalidField},
+			{"ErrMissingRegisterer", middleware.ErrMissingRegisterer},
+			{"ErrRegister", middleware.ErrRegister},
+		} {
+			if tc.err == nil {
+				t.Errorf("%s = nil", tc.name)
+			}
+		}
+	})
 }
 
 func Test_Bundle(t *testing.T) {
@@ -215,13 +223,16 @@ func Test_Bundle(t *testing.T) {
 		b := middleware.NewBundle()
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			rest.MiddlewareConfigPath + "." + middleware.Id: container.Bag{factory.ConfigFieldDriver: middleware.Driver},
-			middleware.DefaultNamespaceConfigPath:           "flam",
-			middleware.DefaultBucketsConfigPath:             []float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10},
-			middleware.DefaultCodeClassConfigPath:           false,
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{rest.MiddlewareConfigPath + "." + middleware.Id, container.Bag{factory.ConfigFieldDriver: middleware.Driver}},
+			{middleware.DefaultNamespaceConfigPath, "flam"},
+			{middleware.DefaultBucketsConfigPath, []float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10}},
+			{middleware.DefaultCodeClassConfigPath, false},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
 		}
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
@@ -367,8 +378,8 @@ flam_rest_requests_total{code="201",endpoint="7",method="GET",pattern="GET /item
 	t.Run("should share the metrics of the middlewares of the same namespace", func(t *testing.T) {
 		f := newFixture(t, map[string]container.Bag{
 			"a":     {},
-			"b":     {middleware.ConfigFieldBuckets: []any{1, 2}},
-			"other": {middleware.ConfigFieldNamespace: "other"},
+			"b":     {middleware.ConfigFieldBuckets: []any{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10}},
+			"other": {middleware.ConfigFieldNamespace: "other", middleware.ConfigFieldBuckets: []any{1, 2}},
 		}, nil, false)
 		a, b, other := f.must(t, "a"), f.must(t, "b"), f.must(t, "other")
 		for _, m := range []flam.IRestMiddleware{a, b, other} {
@@ -382,36 +393,37 @@ flam_rest_requests_total{code="201",endpoint="7",method="GET",pattern="GET /item
 	})
 
 	t.Run("should take the buckets of the configuration", func(t *testing.T) {
-		for name, buckets := range map[string]any{
-			"floats":  []float64{0.5, 2},
-			"numbers": []any{int8(0), uint(1), float32(1.5), 2},
+		for _, tc := range []struct {
+			name    string
+			buckets any
+			want    []float64
+		}{
+			{"floats", []float64{0.5, 2}, []float64{0.5, 2}},
+			{"numbers", []any{int8(0), uint(1), float32(1.5), 2}, []float64{0, 1, 1.5, 2}},
 		} {
-			f := newFixture(t, nil, map[string]any{
-				middleware.DefaultBucketsConfigPath:   buckets,
-				middleware.DefaultNamespaceConfigPath: "",
-			}, false)
-			m := f.must(t, middleware.Id)
-			serve(t, http.MethodGet, "/items/1", "GET /items/{id}", func(http.ResponseWriter, *http.Request) {
-				f.clock.Advance(time.Second)
-			}, m)
-			families, err := f.gatherer.Gather()
-			testutil.NoError(t, err)
-			for _, family := range families {
-				if family.GetName() != "rest_request_duration_seconds" {
-					continue
+			t.Run(tc.name, func(t *testing.T) {
+				f := newFixture(t, nil, map[string]any{
+					middleware.DefaultBucketsConfigPath:   tc.buckets,
+					middleware.DefaultNamespaceConfigPath: "",
+				}, false)
+				m := f.must(t, middleware.Id)
+				serve(t, http.MethodGet, "/items/1", "GET /items/{id}", func(http.ResponseWriter, *http.Request) {
+					f.clock.Advance(time.Second)
+				}, m)
+				families, err := f.gatherer.Gather()
+				testutil.NoError(t, err)
+				for _, family := range families {
+					if family.GetName() != "rest_request_duration_seconds" {
+						continue
+					}
+					var bounds []float64
+					for _, bucket := range family.GetMetric()[0].GetHistogram().GetBucket() {
+						bounds = append(bounds, bucket.GetUpperBound())
+					}
+					testutil.Equal(t, "bounds", bounds, tc.want)
 				}
-				var bounds []float64
-				for _, bucket := range family.GetMetric()[0].GetHistogram().GetBucket() {
-					bounds = append(bounds, bucket.GetUpperBound())
-				}
-				switch name {
-				case "floats":
-					testutil.Equal(t, name, bounds, []float64{0.5, 2})
-				default:
-					testutil.Equal(t, name, bounds, []float64{0, 1, 1.5, 2})
-				}
-			}
-			testutil.Equal(t, name+" requests", f.value(t, "rest_requests_total", labels("GET", "200")), 1.0)
+				testutil.Equal(t, "requests", f.value(t, "rest_requests_total", labels("GET", "200")), 1.0)
+			})
 		}
 	})
 }
@@ -419,25 +431,28 @@ flam_rest_requests_total{code="201",endpoint="7",method="GET",pattern="GET /item
 func Test_Creator(t *testing.T) {
 	t.Run("should fail on an invalid field", func(t *testing.T) {
 		for _, tc := range []struct {
+			name  string
 			field string
 			value any
 		}{
-			{middleware.ConfigFieldNamespace, 1},
-			{middleware.ConfigFieldBuckets, "1,2"},
-			{middleware.ConfigFieldBuckets, []any{}},
-			{middleware.ConfigFieldBuckets, []float64{}},
-			{middleware.ConfigFieldBuckets, []any{1, "2"}},
-			{middleware.ConfigFieldBuckets, []any{2, 1}},
-			{middleware.ConfigFieldBuckets, []any{1, 1}},
-			{middleware.ConfigFieldBuckets, []float64{math.NaN()}},
-			{middleware.ConfigFieldCodeClass, "yes"},
+			{"non-string namespace", middleware.ConfigFieldNamespace, 1},
+			{"string buckets", middleware.ConfigFieldBuckets, "1,2"},
+			{"empty bucket list", middleware.ConfigFieldBuckets, []any{}},
+			{"empty float buckets", middleware.ConfigFieldBuckets, []float64{}},
+			{"non-numeric bucket", middleware.ConfigFieldBuckets, []any{1, "2"}},
+			{"decreasing buckets", middleware.ConfigFieldBuckets, []any{2, 1}},
+			{"repeated bucket", middleware.ConfigFieldBuckets, []any{1, 1}},
+			{"NaN bucket", middleware.ConfigFieldBuckets, []float64{math.NaN()}},
+			{"non-boolean code class", middleware.ConfigFieldCodeClass, "yes"},
 		} {
-			f := newFixture(t, map[string]container.Bag{"main": {tc.field: tc.value}}, nil, false)
-			m, err := f.get(t, "main")
-			testutil.Equal(t, tc.field+" middleware", m, nil)
-			testutil.Error(t, errors.Unwrap(err), middleware.ErrInvalidField,
-				"unable to create metrics rest middleware: invalid metrics rest middleware field",
-				map[string]any{middleware.ErrorFieldID: "main", middleware.ErrorFieldField: tc.field})
+			t.Run(tc.name, func(t *testing.T) {
+				f := newFixture(t, map[string]container.Bag{"main": {tc.field: tc.value}}, nil, false)
+				m, err := f.get(t, "main")
+				testutil.Equal(t, "middleware", m, nil)
+				testutil.Error(t, errors.Unwrap(err), middleware.ErrInvalidField,
+					"unable to create metrics rest middleware: invalid metrics rest middleware field",
+					map[string]any{middleware.ErrorFieldID: "main", middleware.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
@@ -479,6 +494,20 @@ func Test_Creator(t *testing.T) {
 		var already prometheus.AlreadyRegisteredError
 		testutil.Equal(t, "already registered", errors.As(e, &already), true)
 		testutil.Context(t, e, map[string]any{middleware.ErrorFieldID: "metrics"})
+	})
+
+	t.Run("should fail on a histogram of the namespace of other buckets", func(t *testing.T) {
+		f := newFixture(t, map[string]container.Bag{
+			"a": {middleware.ConfigFieldBuckets: []any{1, 2}},
+			"b": {middleware.ConfigFieldBuckets: []any{1, 3}},
+		}, nil, false)
+		f.must(t, "a")
+		m, err := f.get(t, "b")
+		testutil.Equal(t, "middleware", m, nil)
+		testutil.Error(t, errors.Unwrap(err), middleware.ErrRegister,
+			"unable to create metrics rest middleware: unable to register metrics rest middleware metrics: "+
+				"histogram registered already with other buckets: [1 2], not [1 3]",
+			map[string]any{middleware.ErrorFieldID: "b"})
 	})
 
 	t.Run("should unregister its metrics when one cannot be registered", func(t *testing.T) {

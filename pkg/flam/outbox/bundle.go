@@ -8,6 +8,7 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/bundle"
 	"github.com/cjdias/flam-in-go/pkg/flam/container"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/poller"
 	"github.com/cjdias/flam-in-go/pkg/flam/watchdog"
 )
 
@@ -70,8 +71,7 @@ func (b *bundleImpl) provideProcesses(
 	for id := range configs.All() {
 		bag := configs.Bag(id)
 		if bag == nil {
-			return nil, newErrRelay(ErrInvalidField, bundleRelayMessage, id, nil).
-				With(ErrorFieldField, RelayConfigPath+"."+id)
+			return nil, newErrInvalidField(bundleRelayMessage, id, RelayConfigPath+"."+id)
 		}
 		r, err := b.newRelay(args, id, bag)
 		if err != nil {
@@ -90,30 +90,29 @@ func (b *bundleImpl) newRelay(
 	id string,
 	bag flam.IBag,
 ) (*relay, error) {
-	rd := &reader{config: args.Config, bag: bag}
-	connection := rd.string(ConfigFieldConnection, DefaultConnectionConfigPath, "", true)
-	brokerId := rd.string(ConfigFieldBroker, DefaultBrokerConfigPath, "", true)
+	rd := &poller.Reader{Config: args.Config, Bag: bag}
+	connection := rd.String(ConfigFieldConnection, DefaultConnectionConfigPath, "", true)
+	brokerId := rd.String(ConfigFieldBroker, DefaultBrokerConfigPath, "", true)
 	r := &relay{
-		id:         rd.string(ConfigFieldProcess, "", processPrefix+id, true),
+		id:         rd.String(ConfigFieldProcess, "", processPrefix+id, true),
 		relayId:    id,
 		clock:      args.Clock,
-		logger:     args.Logger,
-		poll:       rd.duration(ConfigFieldPoll, DefaultPollConfigPath, defaultPoll, true),
-		batch:      rd.int(ConfigFieldBatch, DefaultBatchConfigPath, defaultBatch, 1),
-		lease:      rd.duration(ConfigFieldLease, DefaultLeaseConfigPath, defaultLease, true),
-		backoff:    rd.duration(ConfigFieldBackoff, DefaultBackoffConfigPath, defaultBackoff, false),
-		maxBackoff: rd.duration(ConfigFieldMaxBackoff, DefaultMaxBackoffConfigPath, defaultMaxBackoff, false),
-		delete:     rd.bool(ConfigFieldDelete, DefaultDeleteConfigPath, defaultDelete),
-		retention:  rd.duration(ConfigFieldRetention, DefaultRetentionConfigPath, defaultRetention, false),
-		cleanup:    rd.duration(ConfigFieldCleanup, DefaultCleanupConfigPath, defaultCleanup, true),
-		stop:       make(chan struct{}),
+		poll:       rd.Duration(ConfigFieldPoll, DefaultPollConfigPath, defaultPoll, true),
+		batch:      rd.Int(ConfigFieldBatch, DefaultBatchConfigPath, defaultBatch, 1),
+		lease:      rd.Duration(ConfigFieldLease, DefaultLeaseConfigPath, defaultLease, true),
+		backoff:    rd.Duration(ConfigFieldBackoff, DefaultBackoffConfigPath, defaultBackoff, false),
+		maxBackoff: rd.Duration(ConfigFieldMaxBackoff, DefaultMaxBackoffConfigPath, defaultMaxBackoff, false),
+		delete:     rd.Bool(ConfigFieldDelete, DefaultDeleteConfigPath, defaultDelete),
+		retention:  rd.Duration(ConfigFieldRetention, DefaultRetentionConfigPath, defaultRetention, false),
+		cleanup:    rd.Duration(ConfigFieldCleanup, DefaultCleanupConfigPath, defaultCleanup, true),
 	}
-	rd.check(ConfigFieldMaxBackoff, r.maxBackoff >= r.backoff)
-	migrate := rd.bool(ConfigFieldMigrate, DefaultMigrateConfigPath, defaultMigrate)
-	if rd.invalid != "" {
-		return nil, newErrRelay(ErrInvalidField, bundleRelayMessage, id, nil).
-			With(ErrorFieldField, rd.invalid)
+	stopTimeout := rd.Duration(ConfigFieldStopTimeout, DefaultStopTimeoutConfigPath, defaultStopTimeout, false)
+	rd.Check(ConfigFieldMaxBackoff, r.maxBackoff >= r.backoff)
+	migrateTable := rd.Bool(ConfigFieldMigrate, DefaultMigrateConfigPath, defaultMigrate)
+	if rd.Invalid != "" {
+		return nil, newErrInvalidField(bundleRelayMessage, id, rd.Invalid)
 	}
+	r.poller = poller.New(args.Clock, args.Logger, LogChannel, stopTimeout)
 
 	var err error
 	if args.Connections == nil {
@@ -122,8 +121,7 @@ func (b *bundleImpl) newRelay(
 		r.conn, err = args.Connections.Get(connection)
 	}
 	if err != nil {
-		return nil, newErrRelay(ErrConnection, bundleRelayMessage, id, err).
-			With(ErrorFieldConnection, connection)
+		return nil, newErrConnection(bundleRelayMessage, id, connection, err)
 	}
 	if args.Brokers == nil {
 		err = errNoBrokerFactory
@@ -131,13 +129,11 @@ func (b *bundleImpl) newRelay(
 		r.broker, err = args.Brokers.Get(brokerId)
 	}
 	if err != nil {
-		return nil, newErrRelay(ErrBroker, bundleRelayMessage, id, err).
-			With(ErrorFieldBroker, brokerId)
+		return nil, newErrBroker(bundleRelayMessage, id, brokerId, err)
 	}
-	if migrate {
-		if err := r.conn.AutoMigrate(&Row{}); err != nil {
-			return nil, newErrRelay(ErrMigrate, bundleRelayMessage, id, err).
-				With(ErrorFieldConnection, connection)
+	if migrateTable {
+		if err := migrate(r.conn.Gorm()); err != nil {
+			return nil, newErrMigrateRelay(bundleRelayMessage, id, connection, err)
 		}
 	}
 	return r, nil

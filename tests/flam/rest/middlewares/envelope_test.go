@@ -62,19 +62,22 @@ func Test_Envelope(t *testing.T) {
 	})
 
 	t.Run("should answer an envelope panic with it, unreported", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name        string
 			value       flamenvelope.Envelope
 			status      int
 			contentType string
 			body        string
 		}{
-			"data": {
+			{
+				name:        "data",
 				value:       flamenvelope.NewEnvelope(map[string]any{"name": "item"}),
 				status:      http.StatusOK,
 				contentType: "application/json",
 				body:        `{"data":{"name":"item"}}`,
 			},
-			"error": {
+			{
+				name: "error",
 				value: flamenvelope.NewEnvelope().
 					WithNewError(http.StatusConflict, errors.New("item locked"), map[string]any{"item": 1}),
 				status:      http.StatusConflict,
@@ -83,7 +86,7 @@ func Test_Envelope(t *testing.T) {
 					`"title":"Conflict","type":"https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"}`,
 			},
 		} {
-			t.Run(name, func(t *testing.T) {
+			t.Run(tc.name, func(t *testing.T) {
 				logger := &entries{}
 				m, err := createEnvelope(t, container.Bag{}, nil, logger)
 				testutil.NoError(t, err)
@@ -94,6 +97,37 @@ func Test_Envelope(t *testing.T) {
 				testutil.Equal(t, "content type", rec.Header().Get("Content-Type"), tc.contentType)
 				testutil.Equal(t, "body", rec.Body.String(), tc.body)
 				testutil.Equal(t, "entries", len(logger.all()), 0)
+			})
+		}
+	})
+
+	t.Run("should remove the headers of the body the handler meant to write before answering its panic", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			value any
+		}{
+			{"data envelope", flamenvelope.NewEnvelope("item")},
+			{"unexpected value", "boom"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				m, err := createEnvelope(t, container.Bag{}, nil, &entries{})
+				testutil.NoError(t, err)
+
+				rec, panicked := serve(t, "/items/1", func(w http.ResponseWriter, _ *http.Request) {
+					header := w.Header()
+					header.Set("Content-Length", "9999")
+					header.Set("Content-Encoding", "gzip")
+					header.Set("ETag", `"v1"`)
+					header.Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
+					header.Set("Content-Disposition", "attachment")
+					header.Set("X-Kept", "kept")
+					panic(tc.value)
+				}, m)
+				testutil.Equal(t, "panicked", panicked, nil)
+				for _, name := range []string{"Content-Length", "Content-Encoding", "ETag", "Last-Modified", "Content-Disposition"} {
+					testutil.Equal(t, name, rec.Header().Get(name), "")
+				}
+				testutil.Equal(t, "other header", rec.Header().Get("X-Kept"), "kept")
 			})
 		}
 	})
@@ -114,17 +148,20 @@ func Test_Envelope(t *testing.T) {
 	})
 
 	t.Run("should answer an unexpected panic with a 500 envelope and report it", func(t *testing.T) {
-		for name, value := range map[string]any{
-			"plain value":          "secret detail",
-			"error value":          fmt.Errorf("secret detail: %w", errBoom),
-			"envelope error value": &flamenvelope.Error{Status: http.StatusNotFound, Context: container.Bag{flamenvelope.ContextFieldMessage: "secret detail"}},
+		for _, tc := range []struct {
+			name  string
+			value any
+		}{
+			{"plain value", "secret detail"},
+			{"error value", fmt.Errorf("secret detail: %w", errBoom)},
+			{"envelope error value", &flamenvelope.Error{Status: http.StatusNotFound, Context: container.Bag{flamenvelope.ContextFieldMessage: "secret detail"}}},
 		} {
-			t.Run(name, func(t *testing.T) {
+			t.Run(tc.name, func(t *testing.T) {
 				logger := &entries{}
 				m, err := createEnvelope(t, container.Bag{}, nil, logger)
 				testutil.NoError(t, err)
 
-				rec, panicked := serve(t, "/items/1", func(http.ResponseWriter, *http.Request) { panic(value) }, m)
+				rec, panicked := serve(t, "/items/1", func(http.ResponseWriter, *http.Request) { panic(tc.value) }, m)
 				testutil.Equal(t, "panicked", panicked, nil)
 				testutil.Equal(t, "status", rec.Code, http.StatusInternalServerError)
 				testutil.Equal(t, "content type", rec.Header().Get("Content-Type"), flamenvelope.ContentTypeProblem)
@@ -133,27 +170,30 @@ func Test_Envelope(t *testing.T) {
 
 				got := logger.all()
 				testutil.Equal(t, "count", len(got), 1)
-				assertPanicEntry(t, got[0], value)
+				assertPanicEntry(t, got[0], tc.value)
 			})
 		}
 	})
 
 	t.Run("should expose the message of an error panic only when configured", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name  string
 			value any
 			body  string
 		}{
-			"error value": {
+			{
+				name:  "error value",
 				value: fmt.Errorf("secret detail: %w", errBoom),
 				body: `{"detail":"secret detail: boom","id":"s:3.e:7","status":500,` +
 					`"title":"Internal Server Error","type":"https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500"}`,
 			},
-			"plain value": {
+			{
+				name:  "plain value",
 				value: "secret detail",
 				body:  internalBody,
 			},
 		} {
-			t.Run(name, func(t *testing.T) {
+			t.Run(tc.name, func(t *testing.T) {
 				logger := &entries{}
 				m, err := createEnvelope(t, container.Bag{envelope.ConfigFieldExposeErrors: true}, nil, logger)
 				testutil.NoError(t, err)
@@ -182,17 +222,20 @@ func Test_Envelope(t *testing.T) {
 	})
 
 	t.Run("should panic again with an abort handler panic, unreported", func(t *testing.T) {
-		for name, value := range map[string]error{
-			"abort":         http.ErrAbortHandler,
-			"wrapped abort": fmt.Errorf("stop: %w", http.ErrAbortHandler),
+		for _, tc := range []struct {
+			name  string
+			value error
+		}{
+			{"abort", http.ErrAbortHandler},
+			{"wrapped abort", fmt.Errorf("stop: %w", http.ErrAbortHandler)},
 		} {
-			t.Run(name, func(t *testing.T) {
+			t.Run(tc.name, func(t *testing.T) {
 				logger := &entries{}
 				m, err := createEnvelope(t, container.Bag{}, nil, logger)
 				testutil.NoError(t, err)
 
-				rec, panicked := serve(t, "/items/1", func(http.ResponseWriter, *http.Request) { panic(value) }, m)
-				testutil.Equal(t, "panicked", panicked, any(value))
+				rec, panicked := serve(t, "/items/1", func(http.ResponseWriter, *http.Request) { panic(tc.value) }, m)
+				testutil.Equal(t, "panicked", panicked, any(tc.value))
 				testutil.Equal(t, "body", rec.Body.String(), "")
 				testutil.Equal(t, "entries", len(logger.all()), 0)
 			})
@@ -200,11 +243,14 @@ func Test_Envelope(t *testing.T) {
 	})
 
 	t.Run("should report and panic again once the response was written", func(t *testing.T) {
-		for name, value := range map[string]any{
-			"error value":    errBoom,
-			"envelope value": flamenvelope.NewEnvelope().WithNewError(http.StatusConflict, errBoom),
+		for _, tc := range []struct {
+			name  string
+			value any
+		}{
+			{"error value", errBoom},
+			{"envelope value", flamenvelope.NewEnvelope().WithNewError(http.StatusConflict, errBoom)},
 		} {
-			t.Run(name, func(t *testing.T) {
+			t.Run(tc.name, func(t *testing.T) {
 				logger := &entries{}
 				m, err := createEnvelope(t, container.Bag{}, nil, logger)
 				testutil.NoError(t, err)
@@ -212,14 +258,14 @@ func Test_Envelope(t *testing.T) {
 				rec, panicked := serve(t, "/items/1", func(w http.ResponseWriter, _ *http.Request) {
 					w.WriteHeader(http.StatusCreated)
 					_, _ = w.Write([]byte("partial"))
-					panic(value)
+					panic(tc.value)
 				}, m)
-				testutil.Equal(t, "panicked", panicked, value)
+				testutil.Equal(t, "panicked", panicked, tc.value)
 				testutil.Equal(t, "status", rec.Code, http.StatusCreated)
 				testutil.Equal(t, "body", rec.Body.String(), "partial")
 				got := logger.all()
 				testutil.Equal(t, "count", len(got), 1)
-				assertPanicEntry(t, got[0], value)
+				assertPanicEntry(t, got[0], tc.value)
 			})
 		}
 	})
@@ -262,24 +308,38 @@ func Test_Envelope(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for field, val := range map[string]any{
-			envelope.ConfigFieldChannel:      "",
-			envelope.ConfigFieldLevel:        "loud",
-			envelope.ConfigFieldExposeErrors: "yes",
+		for _, tc := range []struct {
+			name  string
+			field string
+			val   any
+		}{
+			{"empty channel", envelope.ConfigFieldChannel, ""},
+			{"unknown level", envelope.ConfigFieldLevel, "loud"},
+			{"string expose errors", envelope.ConfigFieldExposeErrors, "yes"},
 		} {
-			_, err := createEnvelope(t, container.Bag{field: val}, nil, &entries{})
-			testutil.Error(t, errors.Unwrap(err), envelope.ErrInvalidField,
-				"unable to create envelope rest middleware: invalid envelope rest middleware field",
-				map[string]any{envelope.ErrorFieldID: "main", envelope.ErrorFieldField: field})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := createEnvelope(t, container.Bag{tc.field: tc.val}, nil, &entries{})
+				testutil.Error(t, errors.Unwrap(err), envelope.ErrInvalidField,
+					"unable to create envelope rest middleware: invalid envelope rest middleware field",
+					map[string]any{envelope.ErrorFieldID: "main", envelope.ErrorFieldField: tc.field})
+			})
 		}
-		for field, def := range map[string]string{
-			envelope.ConfigFieldChannel:      envelope.DefaultChannelConfigPath,
-			envelope.ConfigFieldExposeErrors: envelope.DefaultExposeErrorsConfigPath,
+	})
+
+	t.Run("should fail with an invalid default", func(t *testing.T) {
+		for _, tc := range []struct {
+			def   string
+			field string
+		}{
+			{envelope.DefaultChannelConfigPath, envelope.ConfigFieldChannel},
+			{envelope.DefaultExposeErrorsConfigPath, envelope.ConfigFieldExposeErrors},
 		} {
-			_, err := createEnvelope(t, container.Bag{}, map[string]any{def: 42}, nil)
-			testutil.Error(t, errors.Unwrap(err), envelope.ErrInvalidField,
-				"unable to create envelope rest middleware: invalid envelope rest middleware field",
-				map[string]any{envelope.ErrorFieldID: "main", envelope.ErrorFieldField: field})
+			t.Run(tc.def, func(t *testing.T) {
+				_, err := createEnvelope(t, container.Bag{}, map[string]any{tc.def: 42}, nil)
+				testutil.Error(t, errors.Unwrap(err), envelope.ErrInvalidField,
+					"unable to create envelope rest middleware: invalid envelope rest middleware field",
+					map[string]any{envelope.ErrorFieldID: "main", envelope.ErrorFieldField: tc.field})
+			})
 		}
 	})
 

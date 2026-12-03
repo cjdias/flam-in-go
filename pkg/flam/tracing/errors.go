@@ -36,9 +36,9 @@ var (
 	ErrShutdown = errors.New("unable to shut down tracer provider")
 )
 
-// newErrField returns the error wrapping ErrInvalidField with the message
-// and the ErrorFieldField context field.
-func newErrField(
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldField context field.
+func newErrInvalidField(
 	message string,
 	path string,
 ) *flam.Error {
@@ -46,12 +46,22 @@ func newErrField(
 		With(ErrorFieldField, path)
 }
 
-// newErrJoined returns the error wrapping the sentinel, joined with the
+// newErrExporter returns the error wrapping ErrExporter, joined with the
+// cause, with the message and the ErrorFieldID context field.
+func newErrExporter(
+	message string,
+	id string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrExporter, cause), message).
+		With(ErrorFieldID, id)
+}
+
+// newErrShutdown returns the error wrapping ErrShutdown, joined with the
 // cause, with the message.
-func newErrJoined(
-	sentinel error,
+func newErrShutdown(
 	message string,
 	cause error,
 ) *flam.Error {
-	return flam.NewWrappedError(fmt.Errorf("%w: %w", sentinel, cause), message)
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrShutdown, cause), message)
 }

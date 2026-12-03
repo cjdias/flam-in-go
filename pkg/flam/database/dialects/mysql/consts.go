@@ -1,7 +1,41 @@
 package mysql
 
+import "github.com/cjdias/flam-in-go/pkg/flam/database"
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.database.dialects.mysql"
+
+// Configuration paths of the values taken by the fields missing from a
+// dialect configuration.
+const (
+	// DefaultProtocolConfigPath is the path of the default of
+	// [ConfigFieldProtocol], "tcp" unless changed.
+	DefaultProtocolConfigPath = database.DialectDefaultsConfigPath + ".mysql.protocol"
+
+	// DefaultHostConfigPath is the path of the default of
+	// [ConfigFieldHost], "127.0.0.1" unless changed.
+	DefaultHostConfigPath = database.DialectDefaultsConfigPath + ".mysql.host"
+
+	// DefaultPortConfigPath is the path of the default of
+	// [ConfigFieldPort], 3306 unless changed.
+	DefaultPortConfigPath = database.DialectDefaultsConfigPath + ".mysql.port"
+
+	// DefaultSchemaConfigPath is the path of the default of
+	// [ConfigFieldSchema], "flam" unless changed.
+	DefaultSchemaConfigPath = database.DialectDefaultsConfigPath + ".mysql.schema"
+
+	// DefaultUsernameConfigPath is the path of the default of
+	// [ConfigFieldUsername], "root" unless changed.
+	DefaultUsernameConfigPath = database.DialectDefaultsConfigPath + ".mysql.username"
+
+	// DefaultPasswordConfigPath is the path of the default of
+	// [ConfigFieldPassword], empty unless changed.
+	DefaultPasswordConfigPath = database.DialectDefaultsConfigPath + ".mysql.password" //nolint:gosec // a configuration path, not a credential
+
+	// DefaultParamsConfigPath is the path of the default of
+	// [ConfigFieldParams], none unless changed.
+	DefaultParamsConfigPath = database.DialectDefaultsConfigPath + ".mysql.params"
+)
 
 // Driver is the driver name of the MySQL dialects, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -35,38 +69,6 @@ const (
 	// ConfigFieldParams is the field holding the parameters of the
 	// connection string, a bag of names and values, such as "charset".
 	ConfigFieldParams = "params"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// dialect configuration.
-const (
-	// DefaultProtocolConfigPath is the path of the default of
-	// [ConfigFieldProtocol], "tcp" unless changed.
-	DefaultProtocolConfigPath = "flam.database.defaults.dialects.mysql.protocol"
-
-	// DefaultHostConfigPath is the path of the default of
-	// [ConfigFieldHost], "127.0.0.1" unless changed.
-	DefaultHostConfigPath = "flam.database.defaults.dialects.mysql.host"
-
-	// DefaultPortConfigPath is the path of the default of
-	// [ConfigFieldPort], 3306 unless changed.
-	DefaultPortConfigPath = "flam.database.defaults.dialects.mysql.port"
-
-	// DefaultSchemaConfigPath is the path of the default of
-	// [ConfigFieldSchema], "flam" unless changed.
-	DefaultSchemaConfigPath = "flam.database.defaults.dialects.mysql.schema"
-
-	// DefaultUsernameConfigPath is the path of the default of
-	// [ConfigFieldUsername], "root" unless changed.
-	DefaultUsernameConfigPath = "flam.database.defaults.dialects.mysql.username"
-
-	// DefaultPasswordConfigPath is the path of the default of
-	// [ConfigFieldPassword], empty unless changed.
-	DefaultPasswordConfigPath = "flam.database.defaults.dialects.mysql.password" //nolint:gosec // a configuration path, not a credential
-
-	// DefaultParamsConfigPath is the path of the default of
-	// [ConfigFieldParams], none unless changed.
-	DefaultParamsConfigPath = "flam.database.defaults.dialects.mysql.params"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.

@@ -78,36 +78,50 @@ func assertInvalid(t *testing.T, err, sentinel error, field string) {
 }
 
 func Test_Bundles(t *testing.T) {
+	type value struct {
+		path string
+		want any
+	}
 	cases := []struct {
-		bundle   flam.IBundle
+		name     string
+		bundle   func() flam.IBundle
 		id       string
-		defaults map[string]any
+		defaults []value
 	}{
-		{standard.NewBundle(), "flam.redis.connections.standard", map[string]any{
-			standard.DefaultNetworkConfigPath: "tcp", standard.DefaultHostConfigPath: "127.0.0.1",
-			standard.DefaultPortConfigPath: 6379, standard.DefaultUsernameConfigPath: "",
-			standard.DefaultPasswordConfigPath: "", standard.DefaultDatabaseConfigPath: 0,
+		{"standard", standard.NewBundle, "flam.redis.connections.standard", []value{
+			{standard.DefaultNetworkConfigPath, "tcp"}, {standard.DefaultHostConfigPath, "127.0.0.1"},
+			{standard.DefaultPortConfigPath, 6379}, {standard.DefaultUsernameConfigPath, ""},
+			{standard.DefaultPasswordConfigPath, ""}, {standard.DefaultDatabaseConfigPath, 0},
 		}},
-		{mini.NewBundle(), "flam.redis.connections.mini", map[string]any{
-			mini.DefaultAddressConfigPath: "127.0.0.1:0",
+		{"mini", mini.NewBundle, "flam.redis.connections.mini", []value{
+			{mini.DefaultAddressConfigPath, "127.0.0.1:0"},
 		}},
 	}
 	for _, c := range cases {
-		t.Run(c.id, func(t *testing.T) {
-			testutil.Equal(t, "Id()", c.bundle.Id(), c.id)
+		t.Run(c.name, func(t *testing.T) {
+			t.Run("should have its id", func(t *testing.T) {
+				testutil.Equal(t, "Id()", c.bundle().Id(), c.id)
+			})
 
-			bag := container.Bag{}
-			testutil.NoError(t, c.bundle.(flam.IConfigurableBundle).Config(bag))
-			for path, want := range c.defaults {
-				testutil.Equal(t, path, bag.Get(path), want)
-			}
-			if err := c.bundle.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
-				t.Fatal("Config() did not fail")
-			}
+			t.Run("should configure its defaults", func(t *testing.T) {
+				bag := container.Bag{}
+				testutil.NoError(t, c.bundle().(flam.IConfigurableBundle).Config(bag))
+				for _, v := range c.defaults {
+					testutil.Equal(t, v.path, bag.Get(v.path), v.want)
+				}
+			})
 
-			app := testutil.NewApp()
-			testutil.NoError(t, app.RegisterBundle(c.bundle))
-			testutil.Equal(t, "calls", app.Calls(), []string{"bundle:" + c.id, "provider/1"})
+			t.Run("should fail to configure a bag that cannot be set", func(t *testing.T) {
+				if err := c.bundle().(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
+					t.Fatal("Config() did not fail")
+				}
+			})
+
+			t.Run("should provide its creator", func(t *testing.T) {
+				app := testutil.NewApp()
+				testutil.NoError(t, app.RegisterBundle(c.bundle()))
+				testutil.Equal(t, "calls", app.Calls(), []string{"bundle:" + c.id, "provider/1"})
+			})
 		})
 	}
 
@@ -240,60 +254,74 @@ func Test_Standard(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for field, val := range map[string]any{
-			standard.ConfigFieldNetwork:            "",
-			standard.ConfigFieldHost:               3,
-			standard.ConfigFieldPort:               0,
-			redis.ConfigFieldUsername:              1,
-			redis.ConfigFieldPassword:              true,
-			redis.ConfigFieldDatabase:              -1,
-			redis.ConfigFieldProtocol:              4,
-			redis.ConfigFieldClientName:            []any{},
-			redis.ConfigFieldMaxRetries:            "3",
-			redis.ConfigFieldMinRetryBackoff:       "soon",
-			redis.ConfigFieldMaxRetryBackoff:       5,
-			redis.ConfigFieldDialTimeout:           "1x",
-			redis.ConfigFieldReadTimeout:           1.5,
-			redis.ConfigFieldWriteTimeout:          false,
-			redis.ConfigFieldContextTimeoutEnabled: "true",
-			redis.ConfigFieldReadBufferSize:        1.5,
-			redis.ConfigFieldWriteBufferSize:       uint64(math.MaxUint64),
-			redis.ConfigFieldPoolFIFO:              1,
-			redis.ConfigFieldPoolSize:              math.Inf(1),
-			redis.ConfigFieldPoolTimeout:           "",
-			redis.ConfigFieldMinIdleConns:          struct{}{},
-			redis.ConfigFieldMaxIdleConns:          "8",
-			redis.ConfigFieldMaxActiveConns:        container.Bag{},
-			redis.ConfigFieldConnMaxIdleTime:       time.Now(),
-			redis.ConfigFieldConnMaxLifetime:       []string{"1h"},
-			redis.ConfigFieldDisableIdentity:       "yes",
-			redis.ConfigFieldIdentitySuffix:        2,
+		for _, tc := range []struct {
+			name  string
+			field string
+			val   any
+		}{
+			{"empty network", standard.ConfigFieldNetwork, ""},
+			{"host not a string", standard.ConfigFieldHost, 3},
+			{"port zero", standard.ConfigFieldPort, 0},
+			{"username not a string", redis.ConfigFieldUsername, 1},
+			{"password not a string", redis.ConfigFieldPassword, true},
+			{"negative database", redis.ConfigFieldDatabase, -1},
+			{"unknown protocol", redis.ConfigFieldProtocol, 4},
+			{"client name not a string", redis.ConfigFieldClientName, []any{}},
+			{"max retries not a number", redis.ConfigFieldMaxRetries, "3"},
+			{"min retry backoff not a duration", redis.ConfigFieldMinRetryBackoff, "soon"},
+			{"max retry backoff as a bare number", redis.ConfigFieldMaxRetryBackoff, 5},
+			{"dial timeout with an unknown unit", redis.ConfigFieldDialTimeout, "1x"},
+			{"read timeout as a float", redis.ConfigFieldReadTimeout, 1.5},
+			{"write timeout as a bool", redis.ConfigFieldWriteTimeout, false},
+			{"context timeout enabled not a bool", redis.ConfigFieldContextTimeoutEnabled, "true"},
+			{"fractional read buffer size", redis.ConfigFieldReadBufferSize, 1.5},
+			{"write buffer size overflowing int", redis.ConfigFieldWriteBufferSize, uint64(math.MaxUint64)},
+			{"pool fifo not a bool", redis.ConfigFieldPoolFIFO, 1},
+			{"infinite pool size", redis.ConfigFieldPoolSize, math.Inf(1)},
+			{"empty pool timeout", redis.ConfigFieldPoolTimeout, ""},
+			{"min idle conns as a struct", redis.ConfigFieldMinIdleConns, struct{}{}},
+			{"max idle conns not a number", redis.ConfigFieldMaxIdleConns, "8"},
+			{"max active conns as a bag", redis.ConfigFieldMaxActiveConns, container.Bag{}},
+			{"conn max idle time as a time", redis.ConfigFieldConnMaxIdleTime, time.Now()},
+			{"conn max lifetime as a list", redis.ConfigFieldConnMaxLifetime, []string{"1h"}},
+			{"disable identity not a bool", redis.ConfigFieldDisableIdentity, "yes"},
+			{"identity suffix not a string", redis.ConfigFieldIdentitySuffix, 2},
 		} {
-			_, err := create(t, standard.Driver, container.Bag{field: val}, nil)
-			assertInvalid(t, err, standard.ErrInvalidField, field)
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, standard.Driver, container.Bag{tc.field: tc.val}, nil)
+				assertInvalid(t, err, standard.ErrInvalidField, tc.field)
+			})
 		}
 	})
 
 	t.Run("should refuse the negative values go-redis cannot take", func(t *testing.T) {
-		for field, val := range map[string]any{
-			redis.ConfigFieldMaxRetries:      -2,
-			redis.ConfigFieldReadBufferSize:  -1,
-			redis.ConfigFieldWriteBufferSize: -1,
-			redis.ConfigFieldPoolSize:        -1,
-			redis.ConfigFieldMinIdleConns:    -1,
-			redis.ConfigFieldMaxIdleConns:    -1,
-			redis.ConfigFieldMaxActiveConns:  -1,
-			redis.ConfigFieldDialTimeout:     "-1s",
-			redis.ConfigFieldPoolTimeout:     -time.Second,
+		for _, tc := range []struct {
+			name  string
+			field string
+			val   any
+		}{
+			{"max retries under -1", redis.ConfigFieldMaxRetries, -2},
+			{"negative read buffer size", redis.ConfigFieldReadBufferSize, -1},
+			{"negative write buffer size", redis.ConfigFieldWriteBufferSize, -1},
+			{"negative pool size", redis.ConfigFieldPoolSize, -1},
+			{"negative min idle conns", redis.ConfigFieldMinIdleConns, -1},
+			{"negative max idle conns", redis.ConfigFieldMaxIdleConns, -1},
+			{"negative max active conns", redis.ConfigFieldMaxActiveConns, -1},
+			{"negative dial timeout", redis.ConfigFieldDialTimeout, "-1s"},
+			{"negative pool timeout", redis.ConfigFieldPoolTimeout, -time.Second},
 		} {
-			for _, driver := range []string{standard.Driver, mini.Driver} {
-				_, err := create(t, driver, container.Bag{field: val}, nil)
-				sentinel := standard.ErrInvalidField
-				if driver == mini.Driver {
-					sentinel = mini.ErrInvalidField
+			t.Run(tc.name, func(t *testing.T) {
+				for _, d := range []struct {
+					driver   string
+					sentinel error
+				}{
+					{standard.Driver, standard.ErrInvalidField},
+					{mini.Driver, mini.ErrInvalidField},
+				} {
+					_, err := create(t, d.driver, container.Bag{tc.field: tc.val}, nil)
+					assertInvalid(t, err, d.sentinel, tc.field)
 				}
-				assertInvalid(t, err, sentinel, field)
-			}
+			})
 		}
 	})
 
@@ -303,12 +331,37 @@ func Test_Standard(t *testing.T) {
 	})
 
 	t.Run("should read the ports of every kind", func(t *testing.T) {
-		for _, val := range []any{int8(80), uint(80), float32(80), " 80 "} {
-			testutil.Equal(t, "Addr", options(t, container.Bag{standard.ConfigFieldPort: val}, nil).Addr, "127.0.0.1:80")
+		for _, tc := range []struct {
+			name string
+			val  any
+		}{
+			{"int8", int8(80)},
+			{"uint", uint(80)},
+			{"float32", float32(80)},
+			{"padded string", " 80 "},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				testutil.Equal(t, "Addr", options(t, container.Bag{standard.ConfigFieldPort: tc.val}, nil).Addr, "127.0.0.1:80")
+			})
 		}
-		for _, val := range []any{"x", 1.5, -1, uint(0), "65536", struct{}{}} {
-			_, err := create(t, standard.Driver, container.Bag{standard.ConfigFieldPort: val}, nil)
-			assertInvalid(t, err, standard.ErrInvalidField, standard.ConfigFieldPort)
+	})
+
+	t.Run("should refuse the ports out of range or of no number", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			val  any
+		}{
+			{"not a number", "x"},
+			{"fractional", 1.5},
+			{"negative", -1},
+			{"zero", uint(0)},
+			{"over 65535", "65536"},
+			{"struct", struct{}{}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, standard.Driver, container.Bag{standard.ConfigFieldPort: tc.val}, nil)
+				assertInvalid(t, err, standard.ErrInvalidField, standard.ConfigFieldPort)
+			})
 		}
 	})
 
@@ -415,12 +468,18 @@ func Test_Mini(t *testing.T) {
 	})
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
-		for field, val := range map[string]any{
-			mini.ConfigFieldAddress:   "",
-			redis.ConfigFieldDatabase: "1",
+		for _, tc := range []struct {
+			name  string
+			field string
+			val   any
+		}{
+			{"empty address", mini.ConfigFieldAddress, ""},
+			{"database not a number", redis.ConfigFieldDatabase, "1"},
 		} {
-			_, err := create(t, mini.Driver, container.Bag{field: val}, nil)
-			assertInvalid(t, err, mini.ErrInvalidField, field)
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, mini.Driver, container.Bag{tc.field: tc.val}, nil)
+				assertInvalid(t, err, mini.ErrInvalidField, tc.field)
+			})
 		}
 	})
 

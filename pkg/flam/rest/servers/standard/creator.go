@@ -1,7 +1,9 @@
 package standard
 
 import (
+	"context"
 	"crypto/tls"
+	"net"
 	"net/http"
 	"time"
 
@@ -70,8 +72,7 @@ func (c *creator) Create(
 	var logger flam.IRestLoggerAdaptor
 	if cfg.logger != "" {
 		if logger, err = c.loggers.Get(cfg.logger); err != nil {
-			return nil, newErr(ErrLogger, creatorCreateMessage, id, err).
-				With(ErrorFieldLogger, cfg.logger)
+			return nil, newErrLogger(creatorCreateMessage, id, cfg.logger, err)
 		}
 	}
 
@@ -79,8 +80,7 @@ func (c *creator) Create(
 	for _, middlewareId := range cfg.middlewares {
 		middleware, err := c.middlewares.Get(middlewareId)
 		if err != nil {
-			return nil, newErr(ErrMiddleware, creatorCreateMessage, id, err).
-				With(ErrorFieldMiddleware, middlewareId)
+			return nil, newErrMiddleware(creatorCreateMessage, id, middlewareId, err)
 		}
 		middlewares = append(middlewares, middleware)
 	}
@@ -89,7 +89,7 @@ func (c *creator) Create(
 	if cfg.certFile != "" {
 		certificate, err := tls.LoadX509KeyPair(cfg.certFile, cfg.keyFile)
 		if err != nil {
-			return nil, newErr(ErrCertificate, creatorCreateMessage, id, err)
+			return nil, newErrCertificate(creatorCreateMessage, id, err)
 		}
 		tlsConfig = &tls.Config{
 			Certificates: []tls.Certificate{certificate},
@@ -99,22 +99,26 @@ func (c *creator) Create(
 
 	router, err := rest.NewRouter(cfg.serviceId, middlewares...)
 	if err != nil {
-		return nil, newErr(ErrMiddleware, creatorCreateMessage, id, err)
+		return nil, newErrMiddlewareRouter(creatorCreateMessage, id, err)
 	}
 	for _, register := range c.endpoints {
 		if register.Group() != cfg.group {
 			continue
 		}
 		if err := register.Register(router); err != nil {
-			return nil, newErr(ErrRegister, creatorCreateMessage, id, err)
+			return nil, newErrRegister(creatorCreateMessage, id, err)
 		}
 	}
 
+	shutting, signal := context.WithCancel(context.Background())
 	return &server{
 		id:      id,
 		address: cfg.address,
 		logger:  logger,
 		http: &http.Server{
+			BaseContext: func(net.Listener) context.Context {
+				return rest.WithShutdown(context.Background(), shutting)
+			},
 			Handler:           router,
 			ReadHeaderTimeout: cfg.readHeaderTimeout,
 			ReadTimeout:       cfg.readTimeout,
@@ -125,6 +129,7 @@ func (c *creator) Create(
 			ErrorLog:          errorLog(id, logger),
 		},
 		shutdownTimeout: cfg.shutdownTimeout,
+		signal:          signal,
 		stopped:         make(chan struct{}),
 	}, nil
 }
@@ -156,8 +161,7 @@ func (c *creator) read(
 	bag flam.IBag,
 ) (*serverConfig, error) {
 	invalid := func(field string) error {
-		return newErr(ErrInvalidField, creatorCreateMessage, id, nil).
-			With(ErrorFieldField, field)
+		return newErrInvalidField(creatorCreateMessage, id, field)
 	}
 
 	cfg := &serverConfig{}

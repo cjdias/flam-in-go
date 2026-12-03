@@ -47,18 +47,76 @@ var (
 	ErrPanic = errors.New("health check panicked")
 )
 
-// newErr returns the error wrapping the sentinel, joined with the cause
-// when not nil, with the message and the ErrorFieldID context field.
-func newErr(
-	sentinel error,
+// newErrNilCheck returns the error wrapping ErrNilCheck with the message
+// and the ErrorFieldID context field.
+func newErrNilCheck(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrNilCheck, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrInvalidID returns the error wrapping ErrInvalidID with the message
+// and the ErrorFieldID context field.
+func newErrInvalidID(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidID, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrInvalidKind returns the error wrapping ErrInvalidKind with the
+// message and the ErrorFieldID and ErrorFieldKind context fields.
+func newErrInvalidKind(
+	message string,
+	id string,
+	kind int,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidKind, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKind, kind)
+}
+
+// newErrDuplicateCheck returns the error wrapping ErrDuplicateCheck with
+// the message and the ErrorFieldID context field.
+func newErrDuplicateCheck(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrDuplicateCheck, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldField context field.
+func newErrInvalidField(
+	message string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldField, field)
+}
+
+// newErrCheck returns the error wrapping ErrCheck, joined with the cause,
+// with the message and the ErrorFieldID context field.
+func newErrCheck(
 	message string,
 	id string,
 	cause error,
 ) *flam.Error {
-	if cause != nil {
-		sentinel = fmt.Errorf("%w: %w", sentinel, cause)
-	}
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrCheck, cause), message).
+		With(ErrorFieldID, id)
+}
+
+// newErrTimeout returns the error wrapping ErrTimeout with the message and
+// the ErrorFieldID context field.
+func newErrTimeout(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrTimeout, message).
 		With(ErrorFieldID, id)
 }
 
@@ -74,6 +132,7 @@ func newErrPanic(
 	if err, ok := value.(error); ok {
 		sentinel = fmt.Errorf("%w: %w", ErrPanic, err)
 	}
-	return newErr(sentinel, message, id, nil).
+	return flam.NewWrappedError(sentinel, message).
+		With(ErrorFieldID, id).
 		With(ErrorFieldPanic, value)
 }

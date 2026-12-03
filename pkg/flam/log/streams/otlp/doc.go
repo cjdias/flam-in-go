@@ -10,7 +10,8 @@
 // booleans, strings and byte slices as such, and the other values as
 // strings: a [time.Time] formatted as [time.RFC3339Nano], an error as its
 // message, a [fmt.Stringer] as its string, and any other value as
-// formatted by fmt %v. The levels map to the severities as follows: fatal
+// formatted by fmt %v. A nil value, or a nil error, [fmt.Stringer] or bag,
+// such as a nil pointer given as an error, is an empty value. The levels map to the severities as follows: fatal
 // to FATAL, error to ERROR, warning to WARN, notice to INFO2, info to INFO
 // and debug to DEBUG. The records are given the resource of the service
 // name of the stream, when set.

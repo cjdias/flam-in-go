@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -13,6 +14,8 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/promreg"
 )
 
 // clientMetrics are the Prometheus metrics of the clients, shared by the
@@ -22,34 +25,34 @@ type clientMetrics struct {
 	duration *prometheus.HistogramVec
 }
 
-// newClientMetrics registers the metrics of the namespace on the
-// registerer, or takes those registered already by a client of the same
-// namespace, unregistering those it registered when one of them cannot
-// be registered.
+// newClientMetrics registers the metrics of the namespace, its histogram
+// of the buckets, on the registerer, or takes those registered already by
+// a client of the same namespace, when of the same buckets, unregistering
+// those it registered when one of them cannot be registered.
 func newClientMetrics(
 	registerer prometheus.Registerer,
 	namespace string,
+	buckets []float64,
 ) (*clientMetrics, error) {
 	labels := []string{LabelClient, LabelMethod, LabelCode}
-	r := &registration{registerer: registerer}
+	r := promreg.NewRegistration(registerer)
 	m := &clientMetrics{
-		requests: register(r, prometheus.NewCounterVec(prometheus.CounterOpts{
+		requests: promreg.Register(r, prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: namespace,
 			Subsystem: Subsystem,
 			Name:      MetricRequests,
 			Help:      metricRequestsHelp,
 		}, labels)),
-		duration: register(r, prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		duration: promreg.RegisterHistogram(r, prometheus.HistogramOpts{
 			Namespace: namespace,
 			Subsystem: Subsystem,
 			Name:      MetricDuration,
 			Help:      metricDurationHelp,
-			Buckets:   prometheus.DefBuckets,
-		}, labels)),
+			Buckets:   buckets,
+		}, labels),
 	}
-	if r.err != nil {
-		r.rollback()
-		return nil, r.err
+	if err := r.Done(); err != nil {
+		return nil, err
 	}
 	return m, nil
 }
@@ -59,48 +62,6 @@ const (
 	metricRequestsHelp = "Number of attempts of the requests sent by the HTTP clients, by client, method and status or error."
 	metricDurationHelp = "Time taken by the attempts of the requests sent by the HTTP clients to get their response headers, in seconds, by client, method and status or error."
 )
-
-// registration registers the metrics of a client, keeping the first
-// error, after which it registers nothing, and the metrics it registered,
-// to unregister them on failure.
-type registration struct {
-	registerer prometheus.Registerer
-	registered []prometheus.Collector
-	err        error
-}
-
-// rollback unregisters the metrics registered.
-func (r *registration) rollback() {
-	for _, collector := range r.registered {
-		r.registerer.Unregister(collector)
-	}
-}
-
-// register registers the metric, returning it, or the metric of the same
-// type registered already under the same description, or the zero value
-// once the registration failed.
-func register[C prometheus.Collector](
-	r *registration,
-	collector C,
-) C {
-	var zero C
-	if r.err != nil {
-		return zero
-	}
-	err := r.registerer.Register(collector)
-	if err == nil {
-		r.registered = append(r.registered, collector)
-		return collector
-	}
-	var registered prometheus.AlreadyRegisteredError
-	if errors.As(err, &registered) {
-		if existing, ok := registered.ExistingCollector.(C); ok {
-			return existing
-		}
-	}
-	r.err = err
-	return zero
-}
 
 // startSpan returns the context of the attempt of the request to the
 // target URL, holding its client span, and the span, which is a no-op
@@ -209,17 +170,70 @@ func errorType(
 	return semconv.ErrorTypeOther.Value.AsString()
 }
 
-// redact returns the URL, its user and password, if any, replaced by
-// "REDACTED", as the semantic conventions require.
+// redact returns the URL, its user and password, if any, and the values
+// of its sensitive query parameters replaced by "REDACTED", as the
+// semantic conventions require.
 func redact(
 	target *url.URL,
 ) string {
-	if target.User == nil {
-		return target.String()
+	u := redactQuery(target)
+	if u.User != nil {
+		u.User = url.UserPassword(redacted, redacted)
 	}
-	u := *target
-	u.User = url.UserPassword(redacted, redacted)
 	return u.String()
+}
+
+// redactURL returns the URL, as held by the ErrorFieldURL context field of
+// the errors, its password replaced by "xxxxx" and the values of its
+// sensitive query parameters by "REDACTED".
+func redactURL(
+	target *url.URL,
+) string {
+	return redactQuery(target).Redacted()
+}
+
+// redactQuery returns a copy of the URL, the values of its sensitive query
+// parameters, those named in redactedQueryParams, whatever their case,
+// replaced by "REDACTED", the rest of its query left as is.
+func redactQuery(
+	target *url.URL,
+) *url.URL {
+	u := *target
+	if u.RawQuery == "" {
+		return &u
+	}
+	params := strings.Split(u.RawQuery, "&")
+	for i, param := range params {
+		raw, _, _ := strings.Cut(param, "=")
+		name, err := url.QueryUnescape(raw)
+		if err != nil {
+			name = raw
+		}
+		if _, ok := redactedQueryParams[strings.ToLower(name)]; ok {
+			params[i] = raw + "=" + redacted
+		}
+	}
+	u.RawQuery = strings.Join(params, "&")
+	return &u
+}
+
+// redactedQueryParams are the lowercase names of the query parameters
+// whose values are redacted from the URLs of the spans and of the errors:
+// the signatures and credentials of the presigned URLs of AWS S3 and
+// Google Cloud Storage, and the API keys and tokens of the common APIs.
+var redactedQueryParams = map[string]struct{}{
+	"awsaccesskeyid":       {},
+	"signature":            {},
+	"sig":                  {},
+	"x-goog-signature":     {},
+	"x-goog-credential":    {},
+	"x-amz-signature":      {},
+	"x-amz-credential":     {},
+	"x-amz-security-token": {},
+	"api_key":              {},
+	"apikey":               {},
+	"access_token":         {},
+	"token":                {},
 }
 
 // Names of the spans and replacement of the credentials of their URL.

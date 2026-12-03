@@ -2,10 +2,42 @@ package cors
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/rest"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.rest.middlewares.cors"
+
+// Configuration paths of the values taken by the fields missing from a
+// middleware configuration.
+const (
+	// DefaultAllowedOriginsConfigPath is the path of the default of
+	// [ConfigFieldAllowedOrigins], "*" unless changed.
+	DefaultAllowedOriginsConfigPath = rest.MiddlewareDefaultsConfigPath + ".cors.allowed_origins"
+
+	// DefaultAllowedMethodsConfigPath is the path of the default of
+	// [ConfigFieldAllowedMethods], "GET", "HEAD", "POST", "PUT", "PATCH"
+	// and "DELETE" unless changed.
+	DefaultAllowedMethodsConfigPath = rest.MiddlewareDefaultsConfigPath + ".cors.allowed_methods"
+
+	// DefaultAllowedHeadersConfigPath is the path of the default of
+	// [ConfigFieldAllowedHeaders], "Accept", "Authorization",
+	// "Content-Type" and "X-Request-Id" unless changed.
+	DefaultAllowedHeadersConfigPath = rest.MiddlewareDefaultsConfigPath + ".cors.allowed_headers"
+
+	// DefaultExposedHeadersConfigPath is the path of the default of
+	// [ConfigFieldExposedHeaders], "X-Request-Id" unless changed.
+	DefaultExposedHeadersConfigPath = rest.MiddlewareDefaultsConfigPath + ".cors.exposed_headers"
+
+	// DefaultAllowCredentialsConfigPath is the path of the default of
+	// [ConfigFieldAllowCredentials], false unless changed.
+	DefaultAllowCredentialsConfigPath = rest.MiddlewareDefaultsConfigPath + ".cors.allow_credentials"
+
+	// DefaultMaxAgeConfigPath is the path of the default of
+	// [ConfigFieldMaxAge], "10m" unless changed.
+	DefaultMaxAgeConfigPath = rest.MiddlewareDefaultsConfigPath + ".cors.max_age"
+)
 
 const (
 	// Id is the id of the middleware configured by the bundle returned
@@ -54,36 +86,6 @@ const (
 	// string such as "10m", of 0 or more, sent in whole seconds, 0 leaving
 	// the Access-Control-Max-Age header out.
 	ConfigFieldMaxAge = "max_age"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// middleware configuration.
-const (
-	// DefaultAllowedOriginsConfigPath is the path of the default of
-	// [ConfigFieldAllowedOrigins], "*" unless changed.
-	DefaultAllowedOriginsConfigPath = "flam.rest.defaults.middlewares.cors.allowed_origins"
-
-	// DefaultAllowedMethodsConfigPath is the path of the default of
-	// [ConfigFieldAllowedMethods], "GET", "HEAD", "POST", "PUT", "PATCH"
-	// and "DELETE" unless changed.
-	DefaultAllowedMethodsConfigPath = "flam.rest.defaults.middlewares.cors.allowed_methods"
-
-	// DefaultAllowedHeadersConfigPath is the path of the default of
-	// [ConfigFieldAllowedHeaders], "Accept", "Authorization",
-	// "Content-Type" and "X-Request-Id" unless changed.
-	DefaultAllowedHeadersConfigPath = "flam.rest.defaults.middlewares.cors.allowed_headers"
-
-	// DefaultExposedHeadersConfigPath is the path of the default of
-	// [ConfigFieldExposedHeaders], "X-Request-Id" unless changed.
-	DefaultExposedHeadersConfigPath = "flam.rest.defaults.middlewares.cors.exposed_headers"
-
-	// DefaultAllowCredentialsConfigPath is the path of the default of
-	// [ConfigFieldAllowCredentials], false unless changed.
-	DefaultAllowCredentialsConfigPath = "flam.rest.defaults.middlewares.cors.allow_credentials"
-
-	// DefaultMaxAgeConfigPath is the path of the default of
-	// [ConfigFieldMaxAge], "10m" unless changed.
-	DefaultMaxAgeConfigPath = "flam.rest.defaults.middlewares.cors.max_age"
 )
 
 // Wildcard is the value of [ConfigFieldAllowedOrigins],

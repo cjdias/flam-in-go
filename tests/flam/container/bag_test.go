@@ -27,7 +27,7 @@ type (
 )
 
 // named container types, which are not bags nor the slices the slice
-// getters accept, and which Clone does not copy
+// getters accept, and which Clone copies keeping their type
 type (
 	namedMap         map[string]any
 	namedAnySlice    []any
@@ -49,26 +49,36 @@ func (labelKey) String() string { return "label" }
 // ---------------------------------------------------------------------------
 
 func Test_Declarations(t *testing.T) {
-	testutil.Equal(t, "BagPathSeparator", container.BagPathSeparator, ".")
-	testutil.Equal(t, "ErrorFieldPath", container.ErrorFieldPath, "path")
-	testutil.Equal(t, "ErrorFieldSegment", container.ErrorFieldSegment, "segment")
-	testutil.Equal(t, "ErrorFieldKey", container.ErrorFieldKey, "key")
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "BagPathSeparator", container.BagPathSeparator, ".")
+		testutil.Equal(t, "ErrorFieldPath", container.ErrorFieldPath, "path")
+		testutil.Equal(t, "ErrorFieldSegment", container.ErrorFieldSegment, "segment")
+		testutil.Equal(t, "ErrorFieldKey", container.ErrorFieldKey, "key")
+	})
 
-	sentinels := map[string]error{
-		"invalid path":    container.ErrInvalidPath,
-		"path conflict":   container.ErrPathConflict,
-		"nil value":       container.ErrNil,
-		"unsupported bag": container.ErrUnsupportedBag,
-	}
-	for text, err := range sentinels {
-		testutil.Equal(t, "Error()", err.Error(), text)
-		for otherText, other := range sentinels {
-			if text != otherText && errors.Is(err, other) {
-				t.Errorf("%q matches %q", text, otherText)
+	t.Run("should declare distinct sentinels with their messages", func(t *testing.T) {
+		sentinels := []struct {
+			text string
+			err  error
+		}{
+			{"invalid path", container.ErrInvalidPath},
+			{"path conflict", container.ErrPathConflict},
+			{"nil value", container.ErrNil},
+			{"unsupported bag", container.ErrUnsupportedBag},
+		}
+		for _, s := range sentinels {
+			testutil.Equal(t, "Error()", s.err.Error(), s.text)
+			for _, other := range sentinels {
+				if s.text != other.text && errors.Is(s.err, other.err) {
+					t.Errorf("%q matches %q", s.text, other.text)
+				}
 			}
 		}
-	}
-	testutil.Equal(t, "fmt.Sprint", fmt.Sprint(Bag{"a": 1}), "map[a:1]") // String(path) is not a fmt.Stringer
+	})
+
+	t.Run("should print a bag as a plain map", func(t *testing.T) {
+		testutil.Equal(t, "fmt.Sprint", fmt.Sprint(Bag{"a": 1}), "map[a:1]") // String(path) is not a fmt.Stringer
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -94,13 +104,15 @@ func Test_Has(t *testing.T) {
 		{"empty", true}, {"empty.x", false}, {"missing", false}, {"missing.x", false},
 		{"x.y", false}, {"a..b", false}, {".a", false}, {"a.", false}, {".", false}, {"..", false},
 	}
-	for _, tc := range tests {
-		t.Run(fmt.Sprintf("%q", tc.path), func(t *testing.T) {
-			if got := b.Has(tc.path); got != tc.want {
-				t.Errorf("Has(%q) = %v, want %v", tc.path, got, tc.want)
-			}
-		})
-	}
+	t.Run("should report whether a value is stored at the path", func(t *testing.T) {
+		for _, tc := range tests {
+			t.Run(fmt.Sprintf("%q", tc.path), func(t *testing.T) {
+				if got := b.Has(tc.path); got != tc.want {
+					t.Errorf("Has(%q) = %v, want %v", tc.path, got, tc.want)
+				}
+			})
+		}
+	})
 
 	t.Run("should handle a nil bag", func(t *testing.T) {
 		if !Bag(nil).Has("") || Bag(nil).Has("a") {
@@ -119,29 +131,40 @@ func Test_Get(t *testing.T) {
 	nested := Bag{"k": "v", "n": nil}
 	b := Bag{"nested": nested, "a": Bag{"b": "nested b"}, "a.b": "dotted key", "": "empty key"}
 
-	if got := b.Get("nested.k"); got != "v" {
-		t.Errorf(`Get("nested.k") = %v`, got)
-	}
-	if got := b.Get("a.b"); got != "nested b" {
-		t.Errorf(`Get("a.b") = %v, want the nested value, not the dotted key`, got)
-	}
-	if got := b.Get("missing"); got != nil {
-		t.Errorf(`Get("missing") = %v, want nil`, got)
-	}
-	for _, path := range []string{"missing", "a..b", "nested.k.x"} {
-		if got := b.Get(path, "def", "ignored"); got != "def" {
-			t.Errorf("Get(%q, def) = %v, want the first default", path, got)
+	t.Run("should return the nested value, not the dotted key", func(t *testing.T) {
+		if got := b.Get("nested.k"); got != "v" {
+			t.Errorf(`Get("nested.k") = %v`, got)
 		}
-	}
-	if got := b.Get("nested.n", "def"); got != nil {
-		t.Errorf(`Get("nested.n", "def") = %v, want the stored nil`, got)
-	}
-	if !testutil.SamePointer(b.Get(""), b) || !testutil.SamePointer(b.Get("nested"), nested) {
-		t.Error("Get() copied a stored bag, or did not return the bag itself for the empty path")
-	}
-	if got, ok := Bag(nil).Get("").(Bag); !ok || got != nil {
-		t.Errorf(`Get("") on a nil bag = %#v, want a nil Bag`, got)
-	}
+		if got := b.Get("a.b"); got != "nested b" {
+			t.Errorf(`Get("a.b") = %v, want the nested value, not the dotted key`, got)
+		}
+	})
+
+	t.Run("should return nil, or the first default, for a missing value", func(t *testing.T) {
+		if got := b.Get("missing"); got != nil {
+			t.Errorf(`Get("missing") = %v, want nil`, got)
+		}
+		for _, path := range []string{"missing", "a..b", "nested.k.x"} {
+			if got := b.Get(path, "def", "ignored"); got != "def" {
+				t.Errorf("Get(%q, def) = %v, want the first default", path, got)
+			}
+		}
+	})
+
+	t.Run("should return a stored nil rather than the default", func(t *testing.T) {
+		if got := b.Get("nested.n", "def"); got != nil {
+			t.Errorf(`Get("nested.n", "def") = %v, want the stored nil`, got)
+		}
+	})
+
+	t.Run("should return the stored bags themselves, the bag for the empty path", func(t *testing.T) {
+		if !testutil.SamePointer(b.Get(""), b) || !testutil.SamePointer(b.Get("nested"), nested) {
+			t.Error("Get() copied a stored bag, or did not return the bag itself for the empty path")
+		}
+		if got, ok := Bag(nil).Get("").(Bag); !ok || got != nil {
+			t.Errorf(`Get("") on a nil bag = %#v, want a nil Bag`, got)
+		}
+	})
 }
 
 func Test_HasAndGet_Paths(t *testing.T) {
@@ -251,53 +274,76 @@ var otherValues = []any{
 }
 
 func Test_TypedGetters(t *testing.T) {
-	for _, g := range getterCases {
-		t.Run(g.name, func(t *testing.T) {
-			for name, b := range map[string]Bag{
-				"top level":           {"v": g.stored},
-				"in a Bag":            {"n": Bag{"v": g.stored}},
-				"in a map[string]any": {"n": map[string]any{"v": g.stored}},
-			} {
-				path := "n.v"
-				if name == "top level" {
-					path = "v"
+	t.Run("should return the stored value, at the top level or nested", func(t *testing.T) {
+		for _, g := range getterCases {
+			t.Run(g.name, func(t *testing.T) {
+				for _, tc := range []struct {
+					name string
+					bag  Bag
+					path string
+				}{
+					{"top level", Bag{"v": g.stored}, "v"},
+					{"in a Bag", Bag{"n": Bag{"v": g.stored}}, "n.v"},
+					{"in a map[string]any", Bag{"n": map[string]any{"v": g.stored}}, "n.v"},
+				} {
+					t.Run(tc.name, func(t *testing.T) {
+						if got := g.get(tc.bag, tc.path); got != g.stored {
+							t.Errorf("%s = %#v, want %#v", g.name, got, g.stored)
+						}
+						if got := g.getDef(tc.bag, tc.path); got != g.stored {
+							t.Errorf("%s with a default = %#v, want %#v", g.name, got, g.stored)
+						}
+					})
 				}
-				if got := g.get(b, path); got != g.stored {
-					t.Errorf("%s: %s = %#v, want %#v", name, g.name, got, g.stored)
-				}
-				if got := g.getDef(b, path); got != g.stored {
-					t.Errorf("%s: %s with a default = %#v, want %#v", name, g.name, got, g.stored)
-				}
-			}
+			})
+		}
+	})
 
-			b := Bag{"leaf": g.stored, "nil": nil, "y": map[any]any{"v": g.stored}}
-			for _, path := range []string{"missing", "missing.v", "leaf.v", "a..b", ".", "nil", "y.v"} {
-				if got := g.get(b, path); got != g.zero {
-					t.Errorf("%s(%q) = %#v, want the zero value", g.name, path, got)
+	t.Run("should return the zero value, or the first default, for a missing value", func(t *testing.T) {
+		for _, g := range getterCases {
+			t.Run(g.name, func(t *testing.T) {
+				b := Bag{"leaf": g.stored, "nil": nil, "y": map[any]any{"v": g.stored}}
+				for _, path := range []string{"missing", "missing.v", "leaf.v", "a..b", ".", "nil", "y.v"} {
+					if got := g.get(b, path); got != g.zero {
+						t.Errorf("%s(%q) = %#v, want the zero value", g.name, path, got)
+					}
+					if got := g.getDef(b, path); got != g.def {
+						t.Errorf("%s(%q, def) = %#v, want the first default", g.name, path, got)
+					}
 				}
-				if got := g.getDef(b, path); got != g.def {
-					t.Errorf("%s(%q, def) = %#v, want the first default", g.name, path, got)
-				}
-			}
-			if g.get(Bag(nil), "v") != g.zero || g.getDef(Bag(nil), "v") != g.def {
-				t.Errorf("%s on a nil bag did not return the zero value or the default", g.name)
-			}
+			})
+		}
+	})
 
-			storedType := fmt.Sprintf("%T", g.stored)
-			for _, other := range otherValues {
-				if fmt.Sprintf("%T", other) == storedType {
-					continue
+	t.Run("should return the zero value, or the first default, on a nil bag", func(t *testing.T) {
+		for _, g := range getterCases {
+			t.Run(g.name, func(t *testing.T) {
+				if g.get(Bag(nil), "v") != g.zero || g.getDef(Bag(nil), "v") != g.def {
+					t.Errorf("%s on a nil bag did not return the zero value or the default", g.name)
 				}
-				b := Bag{"v": other}
-				if got := g.get(b, "v"); got != g.zero {
-					t.Errorf("%s converted %T(%v) to %#v", g.name, other, other, got)
+			})
+		}
+	})
+
+	t.Run("should not convert a value of another type", func(t *testing.T) {
+		for _, g := range getterCases {
+			t.Run(g.name, func(t *testing.T) {
+				storedType := fmt.Sprintf("%T", g.stored)
+				for _, other := range otherValues {
+					if fmt.Sprintf("%T", other) == storedType {
+						continue
+					}
+					b := Bag{"v": other}
+					if got := g.get(b, "v"); got != g.zero {
+						t.Errorf("%s converted %T(%v) to %#v", g.name, other, other, got)
+					}
+					if got := g.getDef(b, "v"); got != g.def {
+						t.Errorf("%s with a default converted %T(%v) to %#v", g.name, other, other, got)
+					}
 				}
-				if got := g.getDef(b, "v"); got != g.def {
-					t.Errorf("%s with a default converted %T(%v) to %#v", g.name, other, other, got)
-				}
-			}
-		})
-	}
+			})
+		}
+	})
 
 	t.Run("should treat rune and byte as their aliases", func(t *testing.T) {
 		b := Bag{"r": 'x', "i": int32(65), "by": byte(1)}
@@ -495,27 +541,38 @@ func Test_Slice(t *testing.T) {
 		"anys": anys, "strs": []string{"a", "b"}, "ints": []int{1}, "nilAnys": []any(nil),
 		"nilStrs": []string(nil), "emptyStrs": []string{}, "leaf": 1,
 	}
-	if got := b.Slice("anys"); !testutil.SamePointer(got, anys) {
-		t.Error("Slice() copied the stored []any")
-	}
-	got := b.Slice("strs")
-	testutil.Equal(t, "Slice(strs)", got, []any{"a", "b"})
-	got[0] = "changed"
-	if b["strs"].([]string)[0] != "a" {
-		t.Error("changing the converted slice changed the bag")
-	}
-	testutil.Equal(t, "Slice(emptyStrs)", b.Slice("emptyStrs"), []any{})
-	for _, path := range []string{"nilAnys", "nilStrs"} {
-		if got := b.Slice(path, []any{"d"}); got != nil {
-			t.Errorf("Slice(%q) = %#v, want the stored nil", path, got)
+	t.Run("should return a stored []any without copying it", func(t *testing.T) {
+		if got := b.Slice("anys"); !testutil.SamePointer(got, anys) {
+			t.Error("Slice() copied the stored []any")
 		}
-	}
-	for _, path := range []string{"ints", "leaf", "missing", "leaf.x", "a..b"} {
-		if got := b.Slice(path); got != nil {
-			t.Errorf("Slice(%q) = %#v, want nil", path, got)
+	})
+
+	t.Run("should convert a stored []string into a new []any", func(t *testing.T) {
+		got := b.Slice("strs")
+		testutil.Equal(t, "Slice(strs)", got, []any{"a", "b"})
+		got[0] = "changed"
+		if b["strs"].([]string)[0] != "a" {
+			t.Error("changing the converted slice changed the bag")
 		}
-		testutil.Equal(t, "Slice(def)", b.Slice(path, []any{"d"}, []any{"x"}), []any{"d"})
-	}
+		testutil.Equal(t, "Slice(emptyStrs)", b.Slice("emptyStrs"), []any{})
+	})
+
+	t.Run("should return a stored nil slice rather than the default", func(t *testing.T) {
+		for _, path := range []string{"nilAnys", "nilStrs"} {
+			if got := b.Slice(path, []any{"d"}); got != nil {
+				t.Errorf("Slice(%q) = %#v, want the stored nil", path, got)
+			}
+		}
+	})
+
+	t.Run("should return nil, or the first default, for a missing or other value", func(t *testing.T) {
+		for _, path := range []string{"ints", "leaf", "missing", "leaf.x", "a..b"} {
+			if got := b.Slice(path); got != nil {
+				t.Errorf("Slice(%q) = %#v, want nil", path, got)
+			}
+			testutil.Equal(t, "Slice(def)", b.Slice(path, []any{"d"}, []any{"x"}), []any{"d"})
+		}
+	})
 }
 
 func Test_StringSlice(t *testing.T) {
@@ -524,27 +581,38 @@ func Test_StringSlice(t *testing.T) {
 		"strs": strs, "anys": []any{"a", "b"}, "mixed": []any{"a", 1}, "withNil": []any{"a", nil},
 		"empty": []any{}, "ints": []int{1}, "nilStrs": []string(nil), "nilAnys": []any(nil), "leaf": "a",
 	}
-	if got := b.StringSlice("strs"); !testutil.SamePointer(got, strs) {
-		t.Error("StringSlice() copied the stored []string")
-	}
-	got := b.StringSlice("anys")
-	testutil.Equal(t, "StringSlice(anys)", got, []string{"a", "b"})
-	got[0] = "changed"
-	if b["anys"].([]any)[0] != "a" {
-		t.Error("changing the converted slice changed the bag")
-	}
-	testutil.Equal(t, "StringSlice(empty)", b.StringSlice("empty"), []string{})
-	for _, path := range []string{"nilStrs", "nilAnys"} {
-		if got := b.StringSlice(path, []string{"d"}); got != nil {
-			t.Errorf("StringSlice(%q) = %#v, want the stored nil", path, got)
+	t.Run("should return a stored []string without copying it", func(t *testing.T) {
+		if got := b.StringSlice("strs"); !testutil.SamePointer(got, strs) {
+			t.Error("StringSlice() copied the stored []string")
 		}
-	}
-	for _, path := range []string{"mixed", "withNil", "ints", "leaf", "missing", "leaf.x", "a..b"} {
-		if got := b.StringSlice(path); got != nil {
-			t.Errorf("StringSlice(%q) = %#v, want nil", path, got)
+	})
+
+	t.Run("should convert a stored []any of strings into a new []string", func(t *testing.T) {
+		got := b.StringSlice("anys")
+		testutil.Equal(t, "StringSlice(anys)", got, []string{"a", "b"})
+		got[0] = "changed"
+		if b["anys"].([]any)[0] != "a" {
+			t.Error("changing the converted slice changed the bag")
 		}
-		testutil.Equal(t, "StringSlice(def)", b.StringSlice(path, []string{"d"}, []string{"x"}), []string{"d"})
-	}
+		testutil.Equal(t, "StringSlice(empty)", b.StringSlice("empty"), []string{})
+	})
+
+	t.Run("should return a stored nil slice rather than the default", func(t *testing.T) {
+		for _, path := range []string{"nilStrs", "nilAnys"} {
+			if got := b.StringSlice(path, []string{"d"}); got != nil {
+				t.Errorf("StringSlice(%q) = %#v, want the stored nil", path, got)
+			}
+		}
+	})
+
+	t.Run("should return nil, or the first default, for a missing or other value", func(t *testing.T) {
+		for _, path := range []string{"mixed", "withNil", "ints", "leaf", "missing", "leaf.x", "a..b"} {
+			if got := b.StringSlice(path); got != nil {
+				t.Errorf("StringSlice(%q) = %#v, want nil", path, got)
+			}
+			testutil.Equal(t, "StringSlice(def)", b.StringSlice(path, []string{"d"}, []string{"x"}), []string{"d"})
+		}
+	})
 }
 
 func Test_Slices_EdgeCases(t *testing.T) {
@@ -611,31 +679,42 @@ func Test_BagGetter(t *testing.T) {
 		"nested": nested, "m": m, "y": map[any]any{"k": "v"}, "leaf": 1,
 		"nilBag": Bag(nil), "nilMap": map[string]any(nil),
 	}
-	if !testutil.SamePointer(b.Bag("nested"), nested) || !testutil.SamePointer(b.Bag(""), b) {
-		t.Error("Bag() copied a stored bag, or did not return the bag itself for the empty path")
-	}
-	got := b.Bag("m")
-	if !testutil.SamePointer(got, m) {
-		t.Fatal(`Bag("m") copied the map[string]any`)
-	}
-	testutil.NoError(t, got.Set("new", 1))
-	if m["new"] != 1 {
-		t.Error("a change through the result is not visible in the map[string]any")
-	}
-	for _, path := range []string{"nilBag", "nilMap"} {
-		if got := b.Bag(path, Bag{"d": 1}); got != nil {
-			t.Errorf("Bag(%q) = %#v, want the stored nil", path, got)
+	t.Run("should return the stored bags themselves, the bag for the empty path", func(t *testing.T) {
+		if !testutil.SamePointer(b.Bag("nested"), nested) || !testutil.SamePointer(b.Bag(""), b) {
+			t.Error("Bag() copied a stored bag, or did not return the bag itself for the empty path")
 		}
-	}
-	def := Bag{"d": 1}
-	for _, path := range []string{"y", "leaf", "missing", "leaf.x", "a..b"} {
-		if got := b.Bag(path); got != nil {
-			t.Errorf("Bag(%q) = %#v, want nil", path, got)
+	})
+
+	t.Run("should return a Bag sharing a stored map[string]any", func(t *testing.T) {
+		got := b.Bag("m")
+		if !testutil.SamePointer(got, m) {
+			t.Fatal(`Bag("m") copied the map[string]any`)
 		}
-		if got := b.Bag(path, def, Bag{"x": 1}); !testutil.SamePointer(got, def) {
-			t.Errorf("Bag(%q, def) = %#v, want the first default", path, got)
+		testutil.NoError(t, got.Set("new", 1))
+		if m["new"] != 1 {
+			t.Error("a change through the result is not visible in the map[string]any")
 		}
-	}
+	})
+
+	t.Run("should return a stored nil bag rather than the default", func(t *testing.T) {
+		for _, path := range []string{"nilBag", "nilMap"} {
+			if got := b.Bag(path, Bag{"d": 1}); got != nil {
+				t.Errorf("Bag(%q) = %#v, want the stored nil", path, got)
+			}
+		}
+	})
+
+	t.Run("should return nil, or the first default, for a missing or other value", func(t *testing.T) {
+		def := Bag{"d": 1}
+		for _, path := range []string{"y", "leaf", "missing", "leaf.x", "a..b"} {
+			if got := b.Bag(path); got != nil {
+				t.Errorf("Bag(%q) = %#v, want nil", path, got)
+			}
+			if got := b.Bag(path, def, Bag{"x": 1}); !testutil.SamePointer(got, def) {
+				t.Errorf("Bag(%q, def) = %#v, want the first default", path, got)
+			}
+		}
+	})
 }
 
 func Test_BagGetter_EdgeCases(t *testing.T) {
@@ -717,10 +796,19 @@ func Test_Set(t *testing.T) {
 	})
 
 	t.Run("should replace empty slots on the path", func(t *testing.T) {
-		for name, slot := range map[string]any{"nil": nil, "nil Bag": Bag(nil), "nil map": map[string]any(nil)} {
-			b := Bag{"a": slot}
-			testutil.NoError(t, b.Set("a.b.c", 1))
-			testutil.Equal(t, name, b, Bag{"a": Bag{"b": Bag{"c": 1}}})
+		for _, tc := range []struct {
+			name string
+			slot any
+		}{
+			{"nil", nil},
+			{"nil Bag", Bag(nil)},
+			{"nil map", map[string]any(nil)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				b := Bag{"a": tc.slot}
+				testutil.NoError(t, b.Set("a.b.c", 1))
+				testutil.Equal(t, "bag", b, Bag{"a": Bag{"b": Bag{"c": 1}}})
+			})
 		}
 	})
 
@@ -753,15 +841,20 @@ func Test_Set(t *testing.T) {
 	})
 
 	t.Run("should fail, unchanged, on a segment holding a value that is not a bag", func(t *testing.T) {
-		b := Bag{"a": Bag{"b": 1}, "y": map[any]any{"k": 1}, "nilY": map[any]any(nil)}
-		before := b.Clone()
-		for _, tc := range []struct{ path, segment string }{
-			{"a.b.c", "a.b"}, {"a.b.c.d", "a.b"}, {"y.k", "y"}, {"nilY.k", "nilY"},
+		for _, tc := range []struct{ name, path, segment string }{
+			{"a leaf below a bag", "a.b.c", "a.b"},
+			{"a leaf deep below a bag", "a.b.c.d", "a.b"},
+			{"a map[any]any", "y.k", "y"},
+			{"a nil map[any]any", "nilY.k", "nilY"},
 		} {
-			testutil.Error(t, b.Set(tc.path, 1), container.ErrPathConflict,
-				"unable to set bag value: path conflict", map[string]any{"path": tc.path, "segment": tc.segment})
+			t.Run(tc.name, func(t *testing.T) {
+				b := Bag{"a": Bag{"b": 1}, "y": map[any]any{"k": 1}, "nilY": map[any]any(nil)}
+				before := b.Clone()
+				testutil.Error(t, b.Set(tc.path, 1), container.ErrPathConflict,
+					"unable to set bag value: path conflict", map[string]any{"path": tc.path, "segment": tc.segment})
+				testutil.Equal(t, "bag", b, before)
+			})
 		}
-		testutil.Equal(t, "bag", b, before)
 	})
 
 	t.Run("should report as conflicts every intermediate value that is not a bag", func(t *testing.T) {
@@ -945,11 +1038,20 @@ func Test_Merge(t *testing.T) {
 		got, err := Bag(nil).Merge("a", Bag{"k": 1})
 		testutil.NoError(t, err)
 		testutil.Equal(t, "bag", got, Bag{"a": Bag{"k": 1}})
-		for path, src := range map[string]flam.IBag{"a..b": nil, "a": Bag{"x..y": 1}} {
-			got, err = Bag(nil).Merge(path, src)
-			if err == nil || got.(Bag) != nil {
-				t.Errorf("Merge() on a nil receiver failing = (%#v, %v), want the nil bag and an error", got, err)
-			}
+		for _, tc := range []struct {
+			name string
+			path string
+			src  flam.IBag
+		}{
+			{"invalid path", "a..b", nil},
+			{"invalid key", "a", Bag{"x..y": 1}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, err := Bag(nil).Merge(tc.path, tc.src)
+				if err == nil || got.(Bag) != nil {
+					t.Errorf("Merge() on a nil receiver failing = (%#v, %v), want the nil bag and an error", got, err)
+				}
+			})
 		}
 	})
 
@@ -966,20 +1068,32 @@ func Test_Merge(t *testing.T) {
 	})
 
 	t.Run("should replace destination empty slots", func(t *testing.T) {
-		for name, slot := range map[string]any{"nil": nil, "nil Bag": Bag(nil), "nil map": map[string]any(nil)} {
-			for _, tc := range []struct {
-				path string
-				src  Bag
-				want Bag
-			}{
-				{"a", Bag{"b": 1}, Bag{"a": Bag{"b": 1}}},
-				{"a.b", Bag{"c": 1}, Bag{"a": Bag{"b": Bag{"c": 1}}}},
-				{"", Bag{"a": Bag{"b": 1}}, Bag{"a": Bag{"b": 1}}},
-			} {
-				got, err := Bag{"a": slot}.Merge(tc.path, tc.src)
-				testutil.NoError(t, err)
-				testutil.Equal(t, name+" at "+tc.path, got, tc.want)
-			}
+		for _, slot := range []struct {
+			name string
+			slot any
+		}{
+			{"nil", nil},
+			{"nil Bag", Bag(nil)},
+			{"nil map", map[string]any(nil)},
+		} {
+			t.Run(slot.name, func(t *testing.T) {
+				for _, tc := range []struct {
+					name string
+					path string
+					src  Bag
+					want Bag
+				}{
+					{"at the slot", "a", Bag{"b": 1}, Bag{"a": Bag{"b": 1}}},
+					{"below the slot", "a.b", Bag{"c": 1}, Bag{"a": Bag{"b": Bag{"c": 1}}}},
+					{"at the root", "", Bag{"a": Bag{"b": 1}}, Bag{"a": Bag{"b": 1}}},
+				} {
+					t.Run(tc.name, func(t *testing.T) {
+						got, err := Bag{"a": slot.slot}.Merge(tc.path, tc.src)
+						testutil.NoError(t, err)
+						testutil.Equal(t, "bag", got, tc.want)
+					})
+				}
+			})
 		}
 	})
 
@@ -1008,22 +1122,26 @@ func Test_Merge(t *testing.T) {
 
 	t.Run("should expand dotted keys, in sorted order, the last one winning", func(t *testing.T) {
 		tests := []struct {
+			name      string
 			src, want Bag
 		}{
-			{Bag{"server.port": 8080, "server": Bag{"host": "h"}, "db": Bag{"primary.port": 1}},
+			{"dotted keys at several levels",
+				Bag{"server.port": 8080, "server": Bag{"host": "h"}, "db": Bag{"primary.port": 1}},
 				Bag{"server": Bag{"port": 8080, "host": "h"}, "db": Bag{"primary": Bag{"port": 1}}}},
-			{Bag{"a": 1, "a.b": 2}, Bag{"a": Bag{"b": 2}}},
-			{Bag{"a.b": 1, "a": Bag{"b": 2}}, Bag{"a": Bag{"b": 1}}},
-			{Bag{"a.b": Bag{"x": 1}, "a": Bag{"b": Bag{"y": 2}}}, Bag{"a": Bag{"b": Bag{"x": 1, "y": 2}}}},
-			{Bag{"a.b.c": Bag{"x": 1}, "a": Bag{"b.c.y": 2}}, Bag{"a": Bag{"b": Bag{"c": Bag{"x": 1, "y": 2}}}}},
-			{Bag{"a": nil, "a.b": 2}, Bag{"a": Bag{"b": 2}}},
+			{"dotted key replacing a leaf", Bag{"a": 1, "a.b": 2}, Bag{"a": Bag{"b": 2}}},
+			{"dotted key winning over a nested key", Bag{"a.b": 1, "a": Bag{"b": 2}}, Bag{"a": Bag{"b": 1}}},
+			{"dotted and nested bags merged", Bag{"a.b": Bag{"x": 1}, "a": Bag{"b": Bag{"y": 2}}}, Bag{"a": Bag{"b": Bag{"x": 1, "y": 2}}}},
+			{"dotted keys on both sides", Bag{"a.b.c": Bag{"x": 1}, "a": Bag{"b.c.y": 2}}, Bag{"a": Bag{"b": Bag{"c": Bag{"x": 1, "y": 2}}}}},
+			{"dotted key replacing a nil", Bag{"a": nil, "a.b": 2}, Bag{"a": Bag{"b": 2}}},
 		}
 		for _, tc := range tests {
-			for range 20 { // map order must not matter
-				got, err := Bag{}.Merge("", tc.src)
-				testutil.NoError(t, err)
-				testutil.Equal(t, fmt.Sprint(tc.src), got, tc.want)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				for range 20 { // map order must not matter
+					got, err := Bag{}.Merge("", tc.src)
+					testutil.NoError(t, err)
+					testutil.Equal(t, fmt.Sprint(tc.src), got, tc.want)
+				}
+			})
 		}
 	})
 
@@ -1047,31 +1165,46 @@ func Test_Merge(t *testing.T) {
 
 	t.Run("should fail, unchanged, on invalid keys", func(t *testing.T) {
 		for _, tc := range []struct {
-			src Bag
-			key string
+			name string
+			src  Bag
+			key  string
 		}{
-			{Bag{"": 1}, ""}, {Bag{".a": 1}, ".a"}, {Bag{"n": Bag{"": 1}}, "n."},
-			{Bag{"n": Bag{"a..b": 1}}, "n.a..b"}, {Bag{"n.m": map[string]any{"a.": 1}}, "n.m.a."},
-			{Bag{"y": map[any]any{emptyKey{}: 1}}, "y."},
+			{"empty key", Bag{"": 1}, ""},
+			{"leading separator", Bag{".a": 1}, ".a"},
+			{"nested empty key", Bag{"n": Bag{"": 1}}, "n."},
+			{"nested empty segment", Bag{"n": Bag{"a..b": 1}}, "n.a..b"},
+			{"trailing separator below a dotted key", Bag{"n.m": map[string]any{"a.": 1}}, "n.m.a."},
+			{"map[any]any key printing empty", Bag{"y": map[any]any{emptyKey{}: 1}}, "y."},
 		} {
-			b := Bag{"keep": 1}
-			_, err := b.Merge("", tc.src)
-			testutil.Error(t, err, container.ErrInvalidPath, "unable to merge bag: invalid path",
-				map[string]any{"path": "", "key": tc.key})
-			testutil.Equal(t, "bag", b, Bag{"keep": 1})
+			t.Run(tc.name, func(t *testing.T) {
+				b := Bag{"keep": 1}
+				_, err := b.Merge("", tc.src)
+				testutil.Error(t, err, container.ErrInvalidPath, "unable to merge bag: invalid path",
+					map[string]any{"path": "", "key": tc.key})
+				testutil.Equal(t, "bag", b, Bag{"keep": 1})
+			})
 		}
 	})
 
-	t.Run("should fail, unchanged, on path conflicts and invalid paths", func(t *testing.T) {
-		for _, tc := range []struct{ path, segment string }{
-			{"a", "a"}, {"a.b", "a"}, {"a.b.c", "a"}, {"y", "y"}, {"y.k", "y"},
+	t.Run("should fail, unchanged, on path conflicts", func(t *testing.T) {
+		for _, tc := range []struct{ name, path, segment string }{
+			{"a leaf at the path", "a", "a"},
+			{"a leaf above the path", "a.b", "a"},
+			{"a leaf far above the path", "a.b.c", "a"},
+			{"a map[any]any at the path", "y", "y"},
+			{"a map[any]any above the path", "y.k", "y"},
 		} {
-			b := Bag{"a": 1, "y": map[any]any{"k": 1}}
-			_, err := b.Merge(tc.path, Bag{"n": 1})
-			testutil.Error(t, err, container.ErrPathConflict, "unable to merge bag: path conflict",
-				map[string]any{"path": tc.path, "segment": tc.segment})
-			testutil.Equal(t, "bag", b, Bag{"a": 1, "y": map[any]any{"k": 1}})
+			t.Run(tc.name, func(t *testing.T) {
+				b := Bag{"a": 1, "y": map[any]any{"k": 1}}
+				_, err := b.Merge(tc.path, Bag{"n": 1})
+				testutil.Error(t, err, container.ErrPathConflict, "unable to merge bag: path conflict",
+					map[string]any{"path": tc.path, "segment": tc.segment})
+				testutil.Equal(t, "bag", b, Bag{"a": 1, "y": map[any]any{"k": 1}})
+			})
 		}
+	})
+
+	t.Run("should fail on invalid paths", func(t *testing.T) {
 		for _, path := range []string{"a..b", ".a", "a.", "."} {
 			_, err := Bag{}.Merge(path, Bag{"n": 1})
 			testutil.Error(t, err, container.ErrInvalidPath, "unable to merge bag: invalid path",
@@ -1081,32 +1214,40 @@ func Test_Merge(t *testing.T) {
 
 	t.Run("should report errors in a fixed order", func(t *testing.T) {
 		for _, tc := range []struct {
+			name     string
 			path     string
 			src      Bag
 			sentinel error
 			ctx      map[string]any
 		}{
-			{"a..b", Bag{"": 1}, container.ErrInvalidPath, map[string]any{"path": "a..b"}},
-			{"leaf", Bag{"": 1}, container.ErrInvalidPath, map[string]any{"path": "leaf", "key": ""}},
-			{"", Bag{"b..c": 1, "a..b": 2, "c.": 3}, container.ErrInvalidPath, map[string]any{"path": "", "key": "a..b"}},
+			{"invalid path before invalid key", "a..b", Bag{"": 1}, container.ErrInvalidPath, map[string]any{"path": "a..b"}},
+			{"invalid key before path conflict", "leaf", Bag{"": 1}, container.ErrInvalidPath, map[string]any{"path": "leaf", "key": ""}},
+			{"first invalid key in key order", "", Bag{"b..c": 1, "a..b": 2, "c.": 3}, container.ErrInvalidPath, map[string]any{"path": "", "key": "a..b"}},
 		} {
-			for range 20 {
-				_, err := Bag{"leaf": 1}.Merge(tc.path, tc.src)
-				testutil.Error(t, err, tc.sentinel, "unable to merge bag: "+tc.sentinel.Error(), tc.ctx)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				for range 20 {
+					_, err := Bag{"leaf": 1}.Merge(tc.path, tc.src)
+					testutil.Error(t, err, tc.sentinel, "unable to merge bag: "+tc.sentinel.Error(), tc.ctx)
+				}
+			})
 		}
 	})
 
-	t.Run("should copy src, sharing the values of other types", func(t *testing.T) {
+	t.Run("should copy src at any depth, sharing pointers, arrays and structs", func(t *testing.T) {
 		nested, inner, y := Bag{"k": "v"}, map[string]any{"k": "v"}, map[any]any{"k": "v"}
 		anys, strs := []any{"v", Bag{"k": "v"}}, []string{"v"}
 		ptr, ints, bags := &struct{}{}, []int{1}, []Bag{{"k": "v"}}
-		src := Bag{"nested": nested, "inner": inner, "y": y, "anys": anys, "strs": strs, "p": ptr, "ints": ints, "bags": bags}
+		array := [1]map[string]any{{"k": "v"}}
+		src := Bag{
+			"nested": nested, "inner": inner, "y": y, "anys": anys, "strs": strs, "p": ptr, "ints": ints,
+			"bags": bags, "array": array,
+		}
 		got, err := Bag{}.Merge("", src)
 		testutil.NoError(t, err)
 
 		nested["k"], inner["k"], y["k"] = "changed", "changed", "changed"
 		anys[0], anys[1].(Bag)["k"], strs[0] = "changed", "changed", "changed"
+		ints[0], bags[0]["k"], array[0]["k"] = 2, "changed", "changed"
 		src["added"] = 1
 
 		testutil.Equal(t, "nested", got.(Bag)["nested"], Bag{"k": "v"})
@@ -1114,8 +1255,11 @@ func Test_Merge(t *testing.T) {
 		testutil.Equal(t, "y", got.(Bag)["y"], Bag{"k": "v"})
 		testutil.Equal(t, "anys", got.(Bag)["anys"], []any{"v", Bag{"k": "v"}})
 		testutil.Equal(t, "strs", got.(Bag)["strs"], []string{"v"})
-		if got.(Bag)["p"] != any(ptr) || !testutil.SamePointer(got.(Bag)["ints"], ints) || !testutil.SamePointer(got.(Bag)["bags"], bags) {
-			t.Error("Merge() copied a value of a type it does not copy")
+		testutil.Equal(t, "ints", got.(Bag)["ints"], []int{1})
+		testutil.Equal(t, "bags", got.(Bag)["bags"], []Bag{{"k": "v"}})
+		testutil.Equal(t, "array", got.(Bag)["array"].([1]map[string]any)[0]["k"], "changed")
+		if got.(Bag)["p"] != any(ptr) {
+			t.Error("Merge() copied a pointer")
 		}
 		if _, added := got.(Bag)["added"]; added {
 			t.Error("a key added to src after Merge reached the bag")
@@ -1253,17 +1397,20 @@ func Test_Merge_EdgeCases(t *testing.T) {
 
 	t.Run("should report the full key path of an invalid key nested in converted bags", func(t *testing.T) {
 		for _, tc := range []struct {
-			src Bag
-			key string
+			name string
+			src  Bag
+			key  string
 		}{
-			{Bag{"m": map[string]any{"y": map[any]any{"a..b": 1}}}, "m.y.a..b"},
-			{Bag{"y": map[any]any{"z": map[any]any{"": 1}}}, "y.z."},
-			{Bag{".": 1}, "."},
-			{Bag{"a.b": Bag{"c.": 1}}, "a.b.c."},
+			{"map[any]any in a map[string]any", Bag{"m": map[string]any{"y": map[any]any{"a..b": 1}}}, "m.y.a..b"},
+			{"map[any]any in a map[any]any", Bag{"y": map[any]any{"z": map[any]any{"": 1}}}, "y.z."},
+			{"separator alone", Bag{".": 1}, "."},
+			{"below a dotted key", Bag{"a.b": Bag{"c.": 1}}, "a.b.c."},
 		} {
-			_, err := Bag{}.Merge("", tc.src)
-			testutil.Error(t, err, container.ErrInvalidPath, "unable to merge bag: invalid path",
-				map[string]any{"path": "", "key": tc.key})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := Bag{}.Merge("", tc.src)
+				testutil.Error(t, err, container.ErrInvalidPath, "unable to merge bag: invalid path",
+					map[string]any{"path": "", "key": tc.key})
+			})
 		}
 	})
 
@@ -1331,13 +1478,26 @@ func Test_Clone(t *testing.T) {
 		testutil.Equal(t, "clone", c, newOriginal())
 	})
 
-	t.Run("should share values of other types", func(t *testing.T) {
+	t.Run("should copy the maps and slices of any type, sharing pointers, arrays and structs", func(t *testing.T) {
 		ptr, ints, strMap := &struct{}{}, []int{1}, map[string]string{"k": "v"}
 		y, bags, maps := map[any]any{"k": "v"}, []Bag{{"k": "v"}}, []map[string]any{{"k": "v"}}
-		c := Bag{"p": ptr, "ints": ints, "strMap": strMap, "y": y, "bags": bags, "maps": maps}.Clone()
-		if c.(Bag)["p"] != any(ptr) || !testutil.SamePointer(c.(Bag)["ints"], ints) || !testutil.SamePointer(c.(Bag)["strMap"], strMap) ||
-			!testutil.SamePointer(c.(Bag)["y"], y) || !testutil.SamePointer(c.(Bag)["bags"], bags) || !testutil.SamePointer(c.(Bag)["maps"], maps) {
-			t.Error("Clone() copied a value of a type it does not copy")
+		array, holder := [1]map[string]any{{"k": "v"}}, struct{ M map[string]any }{M: map[string]any{"k": "v"}}
+		c := Bag{
+			"p": ptr, "ints": ints, "strMap": strMap, "y": y, "bags": bags, "maps": maps, "array": array, "struct": holder,
+		}.Clone().(Bag)
+
+		ints[0], strMap["k"], y["k"] = 2, "changed", "changed"
+		bags[0]["k"], maps[0]["k"], array[0]["k"], holder.M["k"] = "changed", "changed", "changed", "changed"
+
+		testutil.Equal(t, "ints", c["ints"], []int{1})
+		testutil.Equal(t, "strMap", c["strMap"], map[string]string{"k": "v"})
+		testutil.Equal(t, "y", c["y"], map[any]any{"k": "v"})
+		testutil.Equal(t, "bags", c["bags"], []Bag{{"k": "v"}})
+		testutil.Equal(t, "maps", c["maps"], []map[string]any{{"k": "v"}})
+		testutil.Equal(t, "array", c["array"].([1]map[string]any)[0]["k"], "changed")
+		testutil.Equal(t, "struct", c["struct"].(struct{ M map[string]any }).M["k"], "changed")
+		if c["p"] != any(ptr) {
+			t.Error("Clone() copied a pointer")
 		}
 	})
 
@@ -1369,13 +1529,13 @@ func Test_Clone(t *testing.T) {
 		}
 	})
 
-	t.Run("should share named map and slice types", func(t *testing.T) {
+	t.Run("should copy named map and slice types, keeping their type", func(t *testing.T) {
 		named, anys, strs := namedMap{"k": "v"}, namedAnySlice{"v"}, namedStringSlice{"v"}
 		c := Bag{"named": named, "anys": anys, "strs": strs}.Clone().(Bag)
-		if !testutil.SamePointer(c["named"], named) || !testutil.SamePointer(c["anys"], anys) ||
-			!testutil.SamePointer(c["strs"], strs) {
-			t.Error("Clone() copied a named container type")
-		}
+		named["k"], anys[0], strs[0] = "changed", "changed", "changed"
+		testutil.Equal(t, "named", c["named"], namedMap{"k": "v"})
+		testutil.Equal(t, "anys", c["anys"], namedAnySlice{"v"})
+		testutil.Equal(t, "strs", c["strs"], namedStringSlice{"v"})
 	})
 
 	t.Run("should copy containers nested in slices and maps at any depth", func(t *testing.T) {
@@ -1501,32 +1661,36 @@ func Test_All(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func Test_LookupAllocations(t *testing.T) {
-	b := Bag{"a": Bag{"b": map[string]any{"c": 1}}}
-	for _, path := range []string{"", "a", "a.b.c", "a.missing", "a..b"} {
-		if allocs := testing.AllocsPerRun(100, func() { _ = b.Has(path) }); allocs != 0 {
-			t.Errorf("Has(%q) allocated %v times per call, want 0", path, allocs)
+	t.Run("should look a path up without allocating", func(t *testing.T) {
+		b := Bag{"a": Bag{"b": map[string]any{"c": 1}}}
+		for _, path := range []string{"", "a", "a.b.c", "a.missing", "a..b"} {
+			if allocs := testing.AllocsPerRun(100, func() { _ = b.Has(path) }); allocs != 0 {
+				t.Errorf("Has(%q) allocated %v times per call, want 0", path, allocs)
+			}
 		}
-	}
+	})
 }
 
 func Test_ConcurrentReads(t *testing.T) {
-	b := Bag{"a": Bag{"b": 1}, "s": []any{"x"}, "m": map[string]any{"k": "v"}}
-	before := b.Clone()
-	var wg sync.WaitGroup
-	for range 32 {
-		wg.Go(func() {
-			if b.Int("a.b") != 1 || b.String("m.k") != "v" || !b.Has("s") {
-				t.Error("a concurrent read returned a wrong value")
-			}
-			_, _ = b.Get("m"), b.Slice("s")
-			_ = b.Clone()
-			if _, err := (Bag{}).Merge("", b); err != nil {
-				t.Errorf("concurrent Merge() from the bag failed: %v", err)
-			}
-		})
-	}
-	wg.Wait()
-	testutil.Equal(t, "bag", b, before)
+	t.Run("should be safe for concurrent reads, leaving the bag unchanged", func(t *testing.T) {
+		b := Bag{"a": Bag{"b": 1}, "s": []any{"x"}, "m": map[string]any{"k": "v"}}
+		before := b.Clone()
+		var wg sync.WaitGroup
+		for range 32 {
+			wg.Go(func() {
+				if b.Int("a.b") != 1 || b.String("m.k") != "v" || !b.Has("s") {
+					t.Error("a concurrent read returned a wrong value")
+				}
+				_, _ = b.Get("m"), b.Slice("s")
+				_ = b.Clone()
+				if _, err := (Bag{}).Merge("", b); err != nil {
+					t.Errorf("concurrent Merge() from the bag failed: %v", err)
+				}
+			})
+		}
+		wg.Wait()
+		testutil.Equal(t, "bag", b, before)
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -1560,15 +1724,21 @@ func Test_IBagResults(t *testing.T) {
 
 	t.Run("should return Bag values", func(t *testing.T) {
 		b := Bag{"m": map[string]any{"k": 1}}
-		for name, got := range map[string]flam.IBag{"Bag": b.Bag("m"), "Clone": b.Clone()} {
-			if _, ok := got.(Bag); !ok {
-				t.Errorf("%s() holds a %T, want a Bag", name, got)
-			}
-		}
-		got, err := b.Merge("", nil)
+		merged, err := b.Merge("", nil)
 		testutil.NoError(t, err)
-		if _, ok := got.(Bag); !ok {
-			t.Errorf("Merge() holds a %T, want a Bag", got)
+		for _, tc := range []struct {
+			name string
+			got  flam.IBag
+		}{
+			{"Bag", b.Bag("m")},
+			{"Clone", b.Clone()},
+			{"Merge", merged},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if _, ok := tc.got.(Bag); !ok {
+					t.Errorf("%s() holds a %T, want a Bag", tc.name, tc.got)
+				}
+			})
 		}
 	})
 
@@ -1586,26 +1756,32 @@ func Test_IBagResults(t *testing.T) {
 	})
 
 	t.Run("should merge another flam.IBag implementation through Get", func(t *testing.T) {
-		for name, whole := range map[string]any{
-			"Bag":            Bag{"x.y": 1},
-			"map[string]any": map[string]any{"x.y": 1},
+		for _, tc := range []struct {
+			name  string
+			whole any
+			want  Bag
+		}{
+			{"Bag", Bag{"x.y": 1}, Bag{"keep": 1, "x": Bag{"y": 1}}},
+			{"map[string]any", map[string]any{"x.y": 1}, Bag{"keep": 1, "x": Bag{"y": 1}}},
+			{"nil Bag", Bag(nil), Bag{"keep": 1}},
 		} {
-			got, err := Bag{"keep": 1}.Merge("", foreignBag{whole: whole})
-			testutil.NoError(t, err)
-			testutil.Equal(t, name, got, Bag{"keep": 1, "x": Bag{"y": 1}})
+			t.Run(tc.name, func(t *testing.T) {
+				got, err := Bag{"keep": 1}.Merge("", foreignBag{whole: tc.whole})
+				testutil.NoError(t, err)
+				testutil.Equal(t, "bag", got, tc.want)
+			})
 		}
-		got, err := Bag{"keep": 1}.Merge("", foreignBag{whole: Bag(nil)})
-		testutil.NoError(t, err)
-		testutil.Equal(t, "nil Bag", got, Bag{"keep": 1})
 	})
 
 	t.Run("should fail, unchanged, on an unsupported flam.IBag implementation", func(t *testing.T) {
 		for _, whole := range []any{nil, 1, "bag", map[any]any{"k": 1}, []any{Bag{}}} {
-			b := Bag{"keep": 1}
-			_, err := b.Merge("p", foreignBag{whole: whole})
-			testutil.Error(t, err, container.ErrUnsupportedBag, "unable to merge bag: unsupported bag",
-				map[string]any{"path": "p"})
-			testutil.Equal(t, "bag", b, Bag{"keep": 1})
+			t.Run(fmt.Sprintf("%T", whole), func(t *testing.T) {
+				b := Bag{"keep": 1}
+				_, err := b.Merge("p", foreignBag{whole: whole})
+				testutil.Error(t, err, container.ErrUnsupportedBag, "unable to merge bag: unsupported bag",
+					map[string]any{"path": "p"})
+				testutil.Equal(t, "bag", b, Bag{"keep": 1})
+			})
 		}
 	})
 
@@ -1616,9 +1792,8 @@ func Test_IBagResults(t *testing.T) {
 }
 
 func Test_IBagContract(t *testing.T) {
-	var b flam.IBag = Bag{"a": Bag{"b": 1}}
-
-	t.Run("should expose every documented method through flam.IBag", func(t *testing.T) {
+	t.Run("should set and read every value type through flam.IBag", func(t *testing.T) {
+		var b flam.IBag = Bag{"a": Bag{"b": 1}}
 		testutil.NoError(t, b.Set("v.bool", true))
 		testutil.NoError(t, b.Set("v.int", 1))
 		testutil.NoError(t, b.Set("v.int8", int8(2)))
@@ -1648,14 +1823,20 @@ func Test_IBagContract(t *testing.T) {
 		testutil.Equal(t, "Slice", b.Slice("v.slice"), []any{1})
 		testutil.Equal(t, "StringSlice", b.StringSlice("v.strings"), []string{"s"})
 		testutil.Equal(t, "Bag", b.Bag("a"), flam.IBag(Bag{"b": 1}))
+	})
 
+	t.Run("should clone and delete through flam.IBag", func(t *testing.T) {
+		var b flam.IBag = Bag{"a": Bag{"b": 1}, "v": Bag{"int": 1}}
 		clone := b.Clone()
 		testutil.Equal(t, "Clone", clone, b)
 		testutil.NoError(t, b.Delete("v"))
 		if b.Has("v") || !clone.Has("v") {
 			t.Error("Delete() through flam.IBag did not delete, or reached the clone")
 		}
+	})
 
+	t.Run("should merge through flam.IBag", func(t *testing.T) {
+		var b flam.IBag = Bag{"a": Bag{"b": 1}}
 		merged, err := b.Merge("a", Bag{"c": 2})
 		testutil.NoError(t, err)
 		testutil.Equal(t, "Merge", merged, flam.IBag(Bag{"a": Bag{"b": 1, "c": 2}}))
@@ -1690,47 +1871,50 @@ func Test_IBagContract(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func Test_Errors(t *testing.T) {
-	failures := map[string]func() error{
-		"Set invalid path": func() error { return Bag{}.Set("", 1) },
-		"Set nil bag":      func() error { return Bag(nil).Set("a", 1) },
-		"Set conflict":     func() error { return Bag{"a": 1}.Set("a.b", 1) },
-		"Delete invalid":   func() error { return Bag{}.Delete("") },
-		"Merge invalid": func() error {
+	failures := []struct {
+		name     string
+		fail     func() error
+		sentinel error
+	}{
+		{"Set invalid path", func() error { return Bag{}.Set("", 1) }, container.ErrInvalidPath},
+		{"Set nil bag", func() error { return Bag(nil).Set("a", 1) }, container.ErrNil},
+		{"Set conflict", func() error { return Bag{"a": 1}.Set("a.b", 1) }, container.ErrPathConflict},
+		{"Delete invalid", func() error { return Bag{}.Delete("") }, container.ErrInvalidPath},
+		{"Merge invalid", func() error {
 			_, err := Bag{}.Merge(".", nil)
 			return err
-		},
-		"Merge unsupported": func() error {
+		}, container.ErrInvalidPath},
+		{"Merge unsupported", func() error {
 			_, err := Bag{}.Merge("", foreignBag{whole: 1})
 			return err
-		},
-	}
-	sentinels := map[string]error{
-		"Set invalid path": container.ErrInvalidPath, "Set nil bag": container.ErrNil,
-		"Set conflict": container.ErrPathConflict, "Delete invalid": container.ErrInvalidPath,
-		"Merge invalid": container.ErrInvalidPath, "Merge unsupported": container.ErrUnsupportedBag,
+		}, container.ErrUnsupportedBag},
 	}
 
-	for name, fail := range failures {
-		t.Run(name, func(t *testing.T) {
-			t.Run("should return a *flam.Error unwrapping directly to the sentinel", func(t *testing.T) {
-				err := fail()
+	t.Run("should return a *flam.Error unwrapping directly to the sentinel", func(t *testing.T) {
+		for _, tc := range failures {
+			t.Run(tc.name, func(t *testing.T) {
+				err := tc.fail()
 				e, ok := err.(*flam.Error)
 				if !ok {
 					t.Fatalf("error = %T, want a *flam.Error", err)
 				}
-				if e.Unwrap() != sentinels[name] {
-					t.Errorf("Unwrap() = %v, want %v", e.Unwrap(), sentinels[name])
+				if e.Unwrap() != tc.sentinel {
+					t.Errorf("Unwrap() = %v, want %v", e.Unwrap(), tc.sentinel)
 				}
 			})
+		}
+	})
 
-			t.Run("should return a new error on every call", func(t *testing.T) {
-				a, b := fail(), fail()
+	t.Run("should return a new error on every call", func(t *testing.T) {
+		for _, tc := range failures {
+			t.Run(tc.name, func(t *testing.T) {
+				a, b := tc.fail(), tc.fail()
 				if a == b || errors.Is(a, b) {
 					t.Error("two failures returned the same error")
 				}
 			})
-		})
-	}
+		}
+	})
 }
 
 func Test_Merge_Slices(t *testing.T) {
@@ -1748,10 +1932,78 @@ func Test_Merge_Slices(t *testing.T) {
 }
 
 func Test_ValidPath(t *testing.T) {
-	for path, want := range map[string]bool{
-		"": true, "a": true, "a.b": true, "a.b.c": true,
-		".": false, ".a": false, "a.": false, "a..b": false,
-	} {
-		testutil.Equal(t, path, container.ValidPath(path), want)
-	}
+	t.Run("should accept the empty path and paths of non-empty segments", func(t *testing.T) {
+		for _, path := range []string{"", "a", "a.b", "a.b.c"} {
+			t.Run(fmt.Sprintf("%q", path), func(t *testing.T) {
+				testutil.Equal(t, path, container.ValidPath(path), true)
+			})
+		}
+	})
+
+	t.Run("should reject paths with an empty segment", func(t *testing.T) {
+		for _, path := range []string{".", ".a", "a.", "a..b"} {
+			t.Run(fmt.Sprintf("%q", path), func(t *testing.T) {
+				testutil.Equal(t, path, container.ValidPath(path), false)
+			})
+		}
+	})
+}
+
+// ---------------------------------------------------------------------------
+// AsBag
+// ---------------------------------------------------------------------------
+
+func Test_AsBag(t *testing.T) {
+	t.Run("should return the bags and maps of any, sharing their map", func(t *testing.T) {
+		bag, m := Bag{"k": 1}, map[string]any{"k": 1}
+		for _, tc := range []struct {
+			name string
+			v    any
+		}{
+			{"a bag", bag},
+			{"a map of any", m},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, ok := container.AsBag(tc.v)
+				testutil.Equal(t, "ok", ok, true)
+				if !testutil.SamePointer(got, tc.v) {
+					t.Error("AsBag() did not share the map")
+				}
+			})
+		}
+	})
+
+	t.Run("should report the nil bags and maps of any as bags", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			v    any
+		}{
+			{"a nil bag", Bag(nil)},
+			{"a nil map of any", map[string]any(nil)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, ok := container.AsBag(tc.v)
+				testutil.Equal(t, "ok", ok, true)
+				testutil.Equal(t, "nil", got == nil, true)
+			})
+		}
+	})
+
+	t.Run("should reject any other value", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			v    any
+		}{
+			{"nil", nil},
+			{"a named map", namedMap{"k": 1}},
+			{"a map of strings", map[string]string{"k": "v"}},
+			{"a string", "v"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, ok := container.AsBag(tc.v)
+				testutil.Equal(t, "ok", ok, false)
+				testutil.Equal(t, "nil", got == nil, true)
+			})
+		}
+	})
 }

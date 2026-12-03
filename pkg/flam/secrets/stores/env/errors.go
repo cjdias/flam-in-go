@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
+	"github.com/cjdias/flam-in-go/pkg/flam/secrets"
 )
 
 var (
@@ -25,18 +26,28 @@ func newErrInvalidField(
 		With(ErrorFieldField, field)
 }
 
-// newErrKey returns the error wrapping the sentinel, such as
-// [github.com/cjdias/flam-in-go/pkg/flam/secrets.ErrNotFound], with the
+// newErrInvalidKey returns the error wrapping secrets.ErrInvalidKey with
+// the message and the ErrorFieldID and ErrorFieldKey context fields.
+func newErrInvalidKey(
+	message string,
+	id string,
+	key string,
+) *flam.Error {
+	return flam.NewWrappedError(secrets.ErrInvalidKey, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key)
+}
+
+// newErrNotFound returns the error wrapping secrets.ErrNotFound with the
 // message and the ErrorFieldID and ErrorFieldKey context fields, and the
 // ErrorFieldVariable one when the variable is not empty.
-func newErrKey(
-	sentinel error,
+func newErrNotFound(
 	message string,
 	id string,
 	key string,
 	variable string,
 ) *flam.Error {
-	e := flam.NewWrappedError(sentinel, message).
+	e := flam.NewWrappedError(secrets.ErrNotFound, message).
 		With(ErrorFieldID, id).
 		With(ErrorFieldKey, key)
 	if variable != "" {

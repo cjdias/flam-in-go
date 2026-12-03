@@ -2,10 +2,68 @@ package kafka
 
 import (
 	"time"
+
+	"github.com/cjdias/flam-in-go/pkg/flam/broker"
 )
 
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.broker.brokers.kafka"
+
+// Configuration paths of the values taken by the fields missing from a
+// broker configuration.
+const (
+	// DefaultBrokersConfigPath is the path of the default of
+	// [ConfigFieldBrokers], ["127.0.0.1:9092"] unless set.
+	DefaultBrokersConfigPath = broker.BrokerDefaultsConfigPath + ".kafka.brokers"
+
+	// DefaultBalancerConfigPath is the path of the default of
+	// [ConfigFieldBalancer], [BalancerHash] unless set.
+	DefaultBalancerConfigPath = broker.BrokerDefaultsConfigPath + ".kafka.balancer"
+
+	// DefaultRequiredAcksConfigPath is the path of the default of
+	// [ConfigFieldRequiredAcks], [AcksAll] unless set.
+	DefaultRequiredAcksConfigPath = broker.BrokerDefaultsConfigPath + ".kafka.required_acks"
+
+	// DefaultBatchSizeConfigPath is the path of the default of
+	// [ConfigFieldBatchSize], 100 unless set.
+	DefaultBatchSizeConfigPath = broker.BrokerDefaultsConfigPath + ".kafka.batch_size"
+
+	// DefaultBatchBytesConfigPath is the path of the default of
+	// [ConfigFieldBatchBytes], 1048576 unless set.
+	DefaultBatchBytesConfigPath = broker.BrokerDefaultsConfigPath + ".kafka.batch_bytes"
+
+	// DefaultBatchTimeoutConfigPath is the path of the default of
+	// [ConfigFieldBatchTimeout], "10ms" unless set.
+	DefaultBatchTimeoutConfigPath = broker.BrokerDefaultsConfigPath + ".kafka.batch_timeout"
+
+	// DefaultWriteTimeoutConfigPath is the path of the default of
+	// [ConfigFieldWriteTimeout], "10s" unless set.
+	DefaultWriteTimeoutConfigPath = broker.BrokerDefaultsConfigPath + ".kafka.write_timeout"
+
+	// DefaultMaxAttemptsConfigPath is the path of the default of
+	// [ConfigFieldMaxAttempts], 10 unless set.
+	DefaultMaxAttemptsConfigPath = broker.BrokerDefaultsConfigPath + ".kafka.max_attempts"
+
+	// DefaultMinBytesConfigPath is the path of the default of
+	// [ConfigFieldMinBytes], 1 unless set.
+	DefaultMinBytesConfigPath = broker.BrokerDefaultsConfigPath + ".kafka.min_bytes"
+
+	// DefaultMaxBytesConfigPath is the path of the default of
+	// [ConfigFieldMaxBytes], 10485760 unless set.
+	DefaultMaxBytesConfigPath = broker.BrokerDefaultsConfigPath + ".kafka.max_bytes"
+
+	// DefaultMaxWaitConfigPath is the path of the default of
+	// [ConfigFieldMaxWait], "1s" unless set.
+	DefaultMaxWaitConfigPath = broker.BrokerDefaultsConfigPath + ".kafka.max_wait"
+
+	// DefaultStartOffsetConfigPath is the path of the default of
+	// [ConfigFieldStartOffset], [OffsetLast] unless set.
+	DefaultStartOffsetConfigPath = broker.BrokerDefaultsConfigPath + ".kafka.start_offset"
+
+	// DefaultRetryBackoffConfigPath is the path of the default of
+	// [ConfigFieldRetryBackoff], "1s" unless set.
+	DefaultRetryBackoffConfigPath = broker.BrokerDefaultsConfigPath + ".kafka.retry_backoff"
+)
 
 // Driver is the driver name of the Kafka brokers, held by the
 // [github.com/cjdias/flam-in-go/pkg/flam/factory.ConfigFieldDriver] field
@@ -136,62 +194,6 @@ const (
 	// handling again a message whose handler failed, a positive duration
 	// such as "1s".
 	ConfigFieldRetryBackoff = "retry_backoff"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// broker configuration.
-const (
-	// DefaultBrokersConfigPath is the path of the default of
-	// [ConfigFieldBrokers], ["127.0.0.1:9092"] unless set.
-	DefaultBrokersConfigPath = "flam.broker.defaults.brokers.kafka.brokers"
-
-	// DefaultBalancerConfigPath is the path of the default of
-	// [ConfigFieldBalancer], [BalancerHash] unless set.
-	DefaultBalancerConfigPath = "flam.broker.defaults.brokers.kafka.balancer"
-
-	// DefaultRequiredAcksConfigPath is the path of the default of
-	// [ConfigFieldRequiredAcks], [AcksAll] unless set.
-	DefaultRequiredAcksConfigPath = "flam.broker.defaults.brokers.kafka.required_acks"
-
-	// DefaultBatchSizeConfigPath is the path of the default of
-	// [ConfigFieldBatchSize], 100 unless set.
-	DefaultBatchSizeConfigPath = "flam.broker.defaults.brokers.kafka.batch_size"
-
-	// DefaultBatchBytesConfigPath is the path of the default of
-	// [ConfigFieldBatchBytes], 1048576 unless set.
-	DefaultBatchBytesConfigPath = "flam.broker.defaults.brokers.kafka.batch_bytes"
-
-	// DefaultBatchTimeoutConfigPath is the path of the default of
-	// [ConfigFieldBatchTimeout], "10ms" unless set.
-	DefaultBatchTimeoutConfigPath = "flam.broker.defaults.brokers.kafka.batch_timeout"
-
-	// DefaultWriteTimeoutConfigPath is the path of the default of
-	// [ConfigFieldWriteTimeout], "10s" unless set.
-	DefaultWriteTimeoutConfigPath = "flam.broker.defaults.brokers.kafka.write_timeout"
-
-	// DefaultMaxAttemptsConfigPath is the path of the default of
-	// [ConfigFieldMaxAttempts], 10 unless set.
-	DefaultMaxAttemptsConfigPath = "flam.broker.defaults.brokers.kafka.max_attempts"
-
-	// DefaultMinBytesConfigPath is the path of the default of
-	// [ConfigFieldMinBytes], 1 unless set.
-	DefaultMinBytesConfigPath = "flam.broker.defaults.brokers.kafka.min_bytes"
-
-	// DefaultMaxBytesConfigPath is the path of the default of
-	// [ConfigFieldMaxBytes], 10485760 unless set.
-	DefaultMaxBytesConfigPath = "flam.broker.defaults.brokers.kafka.max_bytes"
-
-	// DefaultMaxWaitConfigPath is the path of the default of
-	// [ConfigFieldMaxWait], "1s" unless set.
-	DefaultMaxWaitConfigPath = "flam.broker.defaults.brokers.kafka.max_wait"
-
-	// DefaultStartOffsetConfigPath is the path of the default of
-	// [ConfigFieldStartOffset], [OffsetLast] unless set.
-	DefaultStartOffsetConfigPath = "flam.broker.defaults.brokers.kafka.start_offset"
-
-	// DefaultRetryBackoffConfigPath is the path of the default of
-	// [ConfigFieldRetryBackoff], "1s" unless set.
-	DefaultRetryBackoffConfigPath = "flam.broker.defaults.brokers.kafka.retry_backoff"
 )
 
 // Context fields of the [*flam.Error] values returned by the creator.

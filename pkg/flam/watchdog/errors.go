@@ -65,26 +65,112 @@ var (
 	ErrClose = errors.New("unable to close watchdog process")
 )
 
-// newErr returns the error wrapping the sentinel with the message and the
-// ErrorFieldID context field.
-func newErr(
-	sentinel error,
+// newErrNilProcess returns the error wrapping ErrNilProcess with the message
+// and the ErrorFieldID context field.
+func newErrNilProcess(
 	message string,
 	id string,
 ) *flam.Error {
-	return flam.NewWrappedError(sentinel, message).
+	return flam.NewWrappedError(ErrNilProcess, message).
 		With(ErrorFieldID, id)
 }
 
-// newErrJoined returns the error wrapping the sentinel, joined with the
-// cause, with the message and the ErrorFieldID context field.
-func newErrJoined(
-	sentinel error,
+// newErrInvalidID returns the error wrapping ErrInvalidID with the message
+// and the ErrorFieldID context field.
+func newErrInvalidID(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidID, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrIDMismatch returns the error wrapping ErrIDMismatch with the message
+// and the ErrorFieldID and ErrorFieldProcess context fields.
+func newErrIDMismatch(
+	message string,
+	id string,
+	process string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrIDMismatch, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldProcess, process)
+}
+
+// newErrDuplicateProcess returns the error wrapping ErrDuplicateProcess with
+// the message and the ErrorFieldID context field.
+func newErrDuplicateProcess(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrDuplicateProcess, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrUnknownProcess returns the error wrapping ErrUnknownProcess with the
+// message and the ErrorFieldID context field.
+func newErrUnknownProcess(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrUnknownProcess, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrRunning returns the error wrapping ErrRunning with the message and
+// the ErrorFieldID context field.
+func newErrRunning(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrRunning, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrClosed returns the error wrapping ErrClosed with the message and the
+// ErrorFieldID context field.
+func newErrClosed(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrClosed, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrLogger returns the error wrapping ErrLogger, joined with the cause,
+// with the message and the ErrorFieldID and ErrorFieldLogger context fields.
+func newErrLogger(
+	message string,
+	id string,
+	logger string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrLogger, cause), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldLogger, logger)
+}
+
+// newErrInvalidField returns the error wrapping ErrInvalidField with the
+// message and the ErrorFieldID and ErrorFieldField context fields.
+func newErrInvalidField(
+	message string,
+	id string,
+	field string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidField, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldField, field)
+}
+
+// newErrClose returns the error wrapping ErrClose, joined with the cause,
+// with the message and the ErrorFieldID context field.
+func newErrClose(
 	message string,
 	id string,
 	cause error,
 ) *flam.Error {
-	return newErr(fmt.Errorf("%w: %w", sentinel, cause), message, id)
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrClose, cause), message).
+		With(ErrorFieldID, id)
 }
 
 // newErrPanic returns the error wrapping ErrPanic, joined with the value
@@ -100,7 +186,8 @@ func newErrPanic(
 	if err, ok := value.(error); ok {
 		sentinel = fmt.Errorf("%w: %w", ErrPanic, err)
 	}
-	return newErr(sentinel, message, id).
+	return flam.NewWrappedError(sentinel, message).
+		With(ErrorFieldID, id).
 		With(ErrorFieldPanic, value).
 		With(ErrorFieldStack, string(stack))
 }

@@ -67,17 +67,25 @@ func Test_Cors_Bundle(t *testing.T) {
 
 		bag := container.Bag{}
 		testutil.NoError(t, b.(flam.IConfigurableBundle).Config(bag))
-		for path, want := range map[string]any{
-			rest.MiddlewareConfigPath + "." + cors.Id: container.Bag{factory.ConfigFieldDriver: cors.Driver},
-			cors.DefaultAllowedOriginsConfigPath:      []string{"*"},
-			cors.DefaultAllowedMethodsConfigPath:      []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"},
-			cors.DefaultAllowedHeadersConfigPath:      []string{"Accept", "Authorization", "Content-Type", "X-Request-Id"},
-			cors.DefaultExposedHeadersConfigPath:      []string{"X-Request-Id"},
-			cors.DefaultAllowCredentialsConfigPath:    false,
-			cors.DefaultMaxAgeConfigPath:              "10m0s",
+		for _, tc := range []struct {
+			path string
+			want any
+		}{
+			{rest.MiddlewareConfigPath + "." + cors.Id, container.Bag{factory.ConfigFieldDriver: cors.Driver}},
+			{cors.DefaultAllowedOriginsConfigPath, []string{"*"}},
+			{cors.DefaultAllowedMethodsConfigPath, []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"}},
+			{cors.DefaultAllowedHeadersConfigPath, []string{"Accept", "Authorization", "Content-Type", "X-Request-Id"}},
+			{cors.DefaultExposedHeadersConfigPath, []string{"X-Request-Id"}},
+			{cors.DefaultAllowCredentialsConfigPath, false},
+			{cors.DefaultMaxAgeConfigPath, "10m0s"},
 		} {
-			testutil.Equal(t, path, bag.Get(path), want)
+			t.Run(tc.path, func(t *testing.T) {
+				testutil.Equal(t, tc.path, bag.Get(tc.path), tc.want)
+			})
 		}
+	})
+
+	t.Run("should declare the constants", func(t *testing.T) {
 		for got, want := range map[string]string{
 			cors.Id:                                "cors",
 			cors.Driver:                            "flam.rest.middlewares.driver.cors",
@@ -97,6 +105,10 @@ func Test_Cors_Bundle(t *testing.T) {
 		} {
 			testutil.Equal(t, "const", got, want)
 		}
+	})
+
+	t.Run("should fail to configure over a scalar", func(t *testing.T) {
+		b := cors.NewBundle()
 		if err := b.(flam.IConfigurableBundle).Config(container.Bag{"flam": "scalar"}); err == nil {
 			t.Fatal("Config() did not fail")
 		}
@@ -120,14 +132,22 @@ func Test_Cors(t *testing.T) {
 	}
 
 	t.Run("should serve a request without origin as it is", func(t *testing.T) {
-		for name, fields := range map[string]container.Bag{"defaults": {}, "listed": listed} {
-			m := newCors(t, fields)
-			testutil.Equal(t, name+" Id()", m.Id(), "main")
-			rec, called := serveCors(m, http.MethodGet, http.Header{})
-			testutil.Equal(t, name+" called", called, true)
-			testutil.Equal(t, name+" status", rec.Code, http.StatusOK)
-			testutil.Equal(t, name+" allow origin", rec.Header().Values("Access-Control-Allow-Origin"), []string(nil))
-			testutil.Equal(t, name+" expose", rec.Header().Values("Access-Control-Expose-Headers"), []string(nil))
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+		}{
+			{"defaults", container.Bag{}},
+			{"listed", listed},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				m := newCors(t, tc.fields)
+				testutil.Equal(t, "Id()", m.Id(), "main")
+				rec, called := serveCors(m, http.MethodGet, http.Header{})
+				testutil.Equal(t, "called", called, true)
+				testutil.Equal(t, "status", rec.Code, http.StatusOK)
+				testutil.Equal(t, "allow origin", rec.Header().Values("Access-Control-Allow-Origin"), []string(nil))
+				testutil.Equal(t, "expose", rec.Header().Values("Access-Control-Expose-Headers"), []string(nil))
+			})
 		}
 		rec, _ := serveCors(newCors(t, container.Bag{}), http.MethodGet, http.Header{})
 		testutil.Equal(t, "any origin vary", rec.Header().Values("Vary"), []string(nil))
@@ -149,14 +169,16 @@ func Test_Cors(t *testing.T) {
 	t.Run("should allow a listed origin, whatever its case, with the credentials", func(t *testing.T) {
 		m := newCors(t, listed)
 		for _, origin := range []string{"https://app.example.com", "HTTPS://APP.EXAMPLE.COM", "https://admin.example.com"} {
-			rec, called := serveCors(m, http.MethodDelete, http.Header{"Origin": {origin}})
-			testutil.Equal(t, "called", called, true)
-			testutil.Equal(t, "header", rec.Header(), http.Header{
-				"Vary":                             {"Origin"},
-				"Access-Control-Allow-Origin":      {origin},
-				"Access-Control-Allow-Credentials": {"true"},
-				"Access-Control-Expose-Headers":    {"X-Request-Id, X-Total"},
-				"Content-Type":                     {"text/plain; charset=utf-8"},
+			t.Run(origin, func(t *testing.T) {
+				rec, called := serveCors(m, http.MethodDelete, http.Header{"Origin": {origin}})
+				testutil.Equal(t, "called", called, true)
+				testutil.Equal(t, "header", rec.Header(), http.Header{
+					"Vary":                             {"Origin"},
+					"Access-Control-Allow-Origin":      {origin},
+					"Access-Control-Allow-Credentials": {"true"},
+					"Access-Control-Expose-Headers":    {"X-Request-Id, X-Total"},
+					"Content-Type":                     {"text/plain; charset=utf-8"},
+				})
 			})
 		}
 	})
@@ -181,12 +203,14 @@ func Test_Cors(t *testing.T) {
 	})
 
 	t.Run("should answer an allowed preflight request itself", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name    string
 			fields  container.Bag
 			request http.Header
 			want    http.Header
 		}{
-			"any origin": {
+			{
+				name:    "any origin",
 				fields:  container.Bag{},
 				request: preflight("https://any.example.org", "PATCH", "content-type, X-Request-Id"),
 				want: http.Header{
@@ -197,7 +221,8 @@ func Test_Cors(t *testing.T) {
 					"Access-Control-Max-Age":       {"600"},
 				},
 			},
-			"listed origin": {
+			{
+				name:    "listed origin",
 				fields:  listed,
 				request: preflight("https://APP.example.com", "PUT", "X-API-KEY"),
 				want: http.Header{
@@ -209,7 +234,8 @@ func Test_Cors(t *testing.T) {
 					"Access-Control-Max-Age":           {"90"},
 				},
 			},
-			"no requested header": {
+			{
+				name:    "no requested header",
 				fields:  listed,
 				request: preflight("https://admin.example.com", "GET", ""),
 				want: http.Header{
@@ -220,7 +246,8 @@ func Test_Cors(t *testing.T) {
 					"Access-Control-Max-Age":           {"90"},
 				},
 			},
-			"requested headers over several values, empty names left out": {
+			{
+				name:   "requested headers over several values, empty names left out",
 				fields: listed,
 				request: http.Header{
 					"Origin":                         {"https://admin.example.com"},
@@ -236,7 +263,8 @@ func Test_Cors(t *testing.T) {
 					"Access-Control-Max-Age":           {"90"},
 				},
 			},
-			"any header, no max age": {
+			{
+				name:    "any header, no max age",
 				fields:  container.Bag{cors.ConfigFieldAllowedHeaders: []any{"*"}, cors.ConfigFieldMaxAge: "0s"},
 				request: preflight("https://a.b", "GET", "X-Anything"),
 				want: http.Header{
@@ -246,7 +274,8 @@ func Test_Cors(t *testing.T) {
 					"Access-Control-Allow-Headers": {"X-Anything"},
 				},
 			},
-			"max age under a second": {
+			{
+				name:    "max age under a second",
 				fields:  container.Bag{cors.ConfigFieldMaxAge: "999ms"},
 				request: preflight("https://a.b", "GET", ""),
 				want: http.Header{
@@ -256,27 +285,34 @@ func Test_Cors(t *testing.T) {
 				},
 			},
 		} {
-			rec, called := serveCors(newCors(t, tc.fields), http.MethodOptions, tc.request)
-			testutil.Equal(t, name+" called", called, false)
-			testutil.Equal(t, name+" status", rec.Code, http.StatusNoContent)
-			testutil.Equal(t, name+" body", rec.Body.String(), "")
-			testutil.Equal(t, name+" header", rec.Header(), tc.want)
+			t.Run(tc.name, func(t *testing.T) {
+				rec, called := serveCors(newCors(t, tc.fields), http.MethodOptions, tc.request)
+				testutil.Equal(t, "called", called, false)
+				testutil.Equal(t, "status", rec.Code, http.StatusNoContent)
+				testutil.Equal(t, "body", rec.Body.String(), "")
+				testutil.Equal(t, "header", rec.Header(), tc.want)
+			})
 		}
 	})
 
 	t.Run("should answer a disallowed preflight request without the CORS headers", func(t *testing.T) {
-		for name, request := range map[string]http.Header{
-			"no origin":        {"Access-Control-Request-Method": {"GET"}},
-			"other origin":     preflight("https://evil.example.com", "GET", ""),
-			"other method":     preflight("https://app.example.com", "DELETE", ""),
-			"lower method":     preflight("https://app.example.com", "put", ""),
-			"other header":     preflight("https://app.example.com", "PUT", "Content-Type, X-Other"),
-			"wildcard request": preflight("https://app.example.com", "PUT", "*"),
+		for _, tc := range []struct {
+			name    string
+			request http.Header
+		}{
+			{"no origin", http.Header{"Access-Control-Request-Method": {"GET"}}},
+			{"other origin", preflight("https://evil.example.com", "GET", "")},
+			{"other method", preflight("https://app.example.com", "DELETE", "")},
+			{"lower method", preflight("https://app.example.com", "put", "")},
+			{"other header", preflight("https://app.example.com", "PUT", "Content-Type, X-Other")},
+			{"wildcard request", preflight("https://app.example.com", "PUT", "*")},
 		} {
-			rec, called := serveCors(newCors(t, listed), http.MethodOptions, request)
-			testutil.Equal(t, name+" called", called, false)
-			testutil.Equal(t, name+" status", rec.Code, http.StatusNoContent)
-			testutil.Equal(t, name+" header", rec.Header(), http.Header{"Vary": preflightVary})
+			t.Run(tc.name, func(t *testing.T) {
+				rec, called := serveCors(newCors(t, listed), http.MethodOptions, tc.request)
+				testutil.Equal(t, "called", called, false)
+				testutil.Equal(t, "status", rec.Code, http.StatusNoContent)
+				testutil.Equal(t, "header", rec.Header(), http.Header{"Vary": preflightVary})
+			})
 		}
 	})
 
@@ -296,13 +332,15 @@ func Test_Cors(t *testing.T) {
 		})))
 
 		for _, path := range []string{"/items/1", "/unknown"} {
-			req := httptest.NewRequest(http.MethodOptions, path, nil)
-			req.Header = preflight("https://a.b", "GET", "Content-Type")
-			rec := httptest.NewRecorder()
-			router.ServeHTTP(rec, req)
-			testutil.Equal(t, path+" status", rec.Code, http.StatusNoContent)
-			testutil.Equal(t, path+" allow origin", rec.Header().Get("Access-Control-Allow-Origin"), "*")
-			testutil.Equal(t, path+" allow methods", rec.Header().Get("Access-Control-Allow-Methods"), "GET, HEAD, POST, PUT, PATCH, DELETE")
+			t.Run(path, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodOptions, path, nil)
+				req.Header = preflight("https://a.b", "GET", "Content-Type")
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				testutil.Equal(t, "status", rec.Code, http.StatusNoContent)
+				testutil.Equal(t, "allow origin", rec.Header().Get("Access-Control-Allow-Origin"), "*")
+				testutil.Equal(t, "allow methods", rec.Header().Get("Access-Control-Allow-Methods"), "GET, HEAD, POST, PUT, PATCH, DELETE")
+			})
 		}
 
 		req := httptest.NewRequest(http.MethodOptions, "/items/1", nil)
@@ -321,7 +359,7 @@ func Test_Cors(t *testing.T) {
 		testutil.Equal(t, "get allow origin", rec.Header().Get("Access-Control-Allow-Origin"), "*")
 	})
 
-	t.Run("should take the fields, then their defaults", func(t *testing.T) {
+	t.Run("should take the origins and methods fields, then the other defaults", func(t *testing.T) {
 		m, err := createCors(t, container.Bag{
 			cors.ConfigFieldAllowedOrigins: []string{"https://a.b"},
 			cors.ConfigFieldAllowedMethods: []string{"POST"},
@@ -343,8 +381,10 @@ func Test_Cors(t *testing.T) {
 		})
 		rec, _ = serveCors(m, http.MethodGet, http.Header{"Origin": {"https://a.b"}})
 		testutil.Equal(t, "expose", rec.Header().Get("Access-Control-Expose-Headers"), "X-Two")
+	})
 
-		m, err = createCors(t, container.Bag{
+	t.Run("should take the headers, credentials and max age fields, then the origins and methods defaults", func(t *testing.T) {
+		m, err := createCors(t, container.Bag{
 			cors.ConfigFieldAllowedHeaders:   []string{"X-Three"},
 			cors.ConfigFieldExposedHeaders:   []string{"*"},
 			cors.ConfigFieldAllowCredentials: false,
@@ -354,8 +394,8 @@ func Test_Cors(t *testing.T) {
 			cors.DefaultAllowedMethodsConfigPath: []any{"HEAD"},
 		})
 		testutil.NoError(t, err)
-		rec, _ = serveCors(m, http.MethodOptions, preflight("https://c.d", "HEAD", "X-Three"))
-		testutil.Equal(t, "second preflight", rec.Header(), http.Header{
+		rec, _ := serveCors(m, http.MethodOptions, preflight("https://c.d", "HEAD", "X-Three"))
+		testutil.Equal(t, "preflight", rec.Header(), http.Header{
 			"Vary":                         preflightVary,
 			"Access-Control-Allow-Origin":  {"https://c.d"},
 			"Access-Control-Allow-Methods": {"HEAD"},
@@ -363,7 +403,7 @@ func Test_Cors(t *testing.T) {
 			"Access-Control-Max-Age":       {"2"},
 		})
 		rec, _ = serveCors(m, http.MethodGet, http.Header{"Origin": {"https://c.d"}})
-		testutil.Equal(t, "second expose", rec.Header().Get("Access-Control-Expose-Headers"), "*")
+		testutil.Equal(t, "expose", rec.Header().Get("Access-Control-Expose-Headers"), "*")
 	})
 
 	t.Run("should use the built-in defaults when the defaults are missing", func(t *testing.T) {
@@ -383,58 +423,70 @@ func Test_Cors(t *testing.T) {
 
 	t.Run("should fail with an invalid field", func(t *testing.T) {
 		for _, tc := range []struct {
+			name  string
 			field string
 			value any
 		}{
-			{cors.ConfigFieldAllowedOrigins, "*"},
-			{cors.ConfigFieldAllowedOrigins, []any{"https://a.b", 1}},
-			{cors.ConfigFieldAllowedOrigins, []any{" "}},
-			{cors.ConfigFieldAllowedMethods, []string{""}},
-			{cors.ConfigFieldAllowedMethods, 1},
-			{cors.ConfigFieldAllowedHeaders, []any{true}},
-			{cors.ConfigFieldExposedHeaders, "X-Total"},
-			{cors.ConfigFieldAllowCredentials, "true"},
-			{cors.ConfigFieldMaxAge, -time.Second},
-			{cors.ConfigFieldMaxAge, "soon"},
-			{cors.ConfigFieldMaxAge, 600},
+			{"string origins", cors.ConfigFieldAllowedOrigins, "*"},
+			{"number in the origins", cors.ConfigFieldAllowedOrigins, []any{"https://a.b", 1}},
+			{"blank origin", cors.ConfigFieldAllowedOrigins, []any{" "}},
+			{"empty method", cors.ConfigFieldAllowedMethods, []string{""}},
+			{"number methods", cors.ConfigFieldAllowedMethods, 1},
+			{"boolean in the allowed headers", cors.ConfigFieldAllowedHeaders, []any{true}},
+			{"string exposed headers", cors.ConfigFieldExposedHeaders, "X-Total"},
+			{"string credentials", cors.ConfigFieldAllowCredentials, "true"},
+			{"negative max age", cors.ConfigFieldMaxAge, -time.Second},
+			{"unparsable max age", cors.ConfigFieldMaxAge, "soon"},
+			{"number max age", cors.ConfigFieldMaxAge, 600},
 		} {
-			_, err := createCors(t, container.Bag{tc.field: tc.value}, nil)
-			testutil.Error(t, errors.Unwrap(err), cors.ErrInvalidField,
-				"unable to create cors rest middleware: invalid cors rest middleware field",
-				map[string]any{cors.ErrorFieldID: "main", cors.ErrorFieldField: tc.field})
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := createCors(t, container.Bag{tc.field: tc.value}, nil)
+				testutil.Error(t, errors.Unwrap(err), cors.ErrInvalidField,
+					"unable to create cors rest middleware: invalid cors rest middleware field",
+					map[string]any{cors.ErrorFieldID: "main", cors.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
 	t.Run("should fail with an invalid default", func(t *testing.T) {
-		for path, field := range map[string]string{
-			cors.DefaultAllowedOriginsConfigPath:   cors.ConfigFieldAllowedOrigins,
-			cors.DefaultAllowedMethodsConfigPath:   cors.ConfigFieldAllowedMethods,
-			cors.DefaultAllowedHeadersConfigPath:   cors.ConfigFieldAllowedHeaders,
-			cors.DefaultExposedHeadersConfigPath:   cors.ConfigFieldExposedHeaders,
-			cors.DefaultAllowCredentialsConfigPath: cors.ConfigFieldAllowCredentials,
-			cors.DefaultMaxAgeConfigPath:           cors.ConfigFieldMaxAge,
+		for _, tc := range []struct {
+			path  string
+			field string
+		}{
+			{cors.DefaultAllowedOriginsConfigPath, cors.ConfigFieldAllowedOrigins},
+			{cors.DefaultAllowedMethodsConfigPath, cors.ConfigFieldAllowedMethods},
+			{cors.DefaultAllowedHeadersConfigPath, cors.ConfigFieldAllowedHeaders},
+			{cors.DefaultExposedHeadersConfigPath, cors.ConfigFieldExposedHeaders},
+			{cors.DefaultAllowCredentialsConfigPath, cors.ConfigFieldAllowCredentials},
+			{cors.DefaultMaxAgeConfigPath, cors.ConfigFieldMaxAge},
 		} {
-			_, err := createCors(t, container.Bag{}, map[string]any{path: 42})
-			testutil.Error(t, errors.Unwrap(err), cors.ErrInvalidField,
-				"unable to create cors rest middleware: invalid cors rest middleware field",
-				map[string]any{cors.ErrorFieldID: "main", cors.ErrorFieldField: field})
+			t.Run(tc.path, func(t *testing.T) {
+				_, err := createCors(t, container.Bag{}, map[string]any{tc.path: 42})
+				testutil.Error(t, errors.Unwrap(err), cors.ErrInvalidField,
+					"unable to create cors rest middleware: invalid cors rest middleware field",
+					map[string]any{cors.ErrorFieldID: "main", cors.ErrorFieldField: tc.field})
+			})
 		}
 	})
 
 	t.Run("should fail with the credentials along with a wildcard", func(t *testing.T) {
-		for name, tc := range map[string]struct {
+		for _, tc := range []struct {
+			name   string
 			fields container.Bag
 			field  string
 		}{
-			"default origin": {
+			{
+				name:   "default origin",
 				fields: container.Bag{cors.ConfigFieldAllowCredentials: true},
 				field:  cors.ConfigFieldAllowedOrigins,
 			},
-			"listed origin": {
+			{
+				name:   "listed origin",
 				fields: container.Bag{cors.ConfigFieldAllowCredentials: true, cors.ConfigFieldAllowedOrigins: []any{"https://a.b", " * "}},
 				field:  cors.ConfigFieldAllowedOrigins,
 			},
-			"exposed header": {
+			{
+				name: "exposed header",
 				fields: container.Bag{
 					cors.ConfigFieldAllowCredentials: true,
 					cors.ConfigFieldAllowedOrigins:   []any{"https://a.b"},
@@ -443,11 +495,13 @@ func Test_Cors(t *testing.T) {
 				field: cors.ConfigFieldExposedHeaders,
 			},
 		} {
-			_, err := createCors(t, tc.fields, nil)
-			testutil.Error(t, errors.Unwrap(err), cors.ErrWildcardCredentials,
-				"unable to create cors rest middleware: cors credentials allowed along with a wildcard",
-				map[string]any{cors.ErrorFieldID: "main", cors.ErrorFieldField: tc.field})
-			testutil.Equal(t, name+" sentinel", errors.Is(err, cors.ErrWildcardCredentials), true)
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := createCors(t, tc.fields, nil)
+				testutil.Error(t, errors.Unwrap(err), cors.ErrWildcardCredentials,
+					"unable to create cors rest middleware: cors credentials allowed along with a wildcard",
+					map[string]any{cors.ErrorFieldID: "main", cors.ErrorFieldField: tc.field})
+				testutil.Equal(t, "sentinel", errors.Is(err, cors.ErrWildcardCredentials), true)
+			})
 		}
 	})
 

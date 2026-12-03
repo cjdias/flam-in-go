@@ -248,13 +248,7 @@ func stop(t *testing.T, p flam.IWatchdogProcess, done <-chan error) {
 // eventually fails the test unless the condition holds within 10s.
 func eventually(t *testing.T, name string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s: condition not met in time", name)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	testutil.Eventually(t, name, 10*time.Second, cond)
 }
 
 // advance waits until the clock has the timers, then advances it.

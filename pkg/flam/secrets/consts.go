@@ -7,12 +7,17 @@ const bundleId = "flam.secrets"
 const (
 	// StoreConfigPath is the configuration path holding one store
 	// configuration per store id, as read by the store factory.
-	StoreConfigPath = "flam.secrets.stores"
+	StoreConfigPath = bundleId + ".stores"
+
+	// StoreDefaultsConfigPath is the configuration path holding the defaults
+	// of the fields of the store drivers, one entry per driver, set by their
+	// bundles.
+	StoreDefaultsConfigPath = bundleId + ".defaults.stores"
 
 	// StoreCreatorGroup is the container group the store driver bundles
 	// provide their [flam.ISecretStoreCreator] in, collected by the store
 	// factory.
-	StoreCreatorGroup = "flam.secrets.stores.creator"
+	StoreCreatorGroup = bundleId + ".stores.creator"
 )
 
 // Context fields of the [*flam.Error] values returned by the store

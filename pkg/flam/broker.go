@@ -95,6 +95,22 @@ type IBroker interface {
 	Subscribe(ctx context.Context, topic string, handler BrokerHandler) (IBrokerSubscription, error)
 }
 
+// IBrokerBroadcaster is implemented by the [IBroker] values telling
+// whether they broadcast: whether every subscription to a topic, of every
+// process, receives each message published on it, rather than one
+// subscription of a group, as a consumer group or a queue group does. The
+// code needing every process to see every message, such as the
+// invalidating cache adaptors of
+// [github.com/cjdias/flam-in-go/pkg/flam/cache/adaptors/invalidating],
+// refuses a broker that does not broadcast, or that does not implement
+// this interface, as it cannot tell. The brokers of the built-in drivers
+// implement it, from their configuration.
+type IBrokerBroadcaster interface {
+	// Broadcasts reports whether every subscription to a topic receives
+	// each message published on it.
+	Broadcasts() bool
+}
+
 // IBrokerCreator creates the brokers of a driver, for the
 // [IBrokerFactory].
 type IBrokerCreator = IResourceCreator[IBroker]

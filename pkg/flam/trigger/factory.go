@@ -103,6 +103,16 @@ func (f *factoryImpl) NewCron(
 	return t, nil
 }
 
+func (f *factoryImpl) ValidateCron(
+	id string,
+	schedule flam.CronSchedule,
+) error {
+	if _, err := parseSchedule(f.clock, schedule); err != nil {
+		return newErrInvalidSchedule(factoryValidateCronMessage, id, schedule, err)
+	}
+	return nil
+}
+
 // create checks the arguments and the factory state, then starts and
 // tracks a trigger.
 func (f *factoryImpl) create(
@@ -175,4 +185,5 @@ const (
 	factoryNewPulseMessage     = "unable to create pulse trigger"
 	factoryNewRecurringMessage = "unable to create recurring trigger"
 	factoryNewCronMessage      = "unable to create cron trigger"
+	factoryValidateCronMessage = "unable to validate cron schedule"
 )

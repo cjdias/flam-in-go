@@ -42,6 +42,7 @@ func (b *bundleImpl) Config(
 		DefaultJetStreamConfigPath:      defaultJetStream,
 		DefaultAckWaitConfigPath:        defaultAckWait.String(),
 		DefaultMaxDeliverConfigPath:     defaultMaxDeliver,
+		DefaultRetryBackoffConfigPath:   defaultRetryBackoff.String(),
 	} {
 		if err := bag.Set(path, value); err != nil {
 			return err

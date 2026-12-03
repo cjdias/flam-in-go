@@ -38,3 +38,39 @@ func Test_Principal(t *testing.T) {
 		testutil.Equal(t, "ok", ok, false)
 	})
 }
+
+func Test_PrincipalSource(t *testing.T) {
+	t.Run("should hold no source in a nil or bare context", func(t *testing.T) {
+		var nilCtx context.Context
+		source, ok := rest.PrincipalSourceOf(nilCtx)
+		testutil.Equal(t, "nil source", source, "")
+		testutil.Equal(t, "nil ok", ok, false)
+
+		source, ok = rest.PrincipalSourceOf(context.Background())
+		testutil.Equal(t, "bare source", source, "")
+		testutil.Equal(t, "bare ok", ok, false)
+	})
+
+	t.Run("should return the principal and the source set", func(t *testing.T) {
+		ctx := rest.WithPrincipalFrom(context.Background(), "ci", "apikey")
+		principal, ok := rest.PrincipalOf(ctx)
+		testutil.Equal(t, "principal", principal, "ci")
+		testutil.Equal(t, "principal ok", ok, true)
+		source, ok := rest.PrincipalSourceOf(ctx)
+		testutil.Equal(t, "source", source, "apikey")
+		testutil.Equal(t, "source ok", ok, true)
+	})
+
+	t.Run("should hold no source for a principal set without one", func(t *testing.T) {
+		ctx := rest.WithPrincipal(rest.WithPrincipalFrom(context.Background(), "ci", "apikey"), "ci")
+		source, ok := rest.PrincipalSourceOf(ctx)
+		testutil.Equal(t, "source", source, "")
+		testutil.Equal(t, "ok", ok, true)
+	})
+
+	t.Run("should hold no source for an empty principal", func(t *testing.T) {
+		source, ok := rest.PrincipalSourceOf(rest.WithPrincipalFrom(context.Background(), "", "apikey"))
+		testutil.Equal(t, "source", source, "")
+		testutil.Equal(t, "ok", ok, false)
+	})
+}

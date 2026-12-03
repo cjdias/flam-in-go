@@ -56,19 +56,19 @@ func (c *creator) Create(
 
 	level, ok := c.field(bag, ConfigFieldLevel, DefaultLevelConfigPath, defaultLevel).(int)
 	if !ok || level < flate.HuffmanOnly || level > flate.BestCompression {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldLevel)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldLevel)
 	}
 	minSize, ok := c.field(bag, ConfigFieldMinSize, DefaultMinSizeConfigPath, defaultMinSize).(int)
 	if !ok || minSize < 0 {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldMinSize)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldMinSize)
 	}
 	types, ok := creatorList(c.field(bag, ConfigFieldContentTypes, DefaultContentTypesConfigPath, defaultContentTypes()))
 	if !ok {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldContentTypes)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldContentTypes)
 	}
 	encodings, ok := creatorList(c.field(bag, ConfigFieldEncodings, DefaultEncodingsConfigPath, defaultEncodings()))
 	if !ok || len(encodings) == 0 {
-		return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldEncodings)
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldEncodings)
 	}
 
 	m := &middleware{
@@ -80,7 +80,7 @@ func (c *creator) Create(
 	}
 	for _, encoding := range encodings {
 		if encoding != EncodingGzip && encoding != EncodingDeflate {
-			return nil, newErrCreate(ErrInvalidField, creatorCreateMessage, id, ConfigFieldEncodings)
+			return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldEncodings)
 		}
 		m.pools[encoding] = creatorPool(encoding, level)
 	}

@@ -7,37 +7,42 @@ import (
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.watchdog"
 
-// KennelId is the id of the [flam.IKennel] provided by the bundle
-// returned from [NewBundle].
-const KennelId = "flam.watchdog.kennel"
-
 // Configuration paths and container groups of the logger adaptors and the
 // processes.
 const (
 	// LoggerConfigPath is the configuration path holding one logger
 	// adaptor configuration per adaptor id, as read by the logger adaptor
 	// factory.
-	LoggerConfigPath = "flam.watchdog.loggers"
+	LoggerConfigPath = bundleId + ".loggers"
+
+	// LoggerDefaultsConfigPath is the configuration path holding the defaults
+	// of the fields of the logger drivers, one entry per driver, set by their
+	// bundles.
+	LoggerDefaultsConfigPath = bundleId + ".defaults.loggers"
 
 	// LoggerCreatorGroup is the container group the logger adaptor driver
 	// bundles provide their [flam.IWatchdogLoggerAdaptorCreator] in,
 	// collected by the logger adaptor factory.
-	LoggerCreatorGroup = "flam.watchdog.loggers.creator"
+	LoggerCreatorGroup = bundleId + ".loggers.creator"
 
 	// ProcessGroup is the container group the application provides its
 	// [flam.IWatchdogProcess] values in, added to the kennel when it is
 	// created.
-	ProcessGroup = "flam.watchdog.processes"
+	ProcessGroup = bundleId + ".processes"
 
 	// ProcessConfigPath is the configuration path holding the
 	// configuration of the processes of [ProcessGroup], by process id,
 	// with the [ConfigFieldActive] and [ConfigFieldLogger] fields.
-	ProcessConfigPath = "flam.watchdog.processes"
+	ProcessConfigPath = bundleId + ".processes"
+
+	// ProcessDefaultsConfigPath is the configuration path holding the defaults of the
+	// fields of the processes.
+	ProcessDefaultsConfigPath = bundleId + ".defaults.processes"
 
 	// RunConfigPath is the configuration path of a bool telling whether
 	// the watchdog bundle, when the application runs, runs the active
 	// processes of the kennel. It defaults to true.
-	RunConfigPath = "flam.watchdog.run"
+	RunConfigPath = bundleId + ".run"
 
 	// SignalsConfigPath is the configuration path of a bool telling
 	// whether the kennel, while it runs its processes, closes itself, and
@@ -46,7 +51,7 @@ const (
 	// application ends, a second signal cutting the drain short, and a
 	// signal following the drain ending the program as usual. It defaults
 	// to true.
-	SignalsConfigPath = "flam.watchdog.signals"
+	SignalsConfigPath = bundleId + ".signals"
 
 	// RestartDelayConfigPath is the configuration path of the delay before
 	// the first restart of a process that panicked, a duration, doubled at
@@ -54,13 +59,14 @@ const (
 	// delay at least, such as "100ms". It defaults to 100ms, 0 restarting
 	// at once the first time, the following delays then doubling from
 	// 10ms.
-	RestartDelayConfigPath = "flam.watchdog.restart_delay"
+	RestartDelayConfigPath = bundleId + ".restart_delay"
 
 	// RestartMaxDelayConfigPath is the configuration path of the maximum
 	// delay before the restart of a process that panicked, a duration not
-	// shorter than the restart delay. It defaults to 30s, or to the restart
-	// delay when longer, 0 restarting a process at once every time.
-	RestartMaxDelayConfigPath = "flam.watchdog.restart_max_delay"
+	// shorter than the restart delay, nor than 10ms, so that a process
+	// panicking on every run is not restarted at once again and again. It
+	// defaults to 30s, or to the restart delay when longer.
+	RestartMaxDelayConfigPath = bundleId + ".restart_max_delay"
 
 	// DrainDelayConfigPath is the configuration path of the time the
 	// kennel drains on a signal before closing itself, a duration such as
@@ -68,8 +74,23 @@ const (
 	// probe fails and the load balancers stop sending requests, while the
 	// processes, such as the servers, keep running. It defaults to 0,
 	// closing the kennel at once.
-	DrainDelayConfigPath = "flam.watchdog.drain_delay"
+	DrainDelayConfigPath = bundleId + ".drain_delay"
 )
+
+// Configuration paths of the values taken by the fields missing from a
+// process configuration.
+const (
+	// DefaultLoggerConfigPath is the path of the default of
+	// [ConfigFieldLogger], set by the bundle of
+	// [github.com/cjdias/flam-in-go/pkg/flam/watchdog/loggers/standard] to
+	// its adaptor, and unset otherwise: the processes then have no logger
+	// adaptor.
+	DefaultLoggerConfigPath = ProcessDefaultsConfigPath + ".logger"
+)
+
+// KennelId is the id of the [flam.IKennel] provided by the bundle
+// returned from [NewBundle].
+const KennelId = "flam.watchdog.kennel"
 
 // Fields of a process configuration, at [ProcessConfigPath].
 const (
@@ -81,17 +102,6 @@ const (
 	// of the process, in the logger adaptor factory, an empty id leaving
 	// the process without logger adaptor.
 	ConfigFieldLogger = "logger"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// process configuration.
-const (
-	// DefaultLoggerConfigPath is the path of the default of
-	// [ConfigFieldLogger], set by the bundle of
-	// [github.com/cjdias/flam-in-go/pkg/flam/watchdog/loggers/standard] to
-	// its adaptor, and unset otherwise: the processes then have no logger
-	// adaptor.
-	DefaultLoggerConfigPath = "flam.watchdog.defaults.processes.logger"
 )
 
 // Context fields of the [*flam.Error] values returned by the kennel.

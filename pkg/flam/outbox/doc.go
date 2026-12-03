@@ -24,15 +24,19 @@
 // [github.com/cjdias/flam-in-go/pkg/flam/watchdog], under the id "outbox-"
 // followed by the relay id, unless set at [ConfigFieldProcess]. While it
 // runs, it claims a batch of up to [ConfigFieldBatch] unsent messages, in
-// id order, setting a new claim token and a lease of [ConfigFieldLease] on
-// each with a conditional update failing when another relay claimed it
-// first, publishes them in that order, then marks them sent, or deletes
-// them when [ConfigFieldDelete] is set. It claims the next batch at once
+// id order, setting a claim token of the batch and a lease of
+// [ConfigFieldLease] on them with a single conditional update, which
+// leaves out the messages another relay claimed first, publishes them in
+// that order, then marks them sent, or deletes them when
+// [ConfigFieldDelete] is set. It claims the next batch at once
 // when the batch was full and at least one of its messages was published,
 // and polls every [ConfigFieldPoll] otherwise, so that a database or a
 // broker that keeps failing is not queried again at once.
 // The sent messages are deleted once [ConfigFieldRetention] elapsed, every
-// [ConfigFieldCleanup].
+// [ConfigFieldCleanup]. When the relay stops, it completes the batch under
+// way for [ConfigFieldStopTimeout] at most, after which the publish under
+// way is cancelled and the messages of the batch left unpublished are
+// released, for a relay to claim them at once.
 //
 // The delivery is at least once: a relay crashing after the broker
 // accepted a message, but before marking it sent, leaves it claimed until
@@ -42,11 +46,15 @@
 // [ConfigFieldBackoff], doubled at each attempt up to
 // [ConfigFieldMaxBackoff], forever, its last error kept in the table.
 //
-// The messages of a topic are published in the order they were added, as
-// a message is not claimed while an earlier message of its topic is
-// unsent and claimed by a relay, or waiting for its retry: a message
-// failing holds the later messages of its topic back, while the other
-// topics go on. This order holds across the relays sharing the table, as
+// The messages of a topic are published in id order, as a message is not
+// claimed while an earlier message of its topic is unsent and claimed by a
+// relay, or waiting for its retry. The ids are assigned when the messages
+// are added, not when their transactions commit, so that the id order is
+// the order the messages were added in for the messages whose transactions
+// do not overlap: of two transactions adding messages of a topic at once,
+// the one committing last may hold the smaller ids, which a relay may find
+// only once it published the others. A message failing holds the later
+// messages of its topic back, while the other topics go on. This order holds across the relays sharing the table, as
 // long as the leases do not expire while their relays run, but the
 // broker, and the redeliveries of the at least once delivery, may change
 // it further, as its driver documents. Several relays of the table only

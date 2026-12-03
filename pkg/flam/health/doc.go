@@ -30,10 +30,14 @@
 // probe runs its checks concurrently, each on a goroutine of its own,
 // waiting for each up to the timeout at [TimeoutConfigPath], the check
 // then failing with an error wrapping [ErrTimeout], while a check that
-// panics fails with an error wrapping [ErrPanic]. The result of a check
-// may be reused for the time at [CacheConfigPath], by both probes. The
-// probe fails when one of its checks fails, and succeeds otherwise, as
-// when it has none.
+// panics fails with an error wrapping [ErrPanic]. A check never runs twice
+// at once: a probe meanwhile waits for the run under way, and a check
+// outliving its timeout fails the probes at once with its timeout until
+// it ends, rather than being run again. The run of a check is not ended
+// by the context of the probe starting it, as other probes may share it,
+// only by the timeout. The result of a check may be reused for the time
+// at [CacheConfigPath], by both probes. The probe fails when one of its
+// checks fails, and succeeds otherwise, as when it has none.
 //
 // The kennel check fails once the
 // [github.com/cjdias/flam-in-go/pkg/flam.IKennel] drains on a shutdown

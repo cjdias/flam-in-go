@@ -187,43 +187,32 @@ func Test_Translations(t *testing.T) {
 			map[string]any{translator.ErrorFieldID: "en", translator.ErrorFieldLocale: "en", translator.ErrorFieldField: "translations"})
 	})
 
-	for name, tc := range map[string]struct {
-		translations container.Bag
-		text         string
-		key          string
-	}{
-		"a value that is not a string nor a bag": {
-			container.Bag{"welcome": 7}, "not a string nor a bag", "welcome",
-		},
-		"an invalid nested value": {
-			container.Bag{"errors": container.Bag{"required": true}}, "not a string nor a bag", "errors.required",
-		},
-		"an invalid text": {
-			container.Bag{"welcome": "{0"}, "error: missing bracket '{}', in translation. locale: 'en' key: 'welcome' text: '{0'", "welcome",
-		},
-		"a field that is not a plural text field": {
-			container.Bag{"days": container.Bag{"cardinal": container.Bag{"other": "{0}"}, "text": "x"}},
-			"text: not a cardinal, ordinal nor range plural text", "days",
-		},
-		"plural texts that are not a bag": {
-			container.Bag{"days": container.Bag{"cardinal": "x"}}, "cardinal: not a bag of texts per plural rule", "days",
-		},
-		"an unknown plural rule": {
-			container.Bag{"days": container.Bag{"ordinal": container.Bag{"lots": "x"}}}, "ordinal.lots: unknown plural rule", "days",
-		},
-		"a plural text that is not a string": {
-			container.Bag{"days": container.Bag{"range": container.Bag{"other": 1}}}, "range.other: not a string", "days",
-		},
-		"a plural rule the locale has not": {
-			container.Bag{"days": container.Bag{"cardinal": container.Bag{"two": "{0}", "other": "{0}"}}}, "error: cardinal plural rule 'Two' does not exist for locale 'en' key: 'days' text: '{0}'", "days",
-		},
-	} {
-		t.Run("should fail on "+name, func(t *testing.T) {
-			_, err := newDriverTranslator(t, "en", tc.translations)
-			creatorError(t, err, translator.ErrTranslation, "unable to create translator: invalid translation: "+tc.text,
-				map[string]any{translator.ErrorFieldID: "en", translator.ErrorFieldLocale: "en", translator.ErrorFieldKey: tc.key})
-		})
-	}
+	t.Run("should fail on an invalid translation", func(t *testing.T) {
+		for _, tc := range []struct {
+			name         string
+			translations container.Bag
+			text         string
+			key          string
+		}{
+			{"a value that is not a string nor a bag", container.Bag{"welcome": 7}, "not a string nor a bag", "welcome"},
+			{"an invalid nested value", container.Bag{"errors": container.Bag{"required": true}}, "not a string nor a bag", "errors.required"},
+			{"an invalid text", container.Bag{"welcome": "{0"}, "error: missing bracket '{}', in translation. locale: 'en' key: 'welcome' text: '{0'", "welcome"},
+			{
+				"a field that is not a plural text field", container.Bag{"days": container.Bag{"cardinal": container.Bag{"other": "{0}"}, "text": "x"}},
+				"text: not a cardinal, ordinal nor range plural text", "days",
+			},
+			{"plural texts that are not a bag", container.Bag{"days": container.Bag{"cardinal": "x"}}, "cardinal: not a bag of texts per plural rule", "days"},
+			{"an unknown plural rule", container.Bag{"days": container.Bag{"ordinal": container.Bag{"lots": "x"}}}, "ordinal.lots: unknown plural rule", "days"},
+			{"a plural text that is not a string", container.Bag{"days": container.Bag{"range": container.Bag{"other": 1}}}, "range.other: not a string", "days"},
+			{"a plural rule the locale has not", container.Bag{"days": container.Bag{"cardinal": container.Bag{"two": "{0}", "other": "{0}"}}}, "error: cardinal plural rule 'Two' does not exist for locale 'en' key: 'days' text: '{0}'", "days"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := newDriverTranslator(t, "en", tc.translations)
+				creatorError(t, err, translator.ErrTranslation, "unable to create translator: invalid translation: "+tc.text,
+					map[string]any{translator.ErrorFieldID: "en", translator.ErrorFieldLocale: "en", translator.ErrorFieldKey: tc.key})
+			})
+		}
+	})
 
 	t.Run("should fail on a plural text missing a plural rule of the locale", func(t *testing.T) {
 		_, err := newDriverTranslator(t, "en", container.Bag{

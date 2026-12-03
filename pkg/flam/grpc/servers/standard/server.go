@@ -76,7 +76,7 @@ func (s *server) Run(
 		return nil
 	case s.running:
 		s.mu.Unlock()
-		return newErr(ErrRunning, serverRunMessage, s.id, nil)
+		return newErrRunning(serverRunMessage, s.id)
 	}
 	s.running = true
 	s.mu.Unlock()
@@ -98,8 +98,7 @@ func (s *server) Run(
 			<-s.stopped
 			err = nil
 		} else {
-			err = s.fail(newErr(ErrServe, serverRunMessage, s.id, err).
-				With(ErrorFieldAddress, s.address))
+			err = s.fail(newErrServe(serverRunMessage, s.id, s.address, err))
 		}
 	case <-ctx.Done():
 		shutdownErr := s.shutdown()
@@ -188,7 +187,7 @@ func (s *server) shutdown() error {
 		// the graceful stop ends with the handlers under way, whose calls
 		// Stop cancels, but which it does not wait for
 		s.grpc.Stop()
-		return s.fail(newErr(ErrShutdown, serverRunMessage, s.id, context.DeadlineExceeded))
+		return s.fail(newErrShutdown(serverRunMessage, s.id, context.DeadlineExceeded))
 	}
 }
 

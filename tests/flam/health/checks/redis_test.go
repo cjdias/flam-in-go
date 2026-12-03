@@ -34,39 +34,47 @@ func (deafConnection) Ping(ctx context.Context) *goredis.StatusCmd {
 }
 
 func Test_Redis_Declarations(t *testing.T) {
-	testutil.Equal(t, "Driver", redischeck.Driver, "flam.health.checks.driver.redis")
-	testutil.Equal(t, "ConfigFieldConnection", redischeck.ConfigFieldConnection, "connection")
-	testutil.Equal(t, "ErrorFieldID", redischeck.ErrorFieldID, "id")
-	testutil.Equal(t, "ErrorFieldField", redischeck.ErrorFieldField, "field")
-	testutil.Equal(t, "ErrorFieldConnection", redischeck.ErrorFieldConnection, "connection")
+	t.Run("should declare the constants", func(t *testing.T) {
+		testutil.Equal(t, "Driver", redischeck.Driver, "flam.health.checks.driver.redis")
+		testutil.Equal(t, "ConfigFieldConnection", redischeck.ConfigFieldConnection, "connection")
+		testutil.Equal(t, "ErrorFieldID", redischeck.ErrorFieldID, "id")
+		testutil.Equal(t, "ErrorFieldField", redischeck.ErrorFieldField, "field")
+		testutil.Equal(t, "ErrorFieldConnection", redischeck.ErrorFieldConnection, "connection")
+	})
 }
 
 func Test_Redis_Bundle(t *testing.T) {
-	b := redischeck.NewBundle()
-	testutil.Equal(t, "Id()", b.Id(), "flam.health.checks.redis")
+	t.Run("should expose its id", func(t *testing.T) {
+		testutil.Equal(t, "Id()", redischeck.NewBundle().Id(), "flam.health.checks.redis")
+	})
 
-	a := newApp(t, nil, b)
-	c := creatorOf(t, a)
-	testutil.Equal(t, "Accept(driver)", c.Accept(checkBag("main", redischeck.Driver, nil)), true)
-	testutil.Equal(t, "Accept(other)", c.Accept(checkBag("main", "other", nil)), false)
+	t.Run("should register a creator accepting only its driver", func(t *testing.T) {
+		a := newApp(t, nil, redischeck.NewBundle())
+		c := creatorOf(t, a)
+		testutil.Equal(t, "Accept(driver)", c.Accept(checkBag("main", redischeck.Driver, nil)), true)
+		testutil.Equal(t, "Accept(other)", c.Accept(checkBag("main", "other", nil)), false)
+	})
 }
 
 func Test_Redis_Create(t *testing.T) {
 	t.Run("should refuse an invalid field", func(t *testing.T) {
 		for _, tc := range []struct {
+			name   string
 			fields container.Bag
 			field  string
 		}{
-			{container.Bag{health.ConfigFieldKind: 2}, health.ConfigFieldKind},
-			{container.Bag{redischeck.ConfigFieldConnection: true}, redischeck.ConfigFieldConnection},
-			{container.Bag{redischeck.ConfigFieldConnection: ""}, redischeck.ConfigFieldConnection},
+			{"non-string kind", container.Bag{health.ConfigFieldKind: 2}, health.ConfigFieldKind},
+			{"non-string connection", container.Bag{redischeck.ConfigFieldConnection: true}, redischeck.ConfigFieldConnection},
+			{"empty connection", container.Bag{redischeck.ConfigFieldConnection: ""}, redischeck.ConfigFieldConnection},
 		} {
-			a := newApp(t, miniValues, redis.NewBundle(), mini.NewBundle(), redischeck.NewBundle())
-			check, err := creatorOf(t, a).Create(checkBag("main", redischeck.Driver, tc.fields))
-			testutil.Error(t, err, redischeck.ErrInvalidField,
-				"unable to create redis health check: invalid redis health check field",
-				map[string]any{redischeck.ErrorFieldID: "main", redischeck.ErrorFieldField: tc.field})
-			testutil.Equal(t, "check", check, nil)
+			t.Run(tc.name, func(t *testing.T) {
+				a := newApp(t, miniValues, redis.NewBundle(), mini.NewBundle(), redischeck.NewBundle())
+				check, err := creatorOf(t, a).Create(checkBag("main", redischeck.Driver, tc.fields))
+				testutil.Error(t, err, redischeck.ErrInvalidField,
+					"unable to create redis health check: invalid redis health check field",
+					map[string]any{redischeck.ErrorFieldID: "main", redischeck.ErrorFieldField: tc.field})
+				testutil.Equal(t, "check", check, nil)
+			})
 		}
 	})
 

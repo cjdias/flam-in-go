@@ -204,6 +204,83 @@ func Test_Logger(t *testing.T) {
 		testutil.Equal(t, "written", len(a.streams.get("a").written()), 400)
 	})
 
+	t.Run("should merge the contexts of any bag type", func(t *testing.T) {
+		a := newLogApp(t, defaults(t, nil, map[string][]string{"a": nil}), nil)
+		testutil.NoError(t, a.boot())
+		l := a.logger(t)
+		nested := []any{1}
+		l.SignalInfo("ch", "m", otherBag{container.Bag{"a": 1, "x": nested}}, container.Bag{"b": 2})
+		nested[0] = 2
+		testutil.NoError(t, l.Flush())
+		got := a.streams.get("a").written()
+		testutil.Equal(t, "ctx", got[0].ctx, []flam.IBag{container.Bag{"a": 1, "b": 2, "x": []any{1}}})
+	})
+
+	t.Run("should drop the oldest entries beyond the maximum, and warn of them on flush", func(t *testing.T) {
+		values := defaults(t, nil, map[string][]string{"a": nil})
+		testutil.NoError(t, values.Set(log.MaxEntriesConfigPath, 2))
+		a := newLogApp(t, values, nil)
+		testutil.NoError(t, a.boot())
+		l := a.logger(t)
+		for _, message := range []string{"m1", "m2", "m3", "m4"} {
+			l.BroadcastInfo(message)
+		}
+		a.clock.Advance(time.Minute)
+		testutil.NoError(t, l.Flush())
+
+		got := a.streams.get("a").written()
+		testutil.Equal(t, "messages", a.streams.get("a").messages(), []string{
+			"m3", "m4", "log entries dropped, the logger keeping too many",
+		})
+		testutil.Equal(t, "warning", got[2], written{
+			timestamp: now.Add(time.Minute),
+			level:     flam.LogWarning,
+			broadcast: true,
+			message:   "log entries dropped, the logger keeping too many",
+			ctx:       []flam.IBag{container.Bag{log.ContextFieldDropped: 2}},
+		})
+
+		l.BroadcastInfo("m5")
+		testutil.NoError(t, l.Flush())
+		testutil.Equal(t, "next flush", a.streams.get("a").messages()[3:], []string{"m5"})
+	})
+
+	t.Run("should keep every entry when the maximum is not positive", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			max  int
+		}{
+			{"zero", 0},
+			{"negative", -1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				values := defaults(t, nil, map[string][]string{"a": nil})
+				testutil.NoError(t, values.Set(log.MaxEntriesConfigPath, tc.max))
+				a := newLogApp(t, values, nil)
+				testutil.NoError(t, a.boot())
+				l := a.logger(t)
+				for range 3 {
+					l.BroadcastInfo("m")
+				}
+				testutil.NoError(t, l.Flush())
+				testutil.Equal(t, "messages", a.streams.get("a").messages(), []string{"m", "m", "m"})
+			})
+		}
+	})
+
+	t.Run("should keep 10000 entries by default", func(t *testing.T) {
+		a := newLogApp(t, defaults(t, nil, map[string][]string{"a": nil}), nil)
+		testutil.NoError(t, a.boot())
+		l := a.logger(t)
+		for range 10001 {
+			l.BroadcastInfo("m")
+		}
+		testutil.NoError(t, l.Flush())
+		got := a.streams.get("a").written()
+		testutil.Equal(t, "written", len(got), 10001)
+		testutil.Equal(t, "dropped", got[10000].ctx, []flam.IBag{container.Bag{log.ContextFieldDropped: 1}})
+	})
+
 	t.Run("should drop the entries once the stream factory is closed", func(t *testing.T) {
 		a := newLogApp(t, defaults(t, nil, map[string][]string{"a": nil}), nil)
 		testutil.NoError(t, a.boot())
@@ -214,3 +291,6 @@ func Test_Logger(t *testing.T) {
 		testutil.Equal(t, "written", a.streams.get("a").messages(), []string{})
 	})
 }
+
+// otherBag is a flam.IBag that is not a container.Bag.
+type otherBag struct{ flam.IBag }

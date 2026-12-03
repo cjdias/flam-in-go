@@ -12,28 +12,42 @@ const bundleId = "flam.health"
 const (
 	// CheckConfigPath is the configuration path holding one check
 	// configuration per check id, as read by the check factory.
-	CheckConfigPath = "flam.health.checks"
+	CheckConfigPath = bundleId + ".checks"
+
+	// CheckDefaultsConfigPath is the configuration path holding the defaults of the
+	// fields of the checks.
+	CheckDefaultsConfigPath = bundleId + ".defaults.checks"
 
 	// CheckCreatorGroup is the container group the check driver bundles
 	// provide their [flam.IHealthCheckCreator] in, collected by the check
 	// factory.
-	CheckCreatorGroup = "flam.health.checks.creator"
+	CheckCreatorGroup = bundleId + ".checks.creator"
 
 	// CheckGroup is the container group the application provides its
 	// [flam.IHealthCheck] values in, added to the registry when the
 	// application boots.
-	CheckGroup = "flam.health.checks"
+	CheckGroup = bundleId + ".checks"
 
 	// TimeoutConfigPath is the configuration path of the time a probe
 	// waits for each of its checks, a duration such as "2s", after which
 	// the check fails, 0 waiting as long as the context of the probe
-	// allows. It defaults to 2s.
-	TimeoutConfigPath = "flam.health.timeout"
+	// allows, a run of a check then never being ended by the registry. It
+	// defaults to 2s.
+	TimeoutConfigPath = bundleId + ".timeout"
 
 	// CacheConfigPath is the configuration path of the time the result of
 	// a check is reused by the probes, a duration such as "1s", 0 running
 	// the check for every probe. It defaults to 0.
-	CacheConfigPath = "flam.health.cache"
+	CacheConfigPath = bundleId + ".cache"
+)
+
+// Configuration paths of the values taken by the fields missing from a
+// check configuration, whatever its driver.
+const (
+	// DefaultKindConfigPath is the path of the default of
+	// [ConfigFieldKind], unset unless set by the application: the checks
+	// then take the default of their driver.
+	DefaultKindConfigPath = CheckDefaultsConfigPath + ".kind"
 )
 
 // Fields of a check configuration shared by the drivers of
@@ -43,15 +57,6 @@ const (
 	// for, read by [ParseKind]: [KindLiveness], [KindReadiness] or
 	// [KindBoth], each driver telling its default.
 	ConfigFieldKind = "kind"
-)
-
-// Configuration paths of the values taken by the fields missing from a
-// check configuration, whatever its driver.
-const (
-	// DefaultKindConfigPath is the path of the default of
-	// [ConfigFieldKind], unset unless set by the application: the checks
-	// then take the default of their driver.
-	DefaultKindConfigPath = "flam.health.defaults.checks.kind"
 )
 
 // Names of the kinds of the checks in the configuration, read by
