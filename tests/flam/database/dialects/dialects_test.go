@@ -2,6 +2,7 @@ package dialects
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	sqldriver "github.com/go-sql-driver/mysql"
@@ -214,13 +215,15 @@ func Test_Mysql(t *testing.T) {
 			mysql.ConfigFieldSchema:   "app",
 			mysql.ConfigFieldUsername: "admin",
 			mysql.ConfigFieldPassword: "p@ss:w/rd?&",
-			mysql.ConfigFieldParams:   container.Bag{"charset": "utf8mb4", "parseTime": false},
+			mysql.ConfigFieldParams:   container.Bag{"charset": "utf8mb4", "sql_mode": "ANSI", "parseTime": false},
 		})
 		testutil.Equal(t, "Addr", cfg.Addr, "[::1]:3307")
 		testutil.Equal(t, "DBName", cfg.DBName, "app")
 		testutil.Equal(t, "User", cfg.User, "admin")
 		testutil.Equal(t, "Passwd", cfg.Passwd, "p@ss:w/rd?&")
-		testutil.Equal(t, "Params", cfg.Params, map[string]string{"charset": "utf8mb4"})
+		testutil.Equal(t, "Params", cfg.Params, map[string]string{"sql_mode": "ANSI"})
+		// the driver keeps the charset apart from the other params since v1.9
+		testutil.Equal(t, "charset kept", strings.Contains(cfg.FormatDSN(), "charset=utf8mb4"), true)
 		testutil.Equal(t, "ParseTime", cfg.ParseTime, false)
 	})
 

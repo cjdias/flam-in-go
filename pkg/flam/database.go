@@ -70,7 +70,8 @@ type IDatabaseDialectCreator = IResourceCreator[IDatabaseDialect]
 // id.
 type IDatabaseDialectFactory = IFactory[IDatabaseDialect]
 
-// RequestSortDirection is the direction an [IRequest] sorts rows in.
+// RequestSortDirection is the direction a sort of
+// [github.com/cjdias/flam-in-go/pkg/flam/database.Request] orders rows in.
 type RequestSortDirection string
 
 // The directions of a sort.
@@ -82,34 +83,12 @@ const (
 	RequestSortDesc RequestSortDirection = "desc"
 )
 
-// IRequest describes a query, its filters, sorts, relations to preload,
-// offset and limit, implemented by
-// [github.com/cjdias/flam-in-go/pkg/flam/database.Request], and applied to
-// a connection by [IDatabaseConnection] Apply and ApplyFilters.
+// IRequest narrows a gorm query to the rows a request selects, as the
+// scopes [IDatabaseConnection] Apply and ApplyFilters apply. It is
+// implemented by [github.com/cjdias/flam-in-go/pkg/flam/database.Request],
+// which holds the filters, sorts, relations to preload, offset and limit,
+// and the methods that build them.
 type IRequest interface {
-	// AddFilter adds the filter of the field, comparing it to value with
-	// the SQL operator, and returns the request. A field takes several
-	// filters, rows meeting them all.
-	AddFilter(field string, operator string, value any) IRequest
-
-	// AddTextFilter adds the filter of the text field, comparing it to
-	// value with the operator, "like" when not given, ignoring case for the
-	// like operators, and returns the request.
-	AddTextFilter(field string, value string, op ...string) IRequest
-
-	// AddSort adds the sort of the field, in the direction, RequestSortAsc
-	// when not given, and returns the request.
-	AddSort(field string, direction ...RequestSortDirection) IRequest
-
-	// AddTextSort adds the sort of the text field, as AddSort, sorted by
-	// the collation the request holds for the dialect of the query, and
-	// returns the request.
-	AddTextSort(field string, direction ...RequestSortDirection) IRequest
-
-	// AddRelation adds the relation to preload, its rows meeting the
-	// condition when given, and returns the request.
-	AddRelation(relation string, condition ...string) IRequest
-
 	// Scope returns tx narrowed by the whole request: filters, sorts,
 	// relations, offset, limit and soft-deleted rows. As its signature is
 	// the one of a gorm scope, it can be given to gorm.DB Scopes.

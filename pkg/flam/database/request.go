@@ -81,6 +81,27 @@ type RequestRelation struct {
 	Condition string
 }
 
+// Clone returns a copy of the request sharing nothing with it, so that
+// requests built from the same one never change each other. The values of
+// the filters are copied as they are.
+func (r *Request) Clone() *Request {
+	clone := *r
+	clone.Filters = slices.Clone(r.Filters)
+	clone.Sorters = slices.Clone(r.Sorters)
+	clone.Collations = maps.Clone(r.Collations)
+	clone.Relations = maps.Clone(r.Relations)
+	if r.Offset != nil {
+		offset := *r.Offset
+		clone.Offset = &offset
+	}
+	if r.Limit != nil {
+		limit := *r.Limit
+		clone.Limit = &limit
+	}
+
+	return &clone
+}
+
 // AddFilter adds a field filter to the request and returns the request. A
 // field filtered already takes the filter along with the others, so that
 // rows meet them all, such as "age >= 18" and "age < 65".
@@ -88,7 +109,7 @@ func (r *Request) AddFilter(
 	field string,
 	operator string,
 	value any,
-) flam.IRequest {
+) *Request {
 	r.Filters = append(r.Filters, RequestFilter{
 		Field:    field,
 		Operator: operator,
@@ -103,7 +124,7 @@ func (r *Request) AddTextFilter(
 	field string,
 	value string,
 	op ...string,
-) flam.IRequest {
+) *Request {
 	operator := requestOption(op, "like")
 
 	if !r.folds(operator) {
@@ -123,7 +144,7 @@ func (r *Request) AddTextFilter(
 func (r *Request) AddSort(
 	field string,
 	direction ...flam.RequestSortDirection,
-) flam.IRequest {
+) *Request {
 	r.addSort(field, false, direction)
 
 	return r
@@ -136,7 +157,7 @@ func (r *Request) AddSort(
 func (r *Request) AddTextSort(
 	field string,
 	direction ...flam.RequestSortDirection,
-) flam.IRequest {
+) *Request {
 	r.addSort(field, true, direction)
 
 	return r
@@ -146,7 +167,7 @@ func (r *Request) AddTextSort(
 func (r *Request) AddRelation(
 	relation string,
 	condition ...string,
-) flam.IRequest {
+) *Request {
 	if r.Relations == nil {
 		r.Relations = make(map[string]RequestRelation)
 	}
@@ -157,6 +178,37 @@ func (r *Request) AddRelation(
 	}
 
 	return r
+}
+
+// Paginate sets the offset and the limit of the request to the start and
+// the count of a page, such as the one of
+// [github.com/cjdias/flam-in-go/pkg/flam/rest.Page], and returns the
+// request. As for Offset and Limit, a negative start skips no row, and a
+// count below 1 answers one row.
+func (r *Request) Paginate(
+	start int,
+	count int,
+) *Request {
+	r.Offset = &start
+	r.Limit = &count
+
+	return r
+}
+
+// Page sets the offset and the limit of the request to the start and the
+// count of a page of [Find], and returns the request. Unlike Paginate, a
+// count below 1, as of a request asking for no size, or above
+// [FindMaxLimit], is a page of [FindMaxLimit] records, the most Find
+// answers, and a negative start is 0.
+func (r *Request) Page(
+	start int,
+	count int,
+) *Request {
+	if count < 1 || count > FindMaxLimit {
+		count = FindMaxLimit
+	}
+
+	return r.Paginate(max(start, 0), count)
 }
 
 // Scope returns tx narrowed by the whole request: its filters, then its
@@ -212,58 +264,6 @@ func (r *Request) FilterScope(
 	}
 
 	return tx
-}
-
-// Paginate sets the offset and the limit of the request to the start and
-// the count of a page, such as the one of
-// [github.com/cjdias/flam-in-go/pkg/flam/rest.Page], and returns the
-// request. As for Offset and Limit, a negative start skips no row, and a
-// count below 1 answers one row.
-func (r *Request) Paginate(
-	start int,
-	count int,
-) *Request {
-	r.Offset = &start
-	r.Limit = &count
-
-	return r
-}
-
-// Page sets the offset and the limit of the request to the start and the
-// count of a page of [Find], and returns the request. Unlike Paginate, a
-// count below 1, as of a request asking for no size, or above
-// [FindMaxLimit], is a page of [FindMaxLimit] records, the most Find
-// answers, and a negative start is 0.
-func (r *Request) Page(
-	start int,
-	count int,
-) *Request {
-	if count < 1 || count > FindMaxLimit {
-		count = FindMaxLimit
-	}
-
-	return r.Paginate(max(start, 0), count)
-}
-
-// Clone returns a copy of the request sharing nothing with it, so that
-// requests built from the same one never change each other. The values of
-// the filters are copied as they are.
-func (r *Request) Clone() *Request {
-	clone := *r
-	clone.Filters = slices.Clone(r.Filters)
-	clone.Sorters = slices.Clone(r.Sorters)
-	clone.Collations = maps.Clone(r.Collations)
-	clone.Relations = maps.Clone(r.Relations)
-	if r.Offset != nil {
-		offset := *r.Offset
-		clone.Offset = &offset
-	}
-	if r.Limit != nil {
-		limit := *r.Limit
-		clone.Limit = &limit
-	}
-
-	return &clone
 }
 
 // predicate returns the SQL condition of the filter, its value bound as a

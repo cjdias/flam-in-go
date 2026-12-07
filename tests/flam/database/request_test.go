@@ -55,7 +55,7 @@ func Test_Request_Add(t *testing.T) {
 		r := &database.Request{}
 		got := r.AddFilter("age", ">", 1).AddFilter("age", "<", 9).AddFilter("name", "=", "x")
 
-		testutil.Equal(t, "chained", got, flam.IRequest(r))
+		testutil.Equal(t, "chained", got, r)
 		testutil.Equal(t, "Filters", r.Filters, []database.RequestFilter{
 			{Field: "age", Operator: ">", Value: 1},
 			{Field: "age", Operator: "<", Value: 9},
@@ -90,7 +90,7 @@ func Test_Request_Add(t *testing.T) {
 		got := r.AddTextSort("name").AddSort("kind").AddTextSort("kind", flam.RequestSortDesc).
 			AddTextSort("code").AddSort("code", flam.RequestSortDesc)
 
-		testutil.Equal(t, "chained", got, flam.IRequest(r))
+		testutil.Equal(t, "chained", got, r)
 		testutil.Equal(t, "Sorters", r.Sorters, []database.RequestSort{
 			{Field: "name", Dir: flam.RequestSortAsc, Text: true},
 			{Field: "kind", Dir: flam.RequestSortDesc, Text: true},
