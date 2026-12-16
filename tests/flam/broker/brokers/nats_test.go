@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/nats-io/nats-server/v2/server"
+	natsgo "github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/broker"
@@ -177,6 +179,37 @@ func Test_Nats_Create(t *testing.T) {
 		}, nil)
 		if !errors.Is(err, brokernats.ErrConnect) {
 			t.Fatalf("Get() = %v, want ErrConnect", err)
+		}
+	})
+
+	t.Run("should redact the credentials of the url of the error", func(t *testing.T) {
+		s := natsServer(t, nil)
+		address := strings.TrimPrefix(s.ClientURL(), "nats://")
+		s.Shutdown()
+		for _, tc := range []struct {
+			name string
+			url  string
+			want string
+		}{
+			{"user and password", "nats://user:secret@" + address, "nats://user:xxxxx@" + address},
+			{"token", "nats://secret@" + address, "nats://xxxxx@" + address},
+			{"servers", "nats://" + address + ",nats://user:secret@" + address, "nats://" + address + ",nats://user:xxxxx@" + address},
+			{"no scheme", "user:secret@" + address, "xxxxx@" + address},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := create(t, brokernats.Driver, container.Bag{
+					brokernats.ConfigFieldURL:            tc.url,
+					brokernats.ConfigFieldConnectTimeout: "100ms",
+				}, nil)
+				var e *flam.Error
+				if !errors.Is(err, brokernats.ErrConnect) || !errors.As(errors.Unwrap(err), &e) {
+					t.Fatalf("Get() = %v, want ErrConnect", err)
+				}
+				testutil.Context(t, e, map[string]any{"id": "main", "url": tc.want})
+				if strings.Contains(err.Error(), "secret") {
+					t.Errorf("Get() = %v, holding the secret", err)
+				}
+			})
 		}
 	})
 
@@ -469,6 +502,32 @@ func Test_Nats_JetStream(t *testing.T) {
 		testutil.NoError(t, err)
 		testutil.NoError(t, b.Publish(ctx, "orders.created", []byte("one"), nil))
 		testutil.Equal(t, "payload", next(t, ch).payload, "one")
+	})
+
+	t.Run("should end the subscription once its consumer is deleted", func(t *testing.T) {
+		s := natsServer(t, nil)
+		b := natsBroker(t, s, jetStream(container.Bag{}))
+		sub, err := b.Subscribe(ctx, "orders.created", func(context.Context, flam.IBrokerMessage) error { return nil })
+		testutil.NoError(t, err)
+
+		conn, err := natsgo.Connect(s.ClientURL())
+		testutil.NoError(t, err)
+		defer conn.Close()
+		js, err := jetstream.New(conn)
+		testutil.NoError(t, err)
+		stream, err := js.Stream(ctx, "ORDERS")
+		testutil.NoError(t, err)
+		names := stream.ConsumerNames(ctx)
+		for name := range names.Name() {
+			testutil.NoError(t, stream.DeleteConsumer(ctx, name))
+		}
+		testutil.NoError(t, names.Err())
+
+		err = ended(t, sub)
+		if !errors.Is(err, broker.ErrReceive) || !errors.Is(err, jetstream.ErrConsumerDeleted) {
+			t.Fatalf("Err() = %v, want ErrReceive and ErrConsumerDeleted", err)
+		}
+		testutil.Context(t, err.(*flam.Error), map[string]any{"id": "main", "topic": "orders.created"})
 	})
 
 	t.Run("should fail outside of the stream", func(t *testing.T) {

@@ -18,7 +18,11 @@
 // An adaptor reads and writes the values in the adaptor it wraps, then
 // publishes, on the topic of its topic field, the keys it removes, with
 // Del and DelKeys, and the keys it stores, with Set and SetEphemeral,
-// unless its publish_set field is false. It subscribes to the topic when
+// unless its publish_set field is false. The values a cache fill stores,
+// such as those a [github.com/cjdias/flam-in-go/pkg/flam/cache.Loader]
+// loads on a miss, are no change to the source of truth: their keys are
+// not published, lest the processes filling the same keys evict the
+// values of one another. It subscribes to the topic when
 // created, and removes from the adaptor it wraps the keys published by the
 // adaptors of the other processes, ignoring its own messages, told apart
 // by the random id of the adaptor in their [HeaderInstance] header, until

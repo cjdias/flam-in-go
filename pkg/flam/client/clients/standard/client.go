@@ -84,7 +84,7 @@ func (c *httpClient) Do(
 	for attempt := 0; ; attempt++ {
 		if attempt > 0 {
 			if err := c.wait(req.Context(), attempt); err != nil {
-				return nil, newErrRequest(clientDoMessage, c.id, requestMethod(req.Method), redactURL(target), err)
+				return nil, newErrRequest(clientDoMessage, c.id, requestMethod(req.Method), redactURL(target), redactCause(err, target))
 			}
 		}
 		resp, failed, err := c.send(req, target, attempt)
@@ -101,7 +101,8 @@ func (c *httpClient) Do(
 // the context, then sends it with Do, failing with ErrInvalidRequest when
 // it cannot be created, such as for a nil context, an invalid method or an
 // invalid URL. The error of a URL that cannot be parsed holds neither the
-// URL nor the error of its parsing, as they may quote its credentials.
+// URL nor the error of its parsing, as they may quote its credentials. A
+// body that is an [io.ReadCloser] is closed, even on errors, as Do does.
 func (c *httpClient) Request(
 	ctx context.Context,
 	method string,
@@ -110,10 +111,12 @@ func (c *httpClient) Request(
 ) (*http.Response, error) {
 	target, err := url.Parse(rawURL)
 	if err != nil {
+		closeReader(body)
 		return nil, newErrInvalidRequestURL(clientDoMessage, c.id, method, "", errInvalidURL)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, rawURL, body)
 	if err != nil {
+		closeReader(body)
 		return nil, newErrInvalidRequestURL(clientDoMessage, c.id, method, redactURL(target), err)
 	}
 	return c.Do(req)
@@ -174,7 +177,7 @@ func (c *httpClient) transmit(
 	if attempt > 0 && req.GetBody != nil {
 		body, err := req.GetBody()
 		if err != nil {
-			return nil, false, newErrRequest(clientDoMessage, c.id, requestMethod(req.Method), redactURL(target), err)
+			return nil, false, newErrRequest(clientDoMessage, c.id, requestMethod(req.Method), redactURL(target), redactCause(err, target))
 		}
 		out.Body = body
 	}
@@ -200,7 +203,7 @@ func (c *httpClient) transmit(
 		c.breaker.Done(generation, outcome)
 	}
 	if err != nil {
-		return nil, outcome == flam.ClientOutcomeFailure, newErrRequest(clientDoMessage, c.id, requestMethod(req.Method), redactURL(target), err)
+		return nil, outcome == flam.ClientOutcomeFailure, newErrRequest(clientDoMessage, c.id, requestMethod(req.Method), redactURL(target), redactCause(err, target))
 	}
 	return resp, outcome == flam.ClientOutcomeFailure, nil
 }
@@ -270,4 +273,36 @@ func closeBody(
 	if body != nil {
 		_ = body.Close()
 	}
+}
+
+// closeReader closes the body given to Request, when it is an
+// [io.ReadCloser], as Do would have, the request not being created.
+func closeReader(
+	body io.Reader,
+) {
+	if rc, ok := body.(io.ReadCloser); ok && rc != nil {
+		_ = rc.Close()
+	}
+}
+
+// redactCause returns the cause of an ErrRequest error, a [*url.Error] of
+// the [net/http] client, which quotes the URL of the request in full,
+// rebuilt with that URL redacted as the ErrorFieldURL context field is,
+// so that the text of the error, also recorded on the span of the attempt,
+// holds no secret of its query; the target URL being used when the quoted
+// one, such as the location of a redirect, cannot be parsed. Other causes
+// are returned as is.
+func redactCause(
+	err error,
+	target *url.URL,
+) error {
+	var ue *url.Error
+	if !errors.As(err, &ue) || ue != err {
+		return err
+	}
+	quoted, perr := url.Parse(ue.URL)
+	if perr != nil {
+		quoted = target
+	}
+	return &url.Error{Op: ue.Op, URL: redactURL(quoted), Err: ue.Err}
 }

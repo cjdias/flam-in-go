@@ -3,6 +3,8 @@ package nats
 import (
 	"errors"
 	"fmt"
+	neturl "net/url"
+	"strings"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 )
@@ -38,7 +40,8 @@ func newErrInvalidField(
 }
 
 // newErrConnect returns the error wrapping ErrConnect, joined with the cause,
-// with the message and the ErrorFieldID and ErrorFieldURL context fields.
+// with the message and the ErrorFieldID and ErrorFieldURL context fields,
+// the credentials of the URL being redacted.
 func newErrConnect(
 	message string,
 	id string,
@@ -47,7 +50,7 @@ func newErrConnect(
 ) *flam.Error {
 	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrConnect, cause), message).
 		With(ErrorFieldID, id).
-		With(ErrorFieldURL, url)
+		With(ErrorFieldURL, redactURL(url))
 }
 
 // newErrStream returns the error wrapping ErrStream, joined with the cause,
@@ -61,4 +64,41 @@ func newErrStream(
 	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrStream, cause), message).
 		With(ErrorFieldID, id).
 		With(ErrorFieldStream, stream)
+}
+
+// redactURL returns the comma-separated server URLs with their
+// credentials masked by redacted: the password of a user and password, as
+// [neturl.URL.Redacted] does, and the whole user info when it holds no
+// password, being a token, as is everything before the last "@" of a
+// server that does not parse as a URL with a host.
+func redactURL(
+	url string,
+) string {
+	servers := strings.Split(url, ",")
+	for i, server := range servers {
+		servers[i] = redactServer(server)
+	}
+	return strings.Join(servers, ",")
+}
+
+// redacted is the mask of the credentials redacted by redactURL, the one
+// of [neturl.URL.Redacted].
+const redacted = "xxxxx"
+
+// redactServer returns the URL of a server with its credentials masked.
+func redactServer(
+	server string,
+) string {
+	u, err := neturl.Parse(strings.TrimSpace(server))
+	switch {
+	case err == nil && u.User != nil:
+		if _, ok := u.User.Password(); ok {
+			return u.Redacted()
+		}
+		u.User = neturl.User(redacted)
+		return u.String()
+	case (err != nil || u.Host == "") && strings.Contains(server, "@"):
+		return redacted + server[strings.LastIndex(server, "@"):]
+	}
+	return server
 }

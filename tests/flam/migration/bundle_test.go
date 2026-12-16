@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"go.uber.org/dig"
 
@@ -271,11 +272,39 @@ func Test_MigratorCreator(t *testing.T) {
 			{"missing connection", migration.ConfigFieldConnection, container.Bag{}},
 			{"empty group", migration.ConfigFieldGroup, container.Bag{migration.ConfigFieldConnection: "main", migration.ConfigFieldGroup: ""}},
 			{"non-string logger", migration.ConfigFieldLogger, container.Bag{migration.ConfigFieldConnection: "main", migration.ConfigFieldLogger: 1}},
+			{"negative lock timeout", migration.ConfigFieldLockTimeout, container.Bag{migration.ConfigFieldConnection: "main", migration.ConfigFieldLockTimeout: "-1s"}},
+			{"non-duration lock timeout", migration.ConfigFieldLockTimeout, container.Bag{migration.ConfigFieldConnection: "main", migration.ConfigFieldLockTimeout: true}},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				_, err := getMigrator(t, newApp(t, migrator(c.fields), nil), "main")
 				testutil.Error(t, errors.Unwrap(err), migration.ErrInvalidField, "unable to create migrator: invalid migrator field",
 					map[string]any{migration.ErrorFieldID: "main", migration.ErrorFieldField: c.field})
+			})
+		}
+	})
+
+	t.Run("should take the lock timeout of the field, or of its default", func(t *testing.T) {
+		for _, c := range []struct {
+			name   string
+			values map[string]any
+			ok     bool
+		}{
+			{"built-in default", migrator(container.Bag{migration.ConfigFieldConnection: "main"}), true},
+			{"field", migrator(container.Bag{migration.ConfigFieldConnection: "main", migration.ConfigFieldLockTimeout: "30s"}), true},
+			{"zero field", migrator(container.Bag{migration.ConfigFieldConnection: "main", migration.ConfigFieldLockTimeout: time.Duration(0)}), true},
+			{"invalid default", withValue(migrator(container.Bag{migration.ConfigFieldConnection: "main"}),
+				migration.DefaultLockTimeoutConfigPath, "x"), false},
+			{"field over an invalid default", withValue(migrator(container.Bag{migration.ConfigFieldConnection: "main", migration.ConfigFieldLockTimeout: "1s"}),
+				migration.DefaultLockTimeoutConfigPath, "x"), true},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				_, err := getMigrator(t, newApp(t, c.values, nil), "main")
+				if c.ok {
+					testutil.NoError(t, err)
+					return
+				}
+				testutil.Error(t, errors.Unwrap(err), migration.ErrInvalidField, "unable to create migrator: invalid migrator field",
+					map[string]any{migration.ErrorFieldID: "main", migration.ErrorFieldField: migration.ConfigFieldLockTimeout})
 			})
 		}
 	})
@@ -315,4 +344,10 @@ func Test_MigratorCreator(t *testing.T) {
 			t.Fatalf("Get() = %v, want factory.ErrNoCreator", err)
 		}
 	})
+}
+
+// withValue returns the values along with the value at the path.
+func withValue(values map[string]any, path string, value any) map[string]any {
+	values[path] = value
+	return values
 }

@@ -94,7 +94,8 @@ const (
 
 	// ConfigFieldRedactHeaders is the field holding the list of the names
 	// of the headers whose values are logged as [RedactedValue], whatever
-	// their case, a []string or a []any of strings.
+	// their case, a []string or a []any of strings. List the header of
+	// the API keys of an apikey middleware not named "X-Api-Key" here.
 	ConfigFieldRedactHeaders = "redact_headers"
 
 	// ConfigFieldRedactParams is the field holding the list of the names
@@ -102,7 +103,8 @@ const (
 	// whatever their case, a []string or a []any of strings. They also
 	// name the keys of the objects of the JSON bodies decoded with
 	// [ConfigFieldParseJSON], at any depth, whose values are logged as
-	// [RedactedValue].
+	// [RedactedValue]. List the query parameter of the API keys of an
+	// apikey middleware not named "api_key" or "apikey" here.
 	ConfigFieldRedactParams = "redact_params"
 )
 

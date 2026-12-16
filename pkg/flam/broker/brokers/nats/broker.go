@@ -172,7 +172,7 @@ func (b *natsBroker) subscribe(
 		_ = unsubscribe(ns)
 		return nil, base.NewErrSubscribe(brokerSubscribeMessage, b.id, sub.Topic(), err)
 	}
-	return b.start(sub, func() error {
+	return b.start(sub, nil, nil, func() error {
 		err := unsubscribe(ns)
 		handling.Lock() // the context being done, no handler runs once locked
 		defer handling.Unlock()
@@ -194,6 +194,9 @@ func unsubscribe(
 // stream, acknowledging explicitly, delivering the messages published
 // from then on, and consumes it, acknowledging the messages handled, and
 // asking for the others to be delivered again after the retry backoff.
+// When the client stops consuming by itself, as when the consumer is
+// deleted, the subscription ends with the error wrapping
+// broker.ErrReceive, joined with the last error the client reported.
 func (b *natsBroker) consume(
 	sub *base.Subscription,
 	handler flam.BrokerHandler,
@@ -220,13 +223,28 @@ func (b *natsBroker) consume(
 		MaxDeliver:    b.maxDeliver,
 		DeliverPolicy: jetstream.DeliverNewPolicy,
 	})
+	var mu sync.Mutex
+	var reported error // the last error reported by the client
+	cause := func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		if reported == nil {
+			return errConsumeStopped
+		}
+		return reported
+	}
+	report := jetstream.ConsumeErrHandler(func(_ jetstream.ConsumeContext, err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		reported = err
+	})
 	if err == nil {
-		consumeCtx, err = consumer.Consume(callback)
+		consumeCtx, err = consumer.Consume(callback, report)
 	}
 	if err != nil {
 		return nil, base.NewErrSubscribe(brokerSubscribeMessage, b.id, sub.Topic(), err)
 	}
-	return b.start(sub, func() error {
+	return b.start(sub, consumeCtx.Closed(), cause, func() error {
 		consumeCtx.Stop()
 		<-consumeCtx.Closed()
 		return nil
@@ -234,10 +252,13 @@ func (b *natsBroker) consume(
 }
 
 // start runs the subscription until its context is done, or until the
-// connection is closed for good, ending it with the error wrapping
-// broker.ErrReceive, then releases it.
+// connection is closed for good, or the stopped channel, nil for none, is
+// closed, ending it with the error wrapping broker.ErrReceive, joined with
+// errConnectionClosed or with the cause, then releases it.
 func (b *natsBroker) start(
 	sub *base.Subscription,
+	stopped <-chan struct{},
+	cause func() error,
 	release func() error,
 ) (flam.IBrokerSubscription, error) {
 	run := func(ctx context.Context) error {
@@ -246,15 +267,24 @@ func (b *natsBroker) start(
 			return nil
 		case <-b.closed:
 			return base.ReceiveErr(ctx, brokerReceiveMessage, b.id, sub.Topic(), errConnectionClosed)
+		case <-stopped:
+			return base.ReceiveErr(ctx, brokerReceiveMessage, b.id, sub.Topic(), cause())
 		}
 	}
 	return b.registry.Start(brokerSubscribeMessage, sub, run, release)
 }
 
-// errConnectionClosed is the cause of the error ending a subscription
-// once the connection of its broker is closed for good, as when it runs
-// out of reconnections.
-var errConnectionClosed = errors.New("nats broker connection closed")
+var (
+	// errConnectionClosed is the cause of the error ending a subscription
+	// once the connection of its broker is closed for good, as when it
+	// runs out of reconnections.
+	errConnectionClosed = errors.New("nats broker connection closed")
+
+	// errConsumeStopped is the cause of the error ending a JetStream
+	// subscription once the client stopped consuming by itself without
+	// reporting why.
+	errConsumeStopped = errors.New("nats broker consume stopped")
+)
 
 // message returns the message of the NATS message, taking the first value
 // of each header.

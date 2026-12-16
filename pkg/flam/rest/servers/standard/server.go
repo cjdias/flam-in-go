@@ -24,7 +24,8 @@ type server struct {
 	shutdownTimeout time.Duration
 	signal          context.CancelFunc
 
-	stopped  chan struct{}
+	stopped  chan struct{} // closed once the shutdown ends
+	stopErr  error         // of the shutdown, read once stopped is closed
 	mu       sync.Mutex
 	listener net.Listener
 	running  bool
@@ -68,8 +69,11 @@ func (s *server) IsRunning() bool {
 // It fails with ErrRunning when the server runs already, ErrServe when it
 // cannot listen on its address or fails to serve, and ErrShutdown when
 // the requests under way do not end in time, reporting the error to its
-// logger adaptor. Once shut down, by Close or by the end of its context,
-// the server is closed, and Run returns at once.
+// logger adaptor once. However the shutdown starts, by Close or by the end
+// of its context, even both at once, Run returns only once it ends, the
+// requests under way having ended or been closed, with its error, the one
+// Close returns too. Once shut down, the server is closed, and Run returns
+// at once.
 func (s *server) Run(
 	ctx context.Context,
 ) error {
@@ -98,17 +102,18 @@ func (s *server) Run(
 
 	select {
 	case <-served:
-		if errors.Is(err, http.ErrServerClosed) {
-			// closed by Close, whose shutdown Run waits for
-			<-s.stopped
-			err = nil
-		} else {
+		if !errors.Is(err, http.ErrServerClosed) {
 			err = s.fail(newErrServe(serverRunMessage, s.id, s.address, err))
+			break
 		}
+		// closed by Close, whose shutdown Run waits for
+		err = s.stopping()
 	case <-ctx.Done():
-		shutdownErr := s.shutdown()
+		// the shutdown may have been started by Close already, Run then
+		// waiting for it as well
+		_ = s.shutdown()
 		<-served // ending with http.ErrServerClosed, once shut down
-		err = shutdownErr
+		err = s.stopping()
 	}
 
 	s.mu.Lock()
@@ -123,8 +128,9 @@ func (s *server) Run(
 
 // Close shuts the server down, as Run does when its context is done, Run
 // returning once the shutdown ends, failing with ErrShutdown when the
-// requests under way do not end within the shutdown timeout. It does
-// nothing once the server is closed.
+// requests under way do not end within the shutdown timeout, as Run does
+// then. It does nothing once the server is closed, or while it shuts
+// down.
 func (s *server) Close() error {
 	return s.shutdown()
 }
@@ -153,12 +159,21 @@ func (s *server) listenAndServe() error {
 	return s.http.Serve(listener)
 }
 
+// stopping waits for the shutdown of the server to end, returning its
+// error.
+func (s *server) stopping() error {
+	<-s.stopped
+	return s.stopErr
+}
+
 // shutdown closes the server, once, cancelling the shutdown context of
 // its requests, read by
 // [github.com/cjdias/flam-in-go/pkg/flam/rest.ShutdownOf], then shutting
 // its http.Server down within the shutdown timeout, then closing it when
-// the requests under way did not end in time.
-func (s *server) shutdown() error {
+// the requests under way did not end in time, recording its error, read
+// by stopping, before closing stopped. It returns nil at once when the
+// server is closed already, or shuts down.
+func (s *server) shutdown() (err error) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -167,7 +182,10 @@ func (s *server) shutdown() error {
 	s.closed = true
 	running := s.running
 	s.mu.Unlock()
-	defer close(s.stopped)
+	defer func() {
+		s.stopErr = err
+		close(s.stopped)
+	}()
 
 	if running && s.logger != nil {
 		s.logger.Shutdown(s.id)

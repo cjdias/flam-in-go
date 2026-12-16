@@ -19,6 +19,11 @@ type Options struct {
 
 	// AutoRefresh tells whether the locker refreshes its locks.
 	AutoRefresh bool
+
+	// ReservedSuffix, unless empty, is the suffix of the keys the backend
+	// holds for its own use, such as those of the fences, the keys ending
+	// with it being invalid.
+	ReservedSuffix string
 }
 
 // ReadOptions returns the options of the fields shared by the locker

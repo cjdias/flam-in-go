@@ -66,6 +66,7 @@ func New(
 	a := &appImpl{
 		container: dig.New(),
 		bundles:   map[string]flam.IBundle{},
+		partial:   map[string]bool{},
 	}
 	// a new container accepts these
 	_ = a.container.Provide(func() flam.IApp { return a })
@@ -108,6 +109,7 @@ type appImpl struct {
 
 	order   []flam.IBundle          // in registration order
 	bundles map[string]flam.IBundle // by id
+	partial map[string]bool         // the ids of the bundles whose Config or Register failed, never closed
 
 	booting bool
 	booted  bool
@@ -129,7 +131,7 @@ func (a *appImpl) Close() error {
 	var errs []error
 	for _, b := range slices.Backward(a.order) {
 		closable, ok := b.(flam.IClosableBundle)
-		if !ok {
+		if !ok || a.partial[b.Id()] { // registered in part: its providers may be missing
 			continue
 		}
 		if err := closable.Close(a); err != nil {
@@ -170,6 +172,7 @@ func (a *appImpl) RegisterBundle(
 	if err := a.register(bundle); err != nil {
 		err = newErrBundle(appRegisterMessage, id, err)
 		a.failed = errors.Join(a.failed, err) // registered in part: cannot boot
+		a.partial[id] = true                  // nor be closed
 		return err
 	}
 	return nil

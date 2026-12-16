@@ -91,6 +91,21 @@ func Test_NewError(t *testing.T) {
 		ctx["id"] = 2
 		testutil.Equal(t, "id", e.Context["id"], 1)
 	})
+
+	t.Run("should deep copy the nested maps and slices", func(t *testing.T) {
+		nested := map[string]any{"a": 1}
+		list := []any{"x", map[string]any{"b": 2}}
+		bag := container.Bag{"c": 3}
+		e := envelope.NewError(http.StatusConflict, errBoom,
+			map[string]any{"nested": nested, "list": list, "bag": bag})
+		nested["a"] = 9
+		list[0] = "changed"
+		list[1].(map[string]any)["b"] = 9
+		bag["c"] = 9
+		testutil.Equal(t, "nested", e.Context["nested"], any(map[string]any{"a": 1}))
+		testutil.Equal(t, "list", e.Context["list"], any([]any{"x", map[string]any{"b": 2}}))
+		testutil.Equal(t, "bag", e.Context["bag"], any(container.Bag{"c": 3}))
+	})
 }
 
 func Test_Error_Error(t *testing.T) {
@@ -173,6 +188,16 @@ func Test_Error_WithContext(t *testing.T) {
 		e := base.WithContext("field", "name").WithContext("message", "replaced")
 		testutil.Equal(t, "Context", e.Context, container.Bag{"message": "replaced", "field": "name"})
 		testutil.Equal(t, "base Context", base.Context, container.Bag{"message": "boom"})
+	})
+
+	t.Run("should deep copy the value and the context", func(t *testing.T) {
+		val := map[string]any{"a": []any{1}}
+		base := envelope.NewError(http.StatusBadRequest, errBoom, map[string]any{"nested": map[string]any{"b": 1}})
+		e := base.WithContext("field", val)
+		val["a"].([]any)[0] = 9
+		e.Context["nested"].(map[string]any)["b"] = 9
+		testutil.Equal(t, "field", e.Context["field"], any(map[string]any{"a": []any{1}}))
+		testutil.Equal(t, "base nested", base.Context["nested"], any(map[string]any{"b": 1}))
 	})
 
 	t.Run("should create the context when nil", func(t *testing.T) {

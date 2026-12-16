@@ -8,7 +8,9 @@ import (
 // the driver, so that their callers can tell them apart.
 var (
 	// ErrInvalidKey is the error wrapped by the error returned from the
-	// Acquire and TryAcquire methods of a locker when the key is empty.
+	// Acquire and TryAcquire methods of a locker when the key is empty, or
+	// reserved by its driver, as the keys ending with the fence suffix of
+	// the redis driver.
 	ErrInvalidKey = errors.New("invalid lock key")
 
 	// ErrInvalidTTL is the error wrapped by the error returned from the

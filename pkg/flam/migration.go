@@ -95,11 +95,13 @@ type IMigrator interface {
 	// returns false when the database cannot be read.
 	CanDown() bool
 
-	// Up applies the first migration not applied, and returns it.
+	// Up applies the first migration not applied, and returns it, along
+	// with the time it was applied at, which is that of another migrator
+	// of the group when that one applied it meanwhile.
 	Up() (*MigrationInfo, error)
 
 	// UpAll applies every migration not applied, in order, stopping at the
-	// first failure, and returns the ones applied.
+	// first failure, and returns the ones applied, as Up does.
 	UpAll() ([]MigrationInfo, error)
 
 	// Down reverts the last migration applied, and returns it.

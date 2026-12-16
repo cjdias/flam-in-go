@@ -4,7 +4,10 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"runtime"
 	"testing"
+	"time"
+	"weak"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -106,13 +109,35 @@ func Test_RegisterHistogram(t *testing.T) {
 		equal(t, "histogram", RegisterHistogram(r, histogramOpts(nil), nil), (*prometheus.HistogramVec)(nil))
 	})
 
+	t.Run("should forget the buckets of a histogram reclaimed along with its registry", func(t *testing.T) {
+		key := func() weak.Pointer[prometheus.HistogramVec] {
+			histogram := RegisterHistogram(NewRegistration(prometheus.NewRegistry()), histogramOpts([]float64{1, 2}), nil)
+			return weak.Make(histogram)
+		}()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			runtime.GC()
+			mu.Lock()
+			_, known := histogramBuckets[key]
+			mu.Unlock()
+			if !known {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the buckets of the reclaimed histogram are still known")
+			}
+			runtime.Gosched()
+		}
+		equal(t, "reclaimed", key.Value(), (*prometheus.HistogramVec)(nil))
+	})
+
 	t.Run("should not change the buckets of the options", func(t *testing.T) {
 		buckets := []float64{1, 2}
 		histogram := RegisterHistogram(NewRegistration(prometheus.NewRegistry()), histogramOpts(buckets), nil)
 		buckets[0] = 0
 		mu.Lock()
 		defer mu.Unlock()
-		equal(t, "buckets", histogramBuckets[histogram], []float64{1, 2})
+		equal(t, "buckets", histogramBuckets[weak.Make(histogram)], []float64{1, 2})
 	})
 }
 
@@ -132,7 +157,7 @@ func Test_Registration_Done(t *testing.T) {
 		equal(t, "c registered", registry.Unregister(prometheus.NewCounterVec(prometheus.CounterOpts{Name: "c", Help: "c"}, nil)), false)
 		equal(t, "h registered", registry.Unregister(prometheus.NewHistogramVec(histogramOpts([]float64{1}), nil)), false)
 		mu.Lock()
-		_, known := histogramBuckets[histogram]
+		_, known := histogramBuckets[weak.Make(histogram)]
 		mu.Unlock()
 		equal(t, "buckets known", known, false)
 	})

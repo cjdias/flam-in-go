@@ -29,7 +29,12 @@
 // holds false, so that the traces of the requests received from another
 // service follow the decision of that service. Setting
 // [EnabledConfigPath] to false disables the tracing: the provider is then
-// the no-op one, whose spans cost close to nothing.
+// the no-op one, whose spans cost close to nothing. The provider is also
+// the no-op one when [ExportConfigPath] lists no exporter, rather than
+// recording spans to discard them: list an exporter of the driver of
+// [github.com/cjdias/flam-in-go/pkg/flam/tracing/exporters/none] to record
+// the spans, such as for the trace ids written to the logs, without
+// exporting them.
 //
 // Booting the application sets the provider and the propagator as the
 // global ones of OpenTelemetry, for the instrumentations reading them,

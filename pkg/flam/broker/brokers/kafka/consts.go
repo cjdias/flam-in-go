@@ -71,7 +71,7 @@ const (
 const Driver = "flam.broker.brokers.driver.kafka"
 
 // messagingSystem is the messaging system of the spans of the brokers,
-// held by their "messaging.system" attribute.
+// held by their "messaging.system.name" attribute.
 const messagingSystem = "kafka"
 
 // HeaderKey is the header holding the key of a Kafka message: given to

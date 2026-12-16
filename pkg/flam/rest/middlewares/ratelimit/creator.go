@@ -1,25 +1,23 @@
 package ratelimit
 
 import (
-	"container/list"
 	"math"
-	"time"
 
 	"go.uber.org/dig"
-	"golang.org/x/time/rate"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/settings"
+	flamratelimit "github.com/cjdias/flam-in-go/pkg/flam/ratelimit"
 )
 
 // creatorArgs are the dependencies of the creator, taken from the
-// container.
+// container, the store factory only when provided.
 type creatorArgs struct {
 	dig.In
 
 	Config flam.IConfig
-	Clock  flam.IClock
+	Stores flam.IRateLimitStoreFactory `optional:"true"`
 }
 
 // newCreator returns the [flam.IRestMiddlewareCreator] of the ratelimit
@@ -31,7 +29,7 @@ func newCreator(
 ) flam.IRestMiddlewareCreator {
 	return &creator{
 		config: args.Config,
-		clock:  args.Clock,
+		stores: args.Stores,
 	}
 }
 
@@ -39,7 +37,7 @@ func newCreator(
 // the [Driver] driver.
 type creator struct {
 	config flam.IConfig
-	clock  flam.IClock
+	stores flam.IRateLimitStoreFactory
 }
 
 func (c *creator) Accept(
@@ -48,9 +46,11 @@ func (c *creator) Accept(
 	return bag.String(factory.ConfigFieldDriver) == Driver
 }
 
-// Create returns the middleware of the rate, the burst, the maximum
-// number of buckets, the trusted proxy header and the IPv6 prefix length
-// of the configuration, or of their defaults, holding no bucket yet.
+// Create returns the middleware of the rate, the burst, the store, the
+// fail open flag, the trusted proxy header and the IPv6 prefix length of
+// the configuration, or of their defaults, failing with ErrInvalidField
+// for an invalid field, ErrNoFactory without store factory, and
+// ErrStoreUnavailable when the store cannot be taken from it.
 func (c *creator) Create(
 	bag flam.IBag,
 ) (flam.IRestMiddleware, error) {
@@ -64,9 +64,16 @@ func (c *creator) Create(
 	if !ok || burst < 1 {
 		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldBurst)
 	}
-	maxKeys, ok := c.field(bag, ConfigFieldMaxKeys, DefaultMaxKeysConfigPath, defaultMaxKeys).(int)
-	if !ok || maxKeys < 1 {
-		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldMaxKeys)
+	if !flamratelimit.IsValid(flam.RateLimit{Rate: perSecond, Burst: burst}) {
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldRate)
+	}
+	store, ok := c.field(bag, ConfigFieldStore, DefaultStoreConfigPath, defaultStore).(string)
+	if !ok || store == "" {
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldStore)
+	}
+	failOpen, ok := c.field(bag, ConfigFieldFailOpen, DefaultFailOpenConfigPath, defaultFailOpen).(bool)
+	if !ok {
+		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldFailOpen)
 	}
 	header, ok := c.field(bag, ConfigFieldTrustedProxyHeader, DefaultTrustedProxyHeaderConfigPath, defaultTrustedProxyHeader).(string)
 	if !ok {
@@ -77,17 +84,21 @@ func (c *creator) Create(
 		return nil, newErrInvalidField(creatorCreateMessage, id, ConfigFieldIPv6Prefix)
 	}
 
+	if c.stores == nil {
+		return nil, newErrNoFactory(creatorCreateMessage, id, store)
+	}
+	s, err := c.stores.Get(store)
+	if err != nil {
+		return nil, newErrStoreUnavailable(creatorCreateMessage, id, store, err)
+	}
+
 	return &middleware{
-		id:      id,
-		clock:   c.clock,
-		limit:   rate.Limit(perSecond),
-		burst:   burst,
-		refill:  creatorRefill(float64(burst) / perSecond),
-		maxKeys: maxKeys,
-		header:  header,
-		prefix:  prefix,
-		buckets: map[string]*list.Element{},
-		recent:  list.New(),
+		id:       id,
+		store:    s,
+		limit:    flam.RateLimit{Rate: perSecond, Burst: burst},
+		failOpen: failOpen,
+		header:   header,
+		prefix:   prefix,
 	}, nil
 }
 
@@ -118,17 +129,6 @@ func creatorRate(
 		perSecond = float64(v)
 	}
 	return perSecond, perSecond > 0 && !math.IsInf(perSecond, 1)
-}
-
-// creatorRefill returns the duration of the seconds an empty bucket takes
-// to refill, the maximum duration when longer.
-func creatorRefill(
-	seconds float64,
-) time.Duration {
-	if nanoseconds := seconds * float64(time.Second); nanoseconds < float64(math.MaxInt64) {
-		return time.Duration(nanoseconds)
-	}
-	return time.Duration(math.MaxInt64)
 }
 
 // creatorCreateMessage is the message of the errors returned by Create.

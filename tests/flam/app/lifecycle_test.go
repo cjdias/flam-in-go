@@ -706,6 +706,36 @@ func Test_Close(t *testing.T) {
 		testutil.Error(t, errs[1], boomA, "unable to close application bundle: boom a", map[string]any{app.ErrorFieldBundle: "a"})
 	})
 
+	t.Run("should not close the bundles whose registration failed", func(t *testing.T) {
+		boom := errors.New("boom")
+		for _, tc := range []struct {
+			name   string
+			bundle func(log *[]string) *fullBundle
+		}{
+			{"config failed", func(log *[]string) *fullBundle {
+				return &fullBundle{id: "f", log: log, config: func(flam.IBag) error { return boom }}
+			}},
+			{"register failed", func(log *[]string) *fullBundle {
+				return &fullBundle{id: "f", log: log, register: func(flam.IApp) error { return boom }}
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				a := app.New(nil)
+				log := []string{}
+				testutil.NoError(t, a.RegisterBundle(&fullBundle{id: "a", log: &log}))
+				if err := a.RegisterBundle(tc.bundle(&log)); !errors.Is(err, boom) {
+					t.Fatalf("RegisterBundle() = %v, want it to wrap boom", err)
+				}
+				testutil.NoError(t, a.RegisterBundle(&fullBundle{id: "b", log: &log}))
+				testutil.Equal(t, "HasBundle()", a.HasBundle("f"), true)
+				log = log[:0]
+
+				testutil.NoError(t, a.Close())
+				testutil.Equal(t, "log", log, []string{"b.close", "a.close"})
+			})
+		}
+	})
+
 	t.Run("should let the bundles use the container while closing", func(t *testing.T) {
 		a := app.New(nil)
 		var during, again error

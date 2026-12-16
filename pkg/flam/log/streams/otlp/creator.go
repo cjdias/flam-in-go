@@ -12,6 +12,7 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/settings"
+	"github.com/cjdias/flam-in-go/pkg/flam/log"
 	"github.com/cjdias/flam-in-go/pkg/flam/log/streams/internal/base"
 )
 
@@ -105,7 +106,12 @@ func (c *creator) Create(
 	provider := sdklog.NewLoggerProvider(providerOptions...)
 
 	w := &writer{provider: provider, logger: provider.Logger(ScopeName), timeout: timeout}
-	return base.New(id, level, channels, recorder{w: w}, w, w), nil
+	r := recorder{
+		w:          w,
+		traceField: c.config.String(log.TraceIdFieldConfigPath, log.ContextFieldTraceId),
+		spanField:  c.config.String(log.SpanIdFieldConfigPath, log.ContextFieldSpanId),
+	}
+	return base.New(id, level, channels, r, w, w), nil
 }
 
 // creatorCreateMessage is the message of the errors returned by Create.

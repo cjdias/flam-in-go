@@ -78,6 +78,7 @@ func (c *creator) Create(
 	if err != nil {
 		return nil, newErrConnection(creatorCreateMessage, id, connection, err)
 	}
+	options.ReservedSuffix = FenceSuffix
 	return base.NewLocker(id, &backend{conn: conn, prefix: prefix}, c.clock, options), nil
 }
 

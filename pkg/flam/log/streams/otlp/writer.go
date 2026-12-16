@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	otellog "go.opentelemetry.io/otel/log"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/value"
@@ -25,17 +26,25 @@ type writer struct {
 	provider *sdklog.LoggerProvider
 	logger   otellog.Logger
 	timeout  time.Duration
-	record   otellog.Record // of the entry being written
+	record   otellog.Record    // of the entry being written
+	span     trace.SpanContext // of the ids of the entry being written
 }
 
 // WriteLine emits the record of the entry, to be exported in the
-// background.
+// background, from a context holding the span context of the trace and
+// span ids of the entry, if any, so that the record carries them as its
+// own trace and span ids.
 func (w *writer) WriteLine(
 	time.Time,
 	string,
 ) error {
-	w.logger.Emit(context.Background(), w.record)
+	ctx := context.Background()
+	if w.span.HasTraceID() || w.span.HasSpanID() {
+		ctx = trace.ContextWithSpanContext(ctx, w.span)
+	}
+	w.logger.Emit(ctx, w.record)
 	w.record = otellog.Record{}
+	w.span = trace.SpanContext{}
 	return nil
 }
 
@@ -48,12 +57,16 @@ func (w *writer) Close() error {
 }
 
 // recorder is the serializer of a stream, recording the record of each
-// entry in the writer, and returning no line. The stream never closes its
-// serializer nor asks for its id: it takes those methods from the nil
+// entry in the writer, along with the span context of the hexadecimal
+// trace and span ids held by the context of the entry at the traceField
+// and spanField fields, and returning no line. The stream never closes
+// its serializer nor asks for its id: it takes those methods from the nil
 // serializer it embeds, never called.
 type recorder struct {
 	flam.ILogSerializer
-	w *writer
+	w          *writer
+	traceField string
+	spanField  string
 }
 
 func (r recorder) Serialize(
@@ -71,6 +84,10 @@ func (r recorder) Serialize(
 		record.AddAttributes(attribute.KeyValue{Key: attribute.Key(key), Value: valueOf(val)})
 	}
 	r.w.record = record
+	r.w.span = trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID: recorderTraceID(ctx, r.traceField),
+		SpanID:  recorderSpanID(ctx, r.spanField),
+	})
 	return ""
 }
 
@@ -82,6 +99,36 @@ var severities = map[flam.LogLevel]otellog.Severity{
 	flam.LogNotice:  otellog.SeverityInfo2,
 	flam.LogInfo:    otellog.SeverityInfo,
 	flam.LogDebug:   otellog.SeverityDebug,
+}
+
+// recorderTraceID returns the trace id of the hexadecimal string held by
+// the context at the field, or the invalid zero id when the field is
+// empty, or holds no valid id.
+func recorderTraceID(
+	ctx flam.IBag,
+	field string,
+) trace.TraceID {
+	if field == "" {
+		return trace.TraceID{}
+	}
+	hex, _ := ctx.Get(field).(string)
+	id, _ := trace.TraceIDFromHex(hex)
+	return id
+}
+
+// recorderSpanID returns the span id of the hexadecimal string held by
+// the context at the field, or the invalid zero id when the field is
+// empty, or holds no valid id.
+func recorderSpanID(
+	ctx flam.IBag,
+	field string,
+) trace.SpanID {
+	if field == "" {
+		return trace.SpanID{}
+	}
+	hex, _ := ctx.Get(field).(string)
+	id, _ := trace.SpanIDFromHex(hex)
+	return id
 }
 
 // valueOf returns the attribute value of a context value, as documented

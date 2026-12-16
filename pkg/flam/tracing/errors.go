@@ -29,6 +29,13 @@ var (
 	// exporter of [ExportConfigPath] cannot be taken from the factory.
 	ErrExporter = errors.New("unable to get tracing exporter")
 
+	// ErrResource is the error wrapped, along with the error of
+	// OpenTelemetry, by the error returned when the tracer provider is
+	// created, and so by the container, when the default resource of
+	// OpenTelemetry cannot be merged with the attributes of the
+	// configuration, such as on a conflict of their schema URLs.
+	ErrResource = errors.New("unable to create tracing resource")
+
 	// ErrShutdown is the error wrapped, along with the error of the tracer
 	// provider, by the error returned from the closing of the bundle when
 	// the provider fails to shut down, such as when an exporter fails to
@@ -55,6 +62,15 @@ func newErrExporter(
 ) *flam.Error {
 	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrExporter, cause), message).
 		With(ErrorFieldID, id)
+}
+
+// newErrResource returns the error wrapping ErrResource, joined with the
+// cause, with the message.
+func newErrResource(
+	message string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrResource, cause), message)
 }
 
 // newErrShutdown returns the error wrapping ErrShutdown, joined with the

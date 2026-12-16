@@ -589,6 +589,82 @@ func Test_Disk_Files(t *testing.T) {
 		testutil.NoError(t, f.Close())
 	})
 
+	t.Run("should not write a file opened for writing but left unchanged", func(t *testing.T) {
+		s := newServer(t)
+		s.put(t, "file.txt", "hello")
+		d := s.disk(t, nil)
+
+		f, err := d.OpenFile("file.txt", os.O_RDWR, 0o644)
+		testutil.NoError(t, err)
+		content, err := io.ReadAll(f)
+		testutil.NoError(t, err)
+		testutil.Equal(t, "content", string(content), "hello")
+		s.put(t, "file.txt", "changed")
+		s.failOn(http.MethodPut, "", "")
+		testutil.NoError(t, f.Sync())
+		testutil.NoError(t, f.Close())
+		testutil.Equal(t, "content", s.content(t, "file.txt"), "changed")
+	})
+
+	t.Run("should write a file once per change", func(t *testing.T) {
+		s := newServer(t)
+		s.put(t, "file.txt", "hello")
+		d := s.disk(t, nil)
+
+		for _, tc := range []struct {
+			name   string
+			change func(f afero.File) error
+			want   string
+		}{
+			{"Write", func(f afero.File) error { _, err := f.Write([]byte("J")); return err }, "Jello"},
+			{"WriteAt", func(f afero.File) error { _, err := f.WriteAt([]byte("y"), 4); return err }, "helly"},
+			{"WriteString", func(f afero.File) error { _, err := f.WriteString("C"); return err }, "Cello"},
+			{"Truncate", func(f afero.File) error { return f.Truncate(2) }, "he"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				s.reset()
+				s.put(t, "file.txt", "hello")
+				f, err := d.OpenFile("file.txt", os.O_RDWR, 0o644)
+				testutil.NoError(t, err)
+				testutil.NoError(t, tc.change(f))
+				testutil.NoError(t, f.Sync())
+				testutil.Equal(t, "content", s.content(t, "file.txt"), tc.want)
+
+				s.failOn(http.MethodPut, "", "")
+				testutil.NoError(t, f.Close())
+			})
+		}
+	})
+
+	t.Run("should create a file exclusively", func(t *testing.T) {
+		s := newServer(t)
+		d := s.disk(t, nil)
+
+		f, err := d.OpenFile("file.txt", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		testutil.NoError(t, err)
+		_, err = f.WriteString("mine")
+		testutil.NoError(t, err)
+		testutil.NoError(t, f.Sync())
+		_, err = f.WriteString(" too")
+		testutil.NoError(t, err)
+		testutil.NoError(t, f.Close())
+		testutil.Equal(t, "content", s.content(t, "file.txt"), "mine too")
+	})
+
+	t.Run("should fail to create a file exclusively once created by another", func(t *testing.T) {
+		s := newServer(t)
+		d := s.disk(t, nil)
+
+		f, err := d.OpenFile("file.txt", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		testutil.NoError(t, err)
+		_, err = f.WriteString("mine")
+		testutil.NoError(t, err)
+		s.put(t, "file.txt", "theirs")
+		failed(t, f.Sync(), "sync", fs.ErrExist)
+		failed(t, f.Close(), "close", fs.ErrExist)
+		testutil.Equal(t, "content", s.content(t, "file.txt"), "theirs")
+	})
+
 	t.Run("should fail Sync and Close once closed", func(t *testing.T) {
 		s := newServer(t)
 		d := s.disk(t, nil)

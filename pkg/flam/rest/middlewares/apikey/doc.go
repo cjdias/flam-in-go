@@ -29,4 +29,17 @@
 // A key sent in the query is likely logged, such as by the access logs of
 // the proxies: prefer the header, and redact the query parameter from the
 // logs of the application.
+//
+// The log middleware of
+// [github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares/log] redacts by
+// default the "X-Api-Key" header and the "api_key" and "apikey" query
+// parameters only, as it logs the request before this middleware sees it,
+// and reads no configuration of it: a key of another header or query
+// parameter, set by [ConfigFieldHeader] or [ConfigFieldQuery], is logged
+// in clear unless its name is added to the redacted headers or query
+// parameters of the log middleware, its
+// [github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares/log.ConfigFieldRedactHeaders]
+// and
+// [github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares/log.ConfigFieldRedactParams]
+// fields, the defaults listed included, as a list given replaces them.
 package apikey

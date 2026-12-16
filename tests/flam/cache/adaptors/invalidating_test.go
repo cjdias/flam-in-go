@@ -677,14 +677,28 @@ func Test_InvalidatingAdaptor(t *testing.T) {
 }
 
 func Test_InvalidatingFill(t *testing.T) {
-	t.Run("should store a value read before any invalidation, publishing its key", func(t *testing.T) {
-		a, local, b := newFakeInvalidating(t, true)
-		ctx := cache.NewFillContext(context.Background())
-		_, err := a.Get(ctx, &user{Id: 1})
-		testutil.NoError(t, err)
-		testutil.NoError(t, a.Set(ctx, &user{Id: 1, Name: "loaded"}))
-		testutil.Equal(t, "name", name(t, local, 1), "loaded")
-		testutil.Equal(t, "payloads", b.payloads(), []string{`["adaptors.user:1"]`})
+	t.Run("should store a value read before any invalidation, publishing nothing", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			set  func(ctx context.Context, a flam.ICacheKeyedAdaptor) error
+		}{
+			{"Set", func(ctx context.Context, a flam.ICacheKeyedAdaptor) error {
+				return a.Set(ctx, &user{Id: 1, Name: "loaded"})
+			}},
+			{"SetEphemeral", func(ctx context.Context, a flam.ICacheKeyedAdaptor) error {
+				return a.SetEphemeral(ctx, time.Minute, &user{Id: 1, Name: "loaded"})
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				a, local, b := newFakeInvalidating(t, true)
+				ctx := cache.NewFillContext(context.Background())
+				_, err := a.Get(ctx, &user{Id: 1})
+				testutil.NoError(t, err)
+				testutil.NoError(t, tc.set(ctx, a))
+				testutil.Equal(t, "name", name(t, local, 1), "loaded")
+				testutil.Equal(t, "payloads", b.payloads(), []string{})
+			})
+		}
 	})
 
 	t.Run("should store the values of the keys the fill did not read", func(t *testing.T) {
@@ -784,6 +798,7 @@ func Test_InvalidatingFill(t *testing.T) {
 		invalidate = false
 		testutil.NoError(t, l.Get(context.Background(), &user{Id: 1}))
 		testutil.Equal(t, "Has() after a load", has(t, local, 1), []bool{true})
+		testutil.Equal(t, "payloads of the fills", b.payloads(), []string{})
 	})
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gorm.io/gorm"
@@ -238,16 +239,25 @@ func (w *worker) claim(
 	}
 }
 
-// execute runs the job with its handler, and records its outcome: done,
-// pending again after a backoff, or dead once out of attempts. A job
-// failing once the stop timeout made its context done is released,
-// pending again at once, its attempt not counted.
+// execute runs the job with its handler, renewing its lease while it
+// runs, and records its outcome: done, pending again after a backoff, or
+// dead once out of attempts. A job failing once the stop timeout made its
+// context done is released, pending again at once, its attempt not
+// counted. A job whose claim was lost while it ran, its handler context
+// being then done, records nothing, the worker holding it now recording
+// its outcome.
 func (w *worker) execute(
 	ctx context.Context,
 	handlerCtx context.Context,
 	j *job,
 ) {
-	err := w.handle(handlerCtx, j)
+	jobCtx, cancel := context.WithCancel(handlerCtx)
+	defer cancel()
+	beat := w.heartbeat(ctx, j, cancel)
+	err := w.handle(jobCtx, j)
+	if beat.stop() {
+		return
+	}
 	now := w.queue.now()
 	switch {
 	case err == nil:
@@ -269,6 +279,67 @@ func (w *worker) execute(
 			"last_error":   err.Error(),
 		})
 	}
+}
+
+// heartbeat is the renewal of the lease of a job while its handler runs,
+// started by [worker.heartbeat].
+type heartbeat struct {
+	done  chan struct{} // closed to stop the renewal
+	ended chan struct{} // closed once the renewal stopped
+	lost  atomic.Bool   // set once the claim is found lost
+}
+
+// stop stops the renewal, waiting for a renewal under way, and tells
+// whether the claim of the job was found lost.
+func (h *heartbeat) stop() bool {
+	close(h.done)
+	<-h.ended
+	return h.lost.Load()
+}
+
+// heartbeat starts the renewal of the lease of the job, every third of the
+// lease of the worker, timed by the clock of the queue: a conditional
+// update of its lock time to a lease from now, as long as the worker holds
+// its claim, so that a job running longer than its lease is not taken as
+// crashed, claimed again by another worker. When the update finds the
+// claim lost, it logs it, calls cancel, making the handler context done,
+// and stops. The failure of an update is logged, the next renewal trying
+// again.
+func (w *worker) heartbeat(
+	ctx context.Context,
+	j *job,
+	cancel context.CancelFunc,
+) *heartbeat {
+	h := &heartbeat{done: make(chan struct{}), ended: make(chan struct{})}
+	// at least the millisecond, so that each renewal changes the lock
+	// time, which MySQL stores to the millisecond and, counting the rows
+	// changed, would otherwise report as a claim lost
+	interval := max(w.lease/3, time.Millisecond)
+	timer := w.queue.clock.NewTimer(interval)
+	go func() {
+		defer close(h.ended)
+		defer timer.Stop()
+		for {
+			select {
+			case <-h.done:
+				return
+			case <-timer.C():
+			}
+			lost, err := poller.Record(w.queue.conn.WithContext(ctx), &Row{}, j.row.ID, j.row.Token,
+				map[string]any{"locked_until": w.queue.now().Add(w.lease)})
+			switch {
+			case err != nil:
+				w.queue.log(flam.LogWarning, newErrHeartbeat(workerHeartbeatMessage, j, err))
+			case lost:
+				h.lost.Store(true)
+				w.queue.log(flam.LogWarning, newErrLeaseLost(workerHeartbeatMessage, j))
+				cancel()
+				return
+			}
+			timer.Reset(interval)
+		}
+	}()
+	return h
 }
 
 // handle calls the handler of the kind of the job, returning the error
@@ -349,9 +420,10 @@ func (w *worker) record(
 
 // Messages of the errors of the worker.
 const (
-	workerRunMessage     = "unable to run job worker"
-	workerClaimMessage   = "unable to claim job"
-	workerExecuteMessage = "unable to run job"
-	workerRecordMessage  = "unable to record job outcome"
-	workerCleanMessage   = "unable to clean up jobs"
+	workerRunMessage       = "unable to run job worker"
+	workerClaimMessage     = "unable to claim job"
+	workerExecuteMessage   = "unable to run job"
+	workerRecordMessage    = "unable to record job outcome"
+	workerHeartbeatMessage = "unable to renew job lease"
+	workerCleanMessage     = "unable to clean up jobs"
 )

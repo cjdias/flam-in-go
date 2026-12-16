@@ -38,7 +38,11 @@ func (m *middleware) Id() string {
 // the timeout passes before, or nothing when the context of the request
 // is done before, such as when the client went away, and panicking with
 // the value next panicked with before, while a panic of next raised once
-// the request was answered is reported. It returns next itself for a
+// the request was answered is reported. A next returning as the timeout
+// passes is taken for returning in time. When next runs on once the
+// request is answered, it reports it by
+// [github.com/cjdias/flam-in-go/pkg/flam/rest.Detach], with the channel
+// closed once next returns. It returns next itself for a
 // streaming endpoint, whose response is neither bounded nor buffered.
 func (m *middleware) Wrap(
 	endpoint flam.RestEndpoint,
@@ -69,12 +73,24 @@ func (m *middleware) Wrap(
 		select {
 		case <-done:
 		case <-ctx.Done():
-			timedOut = true
+			// a handler returning as the timeout passes is not timed out:
+			// select picks either of two ready cases at random
+			select {
+			case <-done:
+			default:
+				timedOut = true
+			}
 		}
 		// the panic handed over before the writer expired goes on, as the
 		// request is not answered yet, while a later one is reported
 		if recovered, ok := tw.expire(); ok {
 			panic(recovered)
+		}
+		if timedOut {
+			// the middlewares listed before holding a resource for the time
+			// of the handler, such as the idempotency middleware, hold it
+			// until the handler really ends
+			rest.Detach(parent, done)
 		}
 		switch {
 		case !timedOut:

@@ -82,8 +82,8 @@ type ILocker interface {
 	io.Closer
 	IResource
 
-	// Acquire acquires the lock of the key, non-empty, expiring once the
-	// ttl, 1ms or more, elapsed, waiting while another holds it and trying
+	// Acquire acquires the lock of the key, non-empty and not reserved by
+	// the driver, expiring once the ttl, 1ms or more, elapsed, waiting while another holds it and trying
 	// again after the retry interval of the locker, until acquired or the
 	// context is done, which fails with
 	// [github.com/cjdias/flam-in-go/pkg/flam/lock.ErrNotAcquired]. It

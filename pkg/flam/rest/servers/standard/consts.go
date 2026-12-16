@@ -103,8 +103,8 @@ const (
 
 	// ConfigFieldShutdownTimeout is the field holding the time allowed to
 	// the requests under way to end when the server shuts down, a duration
-	// such as "10s", after which their connections are closed, 0 closing
-	// them at once.
+	// such as "10s", of more than 0, after which their connections are
+	// closed.
 	ConfigFieldShutdownTimeout = "shutdown_timeout"
 )
 

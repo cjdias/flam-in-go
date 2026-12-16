@@ -96,7 +96,9 @@ const (
 
 	// ConfigFieldInterceptors is the field holding the list of the ids of
 	// the interceptors of the server, in the interceptor factory, the
-	// first one being the outermost.
+	// first one being the outermost, defaulting to the list at
+	// [github.com/cjdias/flam-in-go/pkg/flam/grpc.DefaultInterceptorsConfigPath],
+	// the recovery interceptor alone once its bundle is registered.
 	ConfigFieldInterceptors = "interceptors"
 
 	// ConfigFieldCertFile is the field holding the path of the PEM file of

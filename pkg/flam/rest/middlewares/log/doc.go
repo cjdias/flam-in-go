@@ -26,9 +26,19 @@
 // The values of the headers listed by [ConfigFieldRedactHeaders], and of
 // the query parameters listed by [ConfigFieldRedactParams], are logged as
 // [RedactedValue], as the headers and query parameters may hold private
-// data. The bodies are left out by default, with a maximum body size,
-// [ConfigFieldMaxBody], of 0, as they may hold private data too: logging
-// them is opted into with a positive maximum. The JSON bodies are also
+// data. The defaults cover the headers and query parameters of the
+// credentials by their usual names only: the API key header or query
+// parameter of the apikey middleware of
+// [github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares/apikey] is
+// redacted by default as "X-Api-Key", "api_key" or "apikey" only, as this
+// middleware logs the request before the apikey middleware sees it, and
+// reads no configuration of it: when the apikey middleware is given
+// another name, add it to the lists, along with the defaults, as a list
+// given replaces them.
+//
+// The bodies are left out by default, with a maximum body size,
+// [ConfigFieldMaxBody], of 0, as they may hold private data: logging them
+// is opted into with a positive maximum. The JSON bodies are also
 // logged decoded with [ConfigFieldParseJSON], the values of the keys of
 // their objects listed by [ConfigFieldRedactParams], at any depth, such
 // as "password", being logged as [RedactedValue], in the decoding as in

@@ -17,7 +17,13 @@
 //
 // A file is read whole, in memory, when opened, unless truncated, and
 // written whole, as the object of its key, by the Sync and Close methods
-// of the file opened for writing or created. The objects have no modes,
+// of the file created, truncated or written to since its last writing; a
+// file opened for writing but left unchanged is not written. A file
+// created with O_CREATE and O_EXCL is created exclusively: its first
+// writing is a conditional write of the storage, failing with
+// [io/fs.ErrExist] when an object of its key was created since it was
+// opened, so that, of concurrent exclusive creators, a single one wins.
+// The objects have no modes,
 // owners nor times other than their modification time: the files have
 // the mode 0644, the directories 0755, and Chmod, Chown and Chtimes fail
 // with [errors.ErrUnsupported].

@@ -139,19 +139,28 @@ func (q *queue) insert(
 		db = q.conn.Gorm()
 	}
 	db = db.WithContext(ctx)
-	res := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
-	if res.Error != nil {
-		return "", res.Error
-	}
-	if res.RowsAffected == 0 {
-		var existing Row
-		err := db.Clauses(dbresolver.Write).Where("queue = ? AND dedup_key = ?", q.id, options.Key).Take(&existing).Error
-		if err != nil {
+	if row.DedupKey == nil {
+		if err := db.Create(&row).Error; err != nil {
 			return "", err
 		}
-		row.ID = existing.ID
+		return strconv.FormatUint(row.ID, 10), nil
 	}
-	return strconv.FormatUint(row.ID, 10), nil
+
+	// The insert of a stored key is ignored, but its outcome cannot tell
+	// which job holds the key on every database: MySQL, with the
+	// "clientFoundRows" parameter, counts the row of the key as affected
+	// by the ON DUPLICATE KEY UPDATE gorm writes, and its last insert id
+	// is no id of the queue. The id is thus read back by the key, from the
+	// write sources, which the transaction of the caller sees too.
+	if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
+		return "", err
+	}
+	var stored Row
+	err := db.Clauses(dbresolver.Write).Select("id").Where("queue = ? AND dedup_key = ?", q.id, options.Key).Take(&stored).Error
+	if err != nil {
+		return "", err
+	}
+	return strconv.FormatUint(stored.ID, 10), nil
 }
 
 // log logs the error at the level on LogChannel, with its context, when

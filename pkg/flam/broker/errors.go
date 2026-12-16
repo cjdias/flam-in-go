@@ -61,7 +61,11 @@ var (
 
 	// ErrDecode is the error wrapped, along with the error of the decoder,
 	// by the error the handler of [SubscribeJSON] returns, without calling
-	// the typed handler, when a payload cannot be decoded.
+	// the typed handler, when a payload cannot be decoded. The drivers
+	// acknowledge the message of a handler returning an error wrapping it,
+	// as a failure that delivering the message again would not cure,
+	// counting it as [ResultDropped]: a raw handler may wrap it to drop a
+	// message it can never handle.
 	ErrDecode = errors.New("unable to decode broker message")
 
 	// ErrRunning is the error wrapped by the error returned from the Run

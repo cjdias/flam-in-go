@@ -1,5 +1,9 @@
 package migration
 
+import (
+	"time"
+)
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.migration"
 
@@ -58,6 +62,10 @@ const (
 	// its adaptor, and unset otherwise: the migrators then have no logger
 	// adaptor.
 	DefaultLoggerConfigPath = MigratorDefaultsConfigPath + ".logger"
+
+	// DefaultLockTimeoutConfigPath is the path of the default of
+	// [ConfigFieldLockTimeout], 1m unless configured.
+	DefaultLockTimeoutConfigPath = MigratorDefaultsConfigPath + ".lock_timeout"
 )
 
 // Driver is the driver name of the migrators created by the creator of the
@@ -80,6 +88,13 @@ const (
 	// of the migrator, in the logger adaptor factory. An empty id leaves
 	// the migrator without logger adaptor.
 	ConfigFieldLogger = "logger"
+
+	// ConfigFieldLockTimeout is the field holding the time the migrator
+	// waits for the advisory lock of its group, on PostgreSQL and MySQL,
+	// before failing with [ErrLockTimeout], a time.Duration or a string
+	// such as "30s", not negative, 0 waiting without limit. MySQL waits
+	// for whole seconds, the timeout being rounded up.
+	ConfigFieldLockTimeout = "lock_timeout"
 )
 
 // RecordTable is the name of the table in which the migrators record the
@@ -126,9 +141,14 @@ const (
 
 	// ErrorFieldPath holds the path of the SQL file of a migration.
 	ErrorFieldPath = "path"
+
+	// ErrorFieldTimeout holds the lock timeout of a migrator, a
+	// time.Duration.
+	ErrorFieldTimeout = "timeout"
 )
 
 // Defaults of the migration bundle behaviour.
 const (
-	defaultBoot = false
+	defaultBoot        = false
+	defaultLockTimeout = time.Minute
 )

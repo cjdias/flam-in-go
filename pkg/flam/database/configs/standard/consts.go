@@ -32,12 +32,21 @@ const (
 	ConfigFieldDisableAutomaticPing                     = "disable_automatic_ping"
 	ConfigFieldDisableForeignKeyConstraintWhenMigrating = "disable_foreign_key_constraint_when_migrating"
 	ConfigFieldIgnoreRelationshipsWhenMigrating         = "ignore_relationships_when_migrating"
-	ConfigFieldDisableNestedTransaction                 = "disable_nested_transaction"
-	ConfigFieldAllowGlobalUpdate                        = "allow_global_update"
-	ConfigFieldQueryFields                              = "query_fields"
-	ConfigFieldCreateBatchSize                          = "create_batch_size"
-	ConfigFieldTranslateError                           = "translate_error"
-	ConfigFieldPropagateUnscoped                        = "propagate_unscoped"
+
+	// ConfigFieldDisableNestedTransaction disables the savepoints gorm
+	// opens for a transaction run in another one: the stores of
+	// [github.com/cjdias/flam-in-go/pkg/flam/database.NewStore] then run
+	// their nested transactions and writes in the transaction of the
+	// context as it is, so that a failing write is not rolled back on its
+	// own and, on PostgreSQL, aborts that transaction, breaking their
+	// guarantee of a transaction left usable. Leave it false with them.
+	ConfigFieldDisableNestedTransaction = "disable_nested_transaction"
+
+	ConfigFieldAllowGlobalUpdate = "allow_global_update"
+	ConfigFieldQueryFields       = "query_fields"
+	ConfigFieldCreateBatchSize   = "create_batch_size"
+	ConfigFieldTranslateError    = "translate_error"
+	ConfigFieldPropagateUnscoped = "propagate_unscoped"
 )
 
 // Fields of the "logger" field of a standard configuration.

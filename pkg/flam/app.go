@@ -40,7 +40,8 @@ import (
 // provide when documented as such.
 type IApp interface {
 	// Close closes, in reverse registration order, the bundles implementing
-	// IClosableBundle, and closes the application. It returns their
+	// IClosableBundle, but those whose Config or Register failed, as their
+	// providers may be missing, and closes the application. It returns their
 	// errors, each wrapped with the bundle id, joined with errors.Join, or
 	// nil. Calling Close again is a no-op returning nil.
 	io.Closer
@@ -54,8 +55,10 @@ type IApp interface {
 	// the configuration has no value, once the IConfig is taken from the
 	// container; then its Register method is called.
 	// A bundle whose Config or Register fails stays registered, as what it
-	// registered in the container cannot be taken back, but, registered in
-	// part, fails Boot, and so Run, with that error. RegisterBundle fails
+	// registered in the container cannot be taken back, so that HasBundle
+	// reports it and its id cannot be registered again, but, registered
+	// in part, fails Boot, and so Run, with that error, and is not closed
+	// by Close. RegisterBundle fails
 	// with app.ErrNilBundle, app.ErrDuplicateBundle, app.ErrBooted,
 	// app.ErrClosed, or the bundle error.
 	RegisterBundle(bundle IBundle) error

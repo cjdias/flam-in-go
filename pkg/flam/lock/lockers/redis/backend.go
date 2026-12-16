@@ -17,7 +17,9 @@ type backend struct {
 }
 
 // Acquire sets the key of the lock to the token with SET NX PX, and, when
-// set, increments the key of its fence, in one script.
+// set, increments the key of its fence, in one script. The ttl is rounded
+// up to the millisecond, so that the server never expires the key before
+// the deadline of the lock.
 func (b *backend) Acquire(
 	ctx context.Context,
 	key string,
@@ -25,7 +27,7 @@ func (b *backend) Acquire(
 	ttl time.Duration,
 ) (int64, bool, error) {
 	k := b.prefix + key
-	fence, err := acquireScript.Run(ctx, b.conn, []string{k, k + FenceSuffix}, token, ttl.Milliseconds()).Int64()
+	fence, err := acquireScript.Run(ctx, b.conn, []string{k, k + FenceSuffix}, token, milliseconds(ttl)).Int64()
 	if err != nil {
 		return 0, false, err
 	}
@@ -33,14 +35,15 @@ func (b *backend) Acquire(
 }
 
 // Refresh extends the key of the lock with PEXPIRE when it holds the
-// token, in one script.
+// token, in one script, the ttl rounded up to the millisecond as by
+// Acquire.
 func (b *backend) Refresh(
 	ctx context.Context,
 	key string,
 	token string,
 	ttl time.Duration,
 ) (bool, error) {
-	n, err := refreshScript.Run(ctx, b.conn, []string{b.prefix + key}, token, ttl.Milliseconds()).Int64()
+	n, err := refreshScript.Run(ctx, b.conn, []string{b.prefix + key}, token, milliseconds(ttl)).Int64()
 	return n == 1, err
 }
 
@@ -83,3 +86,10 @@ if redis.call('GET', KEYS[1]) == ARGV[1] then
 end
 return 0`)
 )
+
+// milliseconds returns the ttl in milliseconds, rounded up.
+func milliseconds(
+	ttl time.Duration,
+) int64 {
+	return int64((ttl + time.Millisecond - 1) / time.Millisecond)
+}

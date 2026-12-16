@@ -2,7 +2,8 @@ package jobs
 
 import (
 	"errors"
-	"slices"
+	"strconv"
+	"strings"
 
 	"go.uber.org/dig"
 	"gorm.io/plugin/dbresolver"
@@ -110,8 +111,7 @@ func (c *creator) Create(
 			return nil, newErrMigrateQueue(creatorCreateMessage, id, connection, err)
 		}
 	}
-	w.skipLocked = locking == LockingSkipLocked ||
-		(locking == LockingAuto && slices.Contains(skipLockedDialects, q.conn.Gorm().Name()))
+	w.skipLocked = c.skipLocked(locking, q.conn)
 	return q, nil
 }
 
@@ -154,12 +154,68 @@ func (c *creator) broker(
 	return c.args.Brokers.Get(id)
 }
 
+// skipLocked tells whether the worker of the locking claims with "FOR
+// UPDATE SKIP LOCKED": always with LockingSkipLocked, never with
+// LockingNone, and with LockingAuto on PostgreSQL, and on the MySQL
+// servers supporting it, MySQL 8.0.1 or later and MariaDB 10.6 or later,
+// as told by their version, read once from the write sources, the worker
+// claiming without lock when it cannot be read.
+func (c *creator) skipLocked(
+	locking string,
+	conn flam.IDatabaseConnection,
+) bool {
+	if locking != LockingAuto {
+		return locking == LockingSkipLocked
+	}
+	switch conn.Gorm().Name() {
+	case dialectPostgres:
+		return true
+	case dialectMySQL:
+		var version string
+		if err := conn.Clauses(dbresolver.Write).Raw("SELECT VERSION()").Scan(&version).Error; err != nil {
+			return false
+		}
+		return mysqlSkipsLocked(version)
+	}
+	return false
+}
+
 // creatorCreateMessage is the message of the errors returned by Create.
 const creatorCreateMessage = "unable to create job queue"
 
-// skipLockedDialects are the names of the gorm dialects LockingAuto
-// claims with LockingSkipLocked on.
-var skipLockedDialects = []string{"postgres", "mysql"}
+// Names of the gorm dialects LockingAuto may claim with LockingSkipLocked
+// on.
+const (
+	dialectPostgres = "postgres"
+	dialectMySQL    = "mysql"
+)
+
+// mysqlSkipsLocked tells whether the MySQL server of the version, as
+// returned by VERSION(), supports SKIP LOCKED: MySQL from 8.0.1, MariaDB,
+// whose version holds "MariaDB", from 10.6.
+func mysqlSkipsLocked(
+	version string,
+) bool {
+	mariadb := strings.Contains(strings.ToLower(version), "mariadb")
+	// the replication prefix MariaDB may answer the MySQL protocol with
+	version = strings.TrimPrefix(version, "5.5.5-")
+	end := strings.IndexFunc(version, func(r rune) bool { return r != '.' && (r < '0' || r > '9') })
+	if end >= 0 {
+		version = version[:end]
+	}
+	parts := [3]int{}
+	for i, part := range strings.SplitN(version, ".", 3) {
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return false
+		}
+		parts[i] = n
+	}
+	if mariadb {
+		return parts[0] > 10 || (parts[0] == 10 && parts[1] >= 6)
+	}
+	return parts[0] > 8 || (parts[0] == 8 && (parts[1] > 0 || parts[2] >= 1))
+}
 
 // Causes of the ErrConnection and ErrBroker errors when the container
 // provides no factory.

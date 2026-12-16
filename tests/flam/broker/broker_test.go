@@ -3,6 +3,7 @@ package broker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -61,6 +62,15 @@ func (s *fakeSubscription) end(err error) {
 	})
 }
 
+func (s *fakeSubscription) ended() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *fakeSubscription) closed() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -76,18 +86,22 @@ type published struct {
 
 // fakeBroker is a flam.IBroker recording the publications, handing the
 // handler of its last subscription to the test, and returning the
-// subscription and errors set by the test.
+// subscription and errors set by the test: the failures first, one per
+// call, then the subscribe error, if any, or else the subscription, a new
+// one once the last one ended.
 type fakeBroker struct {
 	id           string
 	publishErr   error
 	subscribeErr error
+	failures     []error
 	sub          *fakeSubscription
 
-	mu        sync.Mutex
-	published []published
-	handler   flam.BrokerHandler
-	ctx       context.Context
-	closed    bool
+	mu         sync.Mutex
+	published  []published
+	handler    flam.BrokerHandler
+	ctx        context.Context
+	closed     bool
+	subscribes int
 }
 
 func (b *fakeBroker) Id() string { return b.id }
@@ -109,15 +123,27 @@ func (b *fakeBroker) Publish(_ context.Context, topic string, payload []byte, he
 func (b *fakeBroker) Subscribe(ctx context.Context, topic string, handler flam.BrokerHandler) (flam.IBrokerSubscription, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.subscribes++
+	if len(b.failures) > 0 {
+		err := b.failures[0]
+		b.failures = b.failures[1:]
+		return nil, err
+	}
 	if b.subscribeErr != nil {
 		return nil, b.subscribeErr
 	}
 	b.handler = handler
 	b.ctx = ctx
-	if b.sub == nil {
+	if b.sub == nil || b.sub.ended() {
 		b.sub = newFakeSubscription(topic)
 	}
 	return b.sub, nil
+}
+
+func (b *fakeBroker) subscriptions() (int, *fakeSubscription) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.subscribes, b.sub
 }
 
 func (b *fakeBroker) lastHandler() flam.BrokerHandler {
@@ -175,6 +201,8 @@ func Test_Declarations(t *testing.T) {
 		testutil.Equal(t, "ErrorFieldMessage", broker.ErrorFieldMessage, "message")
 		testutil.Equal(t, "ErrorFieldPanic", broker.ErrorFieldPanic, "panic")
 		testutil.Equal(t, "ErrorFieldStack", broker.ErrorFieldStack, "stack")
+		testutil.Equal(t, "DefaultProcessBackoff", broker.DefaultProcessBackoff, time.Second)
+		testutil.Equal(t, "DefaultProcessMaxBackoff", broker.DefaultProcessMaxBackoff, 30*time.Second)
 		for _, c := range []struct{ name, got, want string }{
 			{"ConfigFieldTracing", broker.ConfigFieldTracing, "tracing"},
 			{"ConfigFieldMetrics", broker.ConfigFieldMetrics, "metrics"},
@@ -197,6 +225,13 @@ func Test_Declarations(t *testing.T) {
 			{"ResultSuccess", broker.ResultSuccess, "success"},
 			{"ResultError", broker.ResultError, "error"},
 			{"ResultPanic", broker.ResultPanic, "panic"},
+			{"ResultDropped", broker.ResultDropped, "dropped"},
+			{"LogChannel", broker.LogChannel, "flam.broker"},
+			{"ContextFieldID", broker.ContextFieldID, "id"},
+			{"ContextFieldTopic", broker.ContextFieldTopic, "topic"},
+			{"ContextFieldError", broker.ContextFieldError, "error"},
+			{"ContextFieldAttempt", broker.ContextFieldAttempt, "attempt"},
+			{"ContextFieldDelay", broker.ContextFieldDelay, "delay"},
 		} {
 			testutil.Equal(t, c.name, c.got, c.want)
 		}
@@ -439,21 +474,161 @@ func Test_NewProcess(t *testing.T) {
 		testutil.NoError(t, p.Run(context.Background()))
 	})
 
-	t.Run("should end with its subscription", func(t *testing.T) {
+	t.Run("should end with its subscription ending without error", func(t *testing.T) {
 		b := &fakeBroker{id: "main"}
 		p, _ := broker.NewProcess("p", b, "orders", handler)
 		result := runProcess(t, context.Background(), p, b)
-		ended := errors.New("ended")
-		b.sub.end(ended)
-		if err := <-result; !errors.Is(err, ended) {
-			t.Fatalf("Run() = %v, want %v", err, ended)
+		b.sub.end(nil)
+		testutil.NoError(t, <-result)
+		subscribes, _ := b.subscriptions()
+		testutil.Equal(t, "subscribes", subscribes, 1)
+	})
+
+	t.Run("should return the errors of the broker no new subscription cures", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			sentinel error
+		}{
+			{"closed broker", broker.ErrClosed},
+			{"invalid topic", broker.ErrInvalidTopic},
+			{"nil handler", broker.ErrNilHandler},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				b := &fakeBroker{id: "main", subscribeErr: fmt.Errorf("wrapped: %w", tc.sentinel)}
+				p, _ := broker.NewProcess("p", b, "orders", handler)
+				testutil.Equal(t, "error", p.Run(context.Background()), b.subscribeErr)
+				testutil.Equal(t, "IsRunning()", p.IsRunning(), false)
+			})
 		}
 	})
 
-	t.Run("should return the error of the broker", func(t *testing.T) {
-		b := &fakeBroker{id: "main", subscribeErr: errors.New("boom")}
-		p, _ := broker.NewProcess("p", b, "orders", handler)
-		testutil.Equal(t, "error", p.Run(context.Background()), b.subscribeErr)
-		testutil.Equal(t, "IsRunning()", p.IsRunning(), false)
+	t.Run("should subscribe again after a failure, waiting longer each time", func(t *testing.T) {
+		down := errors.New("down")
+		b := &fakeBroker{id: "main", failures: []error{down, down}}
+		clock := testutil.NewClock(time.Unix(0, 0))
+		logger := &signals{}
+		p, err := broker.NewProcess("p", b, "orders", handler,
+			nil, broker.WithClock(clock), broker.WithLogger(logger), broker.WithBackoff(time.Second, 4*time.Second))
+		testutil.NoError(t, err)
+		ctx, cancel := context.WithCancel(context.Background())
+		result := make(chan error, 1)
+		go func() { result <- p.Run(ctx) }()
+
+		// waits for the wait of the attempt, then ends it
+		waited := func(attempt int, delay time.Duration) {
+			t.Helper()
+			testutil.Eventually(t, "the wait", timeout, func() bool { return clock.Timers() == 1 })
+			testutil.Equal(t, "last entry", logger.last(), entry{
+				level:   flam.LogError,
+				channel: "flam.broker",
+				message: "broker process subscription failed, subscribing again",
+				ctx: container.Bag{
+					"id": "p", "topic": "orders", "error": "down", "attempt": attempt, "delay": delay.String(),
+				},
+			})
+			clock.Advance(delay)
+		}
+		// waits for the subscription of the count
+		subscribed := func(count int) *fakeSubscription {
+			t.Helper()
+			var sub *fakeSubscription
+			testutil.Eventually(t, "the subscription", timeout, func() bool {
+				var n int
+				n, sub = b.subscriptions()
+				return n == count && sub != nil && !sub.ended()
+			})
+			return sub
+		}
+
+		waited(1, time.Second)
+		waited(2, 2*time.Second)
+		subscribed(3).end(down)
+		waited(3, 4*time.Second)
+		subscribed(4).end(down)
+		waited(4, 4*time.Second)
+		healthy := subscribed(5)
+		clock.Advance(4 * time.Second) // a run as long as the maximum wait
+		healthy.end(down)
+		waited(1, time.Second)
+		subscribed(6)
+		testutil.Equal(t, "entries", logger.count(), 5)
+
+		cancel()
+		testutil.NoError(t, <-result)
 	})
+
+	t.Run("should stop waiting once its context is done or once closed", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			stop func(p flam.IWatchdogProcess, cancel context.CancelFunc)
+		}{
+			{"context done", func(_ flam.IWatchdogProcess, cancel context.CancelFunc) { cancel() }},
+			{"closed", func(p flam.IWatchdogProcess, _ context.CancelFunc) { _ = p.Close() }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				b := &fakeBroker{id: "main", subscribeErr: errors.New("down")}
+				clock := testutil.NewClock(time.Unix(0, 0))
+				p, _ := broker.NewProcess("p", b, "orders", handler, broker.WithClock(clock), broker.WithClock(nil), broker.WithLogger(nil))
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				result := make(chan error, 1)
+				go func() { result <- p.Run(ctx) }()
+				testutil.Eventually(t, "the wait", timeout, func() bool { return clock.Timers() == 1 })
+				tc.stop(p, cancel)
+				testutil.NoError(t, <-result)
+				subscribes, _ := b.subscriptions()
+				testutil.Equal(t, "subscribes", subscribes, 1)
+			})
+		}
+	})
+
+	t.Run("should subscribe again with the system clock by default", func(t *testing.T) {
+		b := &fakeBroker{id: "main", failures: []error{errors.New("down")}}
+		p, _ := broker.NewProcess("p", b, "orders", handler, broker.WithBackoff(time.Millisecond, 0))
+		result := runProcess(t, context.Background(), p, b)
+		subscribes, _ := b.subscriptions()
+		testutil.Equal(t, "subscribes", subscribes, 2)
+		testutil.NoError(t, p.Close())
+		testutil.NoError(t, <-result)
+	})
+}
+
+// timeout bounds the waits of the tests.
+const timeout = 5 * time.Second
+
+// entry is a log entry signaled to a signals logger.
+type entry struct {
+	level   flam.LogLevel
+	channel string
+	message string
+	ctx     container.Bag
+}
+
+// signals is a flam.ILogger recording the entries signaled.
+type signals struct {
+	flam.ILogger
+
+	mu      sync.Mutex
+	entries []entry
+}
+
+func (s *signals) Signal(level flam.LogLevel, channel, message string, ctx ...flam.IBag) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.entries = append(s.entries, entry{level, channel, message, ctx[0].(container.Bag)})
+}
+
+func (s *signals) last() entry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.entries) == 0 {
+		return entry{}
+	}
+	return s.entries[len(s.entries)-1]
+}
+
+func (s *signals) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.entries)
 }

@@ -9,6 +9,7 @@ import (
 	"hash/fnv"
 	"slices"
 	"sync"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/plugin/dbresolver"
@@ -48,9 +49,19 @@ import (
 // and read the records once it is taken, so that the migrators of the
 // group of other processes on the same database wait for one another
 // rather than apply or revert the same migrations twice: the pool must
-// then allow two connections at least. SQLite, whose writes are
-// serialized, takes no lock. They fail with ErrLock when the lock cannot be
-// taken.
+// then allow two connections at least. They wait for the lock up to the
+// lock timeout, failing with ErrLockTimeout once it elapses, a zero lock
+// timeout waiting without limit, and fail with ErrLock when the lock
+// cannot be taken otherwise. NewMigrator fails with ErrInvalidField, of
+// the [ConfigFieldLockTimeout] field, when the lock timeout is negative.
+//
+// SQLite, whose writes are serialized, takes no lock: a migration is
+// applied in a transaction first taking the write lock of the database,
+// which the transactions of the other processes then wait for, with the
+// busy timeout of the connection, such as its "_busy_timeout" parameter,
+// and which reads its record again, so that a migration another process
+// applied meanwhile is not applied twice, but reported as applied, with
+// the install time of its record.
 func NewMigrator(
 	id string,
 	group string,
@@ -58,12 +69,15 @@ func NewMigrator(
 	connection flam.IDatabaseConnection,
 	logger flam.IMigrationLoggerAdaptor,
 	clock flam.IClock,
+	lockTimeout time.Duration,
 ) (flam.IMigrator, error) {
 	switch {
 	case value.IsNil(connection):
 		return nil, newErrNilConnection(migratorNewMessage, id, group)
 	case value.IsNil(clock):
 		return nil, newErrNilClock(migratorNewMessage, id, group)
+	case lockTimeout < 0:
+		return nil, newErrInvalidField(migratorNewMessage, id, ConfigFieldLockTimeout)
 	}
 
 	ordered, err := migratorOrder(id, group, migrations)
@@ -75,11 +89,12 @@ func NewMigrator(
 	}
 
 	m := &migrator{
-		id:         id,
-		group:      group,
-		migrations: ordered,
-		connection: connection,
-		clock:      clock,
+		id:          id,
+		group:       group,
+		migrations:  ordered,
+		connection:  connection,
+		clock:       clock,
+		lockTimeout: lockTimeout,
 	}
 	if !value.IsNil(logger) {
 		m.logger = logger
@@ -96,6 +111,8 @@ type migrator struct {
 	connection flam.IDatabaseConnection
 	logger     flam.IMigrationLoggerAdaptor
 	clock      flam.IClock
+
+	lockTimeout time.Duration // 0 waits for the lock without limit
 }
 
 func (m *migrator) Id() string {
@@ -279,9 +296,12 @@ func (m *migrator) last(
 }
 
 // lock takes the advisory lock of the group, on PostgreSQL and MySQL, on a
-// connection of the pool of its own, returning the function releasing it,
-// which discards the connection when the release fails, ending its
-// session and the lock with it. It takes none on the other databases.
+// connection of the pool of its own, waiting up to the lock timeout,
+// returning the function releasing it, which discards the connection when
+// the release fails, ending its session and the lock with it. A
+// connection failing to take the lock is discarded too, as a lock granted
+// while its wait was cut would otherwise stay held by a connection back
+// in the pool. It takes none on the other databases.
 func (m *migrator) lock(
 	message string,
 ) (func(), error) {
@@ -301,18 +321,33 @@ func (m *migrator) lock(
 	}
 	key := migratorLockKey(m.group)
 	unlockSQL, arg := "SELECT pg_advisory_unlock($1)", any(int64(key)) //nolint:gosec // a hash, its sign does not matter
+	timedOut := false
 	if dialect == dialectPostgres {
-		_, err = conn.ExecContext(ctx, "SELECT pg_advisory_lock($1)", arg)
+		lockCtx, cancel := ctx, context.CancelFunc(func() {})
+		if m.lockTimeout > 0 {
+			lockCtx, cancel = context.WithTimeout(ctx, m.lockTimeout)
+		}
+		_, err = conn.ExecContext(lockCtx, "SELECT pg_advisory_lock($1)", arg)
+		timedOut = err != nil && errors.Is(lockCtx.Err(), context.DeadlineExceeded)
+		cancel()
 	} else {
 		unlockSQL, arg = "SELECT RELEASE_LOCK(?)", fmt.Sprintf("flam.migration.%016x", key)
 		var granted sql.NullInt64
-		err = conn.QueryRowContext(ctx, "SELECT GET_LOCK(?, -1)", arg).Scan(&granted)
-		if err == nil && granted.Int64 != 1 {
+		err = conn.QueryRowContext(ctx, "SELECT GET_LOCK(?, ?)", arg, migratorLockSeconds(m.lockTimeout)).Scan(&granted)
+		switch {
+		case err != nil:
+		case granted.Valid && granted.Int64 == 0:
+			timedOut = true
+		case granted.Int64 != 1:
 			err = errLockRefused
 		}
 	}
-	if err != nil {
+	if timedOut || err != nil {
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 		_ = conn.Close()
+		if timedOut {
+			return nil, newErrLockTimeout(message, m.id, m.group, m.lockTimeout)
+		}
 		return nil, newErrLock(message, m.id, m.group, err)
 	}
 	return func() {
@@ -342,7 +377,12 @@ func (m *migrator) downLast() (*flam.MigrationInfo, error) {
 	return m.down(m.migrations[index])
 }
 
-// up applies the migration and records it, in a transaction.
+// up applies the migration and records it, in a transaction, unless its
+// record, read again in the transaction, tells that another process
+// applied it meanwhile, as may happen on SQLite, where no advisory lock
+// is taken: the transaction then first takes the write lock of the
+// database, so that its read sees the commits of the transactions it
+// waited for.
 func (m *migrator) up(
 	migration flam.IMigration,
 ) (*flam.MigrationInfo, error) {
@@ -351,11 +391,29 @@ func (m *migrator) up(
 
 	installed := m.clock.Now()
 	err := m.connection.Transaction(func(tx *gorm.DB) error {
+		if m.connection.Name() == dialectSQLite {
+			// a write matching no row, taking the write lock of the
+			// database before the transaction reads anything
+			err := tx.Exec("UPDATE "+RecordTable+" SET sequence = sequence WHERE migration_group = ? AND 1 = 0", m.group).Error
+			if err != nil {
+				return err
+			}
+		}
+		var applied []record
+		err := tx.Where("migration_group = ? AND migration_id = ?", m.group, info.Id).Limit(1).Find(&applied).Error
+		switch {
+		case err != nil:
+			return err
+		case len(applied) > 0:
+			installed = applied[0].InstalledAt
+			return nil
+		}
+
 		if err := migration.Up(m.connection.WithConnection(tx)); err != nil {
 			return err
 		}
 		var sequence uint64
-		err := tx.Model(&record{}).Where("migration_group = ?", m.group).
+		err = tx.Model(&record{}).Where("migration_group = ?", m.group).
 			Select("COALESCE(MAX(sequence), 0)").Scan(&sequence).Error
 		if err != nil {
 			return err
@@ -507,6 +565,18 @@ func migratorOrder(
 		return nil, newErrDependencyCycle(migratorNewMessage, id, group, cycle)
 	}
 	return ordered, nil
+}
+
+// migratorLockSeconds returns the timeout argument of GET_LOCK waiting up
+// to the lock timeout, in whole seconds rounded up, -1 waiting without
+// limit for a zero one.
+func migratorLockSeconds(
+	timeout time.Duration,
+) int64 {
+	if timeout == 0 {
+		return -1
+	}
+	return int64((timeout + time.Second - 1) / time.Second)
 }
 
 // migratorLockKey returns the key of the advisory lock of the group.

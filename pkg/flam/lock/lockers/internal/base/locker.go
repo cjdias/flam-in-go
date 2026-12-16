@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	randv2 "math/rand/v2"
+	"strings"
 	"sync"
 	"time"
 
@@ -155,7 +156,7 @@ func (l *locker) try(
 	ttl time.Duration,
 ) (*heldLock, bool, error) {
 	switch {
-	case key == "":
+	case key == "" || (l.options.ReservedSuffix != "" && strings.HasSuffix(key, l.options.ReservedSuffix)):
 		return nil, false, newErrInvalidKey(message, l.id, key)
 	case ttl < time.Millisecond:
 		return nil, false, newErrInvalidTTL(message, l.id, key)

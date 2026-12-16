@@ -22,6 +22,7 @@ import (
 	flamenvelope "github.com/cjdias/flam-in-go/pkg/flam/envelope"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
 	"github.com/cjdias/flam-in-go/pkg/flam/rest"
+	"github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares/compress"
 	"github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares/idempotency"
 	"github.com/cjdias/flam-in-go/tests/flam/testutil"
 )
@@ -171,6 +172,7 @@ type idemRequest struct {
 	key       string // the Idempotency-Key header, none when empty
 	body      string
 	principal string
+	accept    string // the Accept-Encoding header, none when empty
 }
 
 // http returns the request.
@@ -188,6 +190,9 @@ func (r idemRequest) http() *http.Request {
 	}
 	if r.principal != "" {
 		req = req.WithContext(rest.WithPrincipal(req.Context(), r.principal))
+	}
+	if r.accept != "" {
+		req.Header.Set("Accept-Encoding", r.accept)
 	}
 	return req
 }
@@ -346,13 +351,74 @@ func Test_Idempotency(t *testing.T) {
 			_, _ = w.Write([]byte("gzipped"))
 		})
 
-		serveIdem(m, compressed, idemRequest{key: "k1", body: "a"})
-		again := serveIdem(m, compressed, idemRequest{key: "k1", body: "a"})
+		serveIdem(m, compressed, idemRequest{key: "k1", body: "a", accept: "gzip"})
+		again := serveIdem(m, compressed, idemRequest{key: "k1", body: "a", accept: "gzip"})
 		testutil.Equal(t, "calls", calls, 1)
 		testutil.Equal(t, "replayed body", again.Body.String(), "gzipped")
 		testutil.Equal(t, "replayed header", again.Header(), http.Header{
 			"Content-Encoding": {"gzip"}, "Vary": {"Accept-Encoding", "Origin"}, "Idempotent-Replayed": {"true"},
 		})
+	})
+
+	t.Run("should replay a compressed body decoded to a request not accepting its encoding", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			encoding string
+			accept   string
+			want     string // the Content-Encoding replayed, none when decoded
+		}{
+			{"gzip without Accept-Encoding", compress.EncodingGzip, "", ""},
+			{"gzip accepted", compress.EncodingGzip, "gzip", "gzip"},
+			{"gzip accepted as x-gzip", compress.EncodingGzip, "x-gzip;q=0.5", "gzip"},
+			{"gzip accepted by any", compress.EncodingGzip, "*", "gzip"},
+			{"gzip refused", compress.EncodingGzip, "gzip;q=0, *", ""},
+			{"gzip refused by any", compress.EncodingGzip, "deflate, *;q=0", ""},
+			{"gzip not listed", compress.EncodingGzip, "br", ""},
+			{"deflate not listed", compress.EncodingDeflate, "gzip", ""},
+			{"deflate accepted", compress.EncodingDeflate, "gzip, deflate;q=0.1", "deflate"},
+		} {
+			t.Run("should replay "+tc.name, func(t *testing.T) {
+				m := newIdempotency(t, container.Bag{}, idempotencyOptions{})
+				calls := 0
+				h := newCompress(t, container.Bag{compress.ConfigFieldEncodings: []any{tc.encoding}}).
+					Wrap(logEndpoint(0), http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+						calls++
+						writeJSON(compressBody)(w, req)
+					}))
+				first := serveIdem(m, h, idemRequest{key: "k", accept: tc.encoding})
+				testutil.Equal(t, "stored encoding", first.Header().Get("Content-Encoding"), tc.encoding)
+
+				again := serveIdem(m, h, idemRequest{key: "k", accept: tc.accept})
+				testutil.Equal(t, "calls", calls, 1)
+				testutil.Equal(t, "replayed", again.Header().Get(idempotency.ReplayedHeader), "true")
+				testutil.Equal(t, "replayed encoding", again.Header().Get("Content-Encoding"), tc.want)
+				testutil.Equal(t, "replayed body", decompress(t, again), compressBody)
+				testutil.Equal(t, "replayed vary", again.Header().Get("Vary"), "Accept-Encoding")
+			})
+		}
+	})
+
+	t.Run("should replay as it is a body of an encoding it cannot decode", func(t *testing.T) {
+		m := newIdempotency(t, container.Bag{}, idempotencyOptions{})
+		for _, tc := range []struct {
+			name     string
+			encoding string
+			body     string
+		}{
+			{"unknown encoding", "br", "brotli"},
+			{"corrupt gzip body", "gzip", "not gzip"},
+		} {
+			t.Run("should replay a "+tc.name, func(t *testing.T) {
+				h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Encoding", tc.encoding)
+					_, _ = w.Write([]byte(tc.body))
+				})
+				serveIdem(m, h, idemRequest{key: tc.name, accept: tc.encoding})
+				again := serveIdem(m, h, idemRequest{key: tc.name})
+				testutil.Equal(t, "replayed encoding", again.Header().Get("Content-Encoding"), tc.encoding)
+				testutil.Equal(t, "replayed body", again.Body.String(), tc.body)
+			})
+		}
 	})
 
 	t.Run("should scope the keys by principal, method and path", func(t *testing.T) {
@@ -544,6 +610,39 @@ func Test_Idempotency(t *testing.T) {
 		rec := serveIdem(m, h, idemRequest{key: "k", body: "a"})
 		testutil.Equal(t, "replayed", rec.Header().Get(idempotency.ReplayedHeader), "true")
 		testutil.Equal(t, "replayed body", rec.Body.String(), "done")
+	})
+
+	t.Run("should keep the key in flight until the handler a timeout answered for ends", func(t *testing.T) {
+		flaky := &flakyCache{}
+		m := newIdempotency(t, container.Bag{}, idempotencyOptions{flaky: flaky})
+		other := newIdempotency(t, container.Bag{}, idempotencyOptions{flaky: flaky})
+		entered, release, ended := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		slow := newTimeout(t, "20ms").Wrap(logEndpoint(0), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			defer close(ended)
+			close(entered)
+			<-release // the handler runs on, whatever its context
+			_, _ = w.Write([]byte("late"))
+		}))
+
+		first := serveIdem(m, slow, idemRequest{key: "k", body: "a"})
+		<-entered
+		testutil.Equal(t, "timed out status", first.Code, http.StatusServiceUnavailable)
+
+		h := &counter{}
+		checkProblem(t, "same process", serveIdem(m, h, idemRequest{key: "k", body: "a"}), http.StatusConflict, idempotency.ErrInFlight)
+		checkProblem(t, "other process", serveIdem(other, h, idemRequest{key: "k", body: "a"}), http.StatusConflict, idempotency.ErrInFlight)
+		testutil.Equal(t, "calls while running", h.count(), 0)
+
+		close(release)
+		<-ended
+		// the key is released once the handler ended, the 503 not stored
+		testutil.Eventually(t, "the key released", 5*time.Second, func() bool {
+			return serveIdem(m, h, idemRequest{key: "k", body: "a"}).Code == http.StatusCreated
+		})
+		testutil.Equal(t, "calls once ended", h.count(), 1)
+		rec := serveIdem(other, h, idemRequest{key: "k", body: "a"})
+		testutil.Equal(t, "replayed", rec.Header().Get(idempotency.ReplayedHeader), "true")
+		testutil.Equal(t, "replayed body", rec.Body.String(), "#a")
 	})
 
 	t.Run("should store the response once the client went away", func(t *testing.T) {

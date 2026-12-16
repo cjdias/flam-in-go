@@ -48,6 +48,12 @@ type Store interface {
 	// Write creates, or replaces, the object of the key with the content.
 	Write(ctx context.Context, key string, data []byte) error
 
+	// Create creates the object of the key with the content, unless an
+	// object of the key exists, failing then with an error wrapping
+	// [fs.ErrExist]. The check and the writing are atomic, done by the
+	// storage as a conditional write.
+	Create(ctx context.Context, key string, data []byte) error
+
 	// Delete removes the object of the key, if any: a missing object is
 	// not an error.
 	Delete(ctx context.Context, key string) error
@@ -128,7 +134,13 @@ func (d *diskImpl) Open(
 // OpenFile opens the file or directory of the name. The flags O_CREATE,
 // O_EXCL, O_TRUNC and O_APPEND are honoured, the latter by starting at
 // the end of the file, while the perm is ignored. A directory can only be
-// opened for reading.
+// opened for reading. The file is written to its object by Sync and Close
+// only when created, truncated or written to, so that an object opened
+// for writing but left unchanged is not uploaded again. With O_CREATE and
+// O_EXCL, opening fails with [fs.ErrExist] for an existing object, and
+// the first Sync or Close of the file created fails with [fs.ErrExist]
+// when an object of its key was created in between, as it creates the
+// object with a conditional write of the storage.
 func (d *diskImpl) OpenFile(
 	name string,
 	flag int,
@@ -156,7 +168,7 @@ func (d *diskImpl) OpenFile(
 		if err != nil {
 			return nil, pathError("open", name, err)
 		}
-		return newFile(d.store, name, d.prefix+rel, data, info.ModTime(), flag, writable), nil
+		return newFile(d.store, name, d.prefix+rel, data, info.ModTime(), flag, false), nil
 	case !errors.Is(err, fs.ErrNotExist):
 		return nil, pathError("open", name, err)
 	case flag&os.O_CREATE == 0:

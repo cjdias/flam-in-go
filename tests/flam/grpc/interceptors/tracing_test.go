@@ -149,9 +149,9 @@ func Test_Tracing_Interceptor(t *testing.T) {
 		testutil.Equal(t, "parent", span.Parent().SpanID().String(), "b7ad6b7169203331")
 		testutil.Equal(t, "inner", inner, span.SpanContext())
 		testutil.Equal(t, "attributes", spanAttributes(span), map[attribute.Key]string{
-			"rpc.system.name":          "grpc",
-			"rpc.method":               "pkg.Users/Get",
-			"rpc.response.status_code": "OK",
+			"rpc.system.name": "grpc",
+			"rpc.method":      "pkg.Users/Get",
+			"rpc.status_code": "OK",
 		})
 		testutil.Equal(t, "status", span.Status().Code, otelcodes.Unset)
 	})
@@ -168,10 +168,10 @@ func Test_Tracing_Interceptor(t *testing.T) {
 		testutil.Equal(t, "inner", inner, span.SpanContext())
 		testutil.Equal(t, "parent", span.Parent().SpanID().String(), "b7ad6b7169203331")
 		testutil.Equal(t, "attributes", spanAttributes(span), map[attribute.Key]string{
-			"rpc.system.name":          "grpc",
-			"rpc.method":               "pkg.Users/Get",
-			"rpc.response.status_code": "UNAVAILABLE",
-			"error.type":               "UNAVAILABLE",
+			"rpc.system.name": "grpc",
+			"rpc.method":      "pkg.Users/Get",
+			"rpc.status_code": "UNAVAILABLE",
+			"error.type":      "UNAVAILABLE",
 		})
 		testutil.Equal(t, "status", span.Status(), sdktrace.Status{Code: otelcodes.Error, Description: "UNAVAILABLE"})
 	})
@@ -204,7 +204,7 @@ func Test_Tracing_Interceptor(t *testing.T) {
 				testutil.Equal(t, "error", err, tc.err)
 				span := recorder.Ended()[0]
 				attributes := spanAttributes(span)
-				testutil.Equal(t, "code", attributes["rpc.response.status_code"], tc.code)
+				testutil.Equal(t, "code", attributes["rpc.status_code"], tc.code)
 				_, typed := attributes["error.type"]
 				testutil.Equal(t, "error type", typed, tc.error)
 				testutil.Equal(t, "error status", span.Status().Code == otelcodes.Error, tc.error)
@@ -219,7 +219,7 @@ func Test_Tracing_Interceptor(t *testing.T) {
 		spans := recorder.Ended()
 		testutil.Equal(t, "spans", len(spans), 2)
 		for _, span := range spans {
-			testutil.Equal(t, "code", spanAttributes(span)["rpc.response.status_code"], "INTERNAL")
+			testutil.Equal(t, "code", spanAttributes(span)["rpc.status_code"], "INTERNAL")
 			testutil.Equal(t, "status", span.Status(), sdktrace.Status{Code: otelcodes.Error, Description: "INTERNAL"})
 			events := span.Events()
 			testutil.Equal(t, "events", len(events), 1)

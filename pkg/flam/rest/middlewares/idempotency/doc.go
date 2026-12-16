@@ -16,10 +16,21 @@
 // request. A request repeating the key is answered with the response
 // stored, along with the [ReplayedHeader] header set to "true", without
 // calling the handler, unless its body is another one, in which case it
-// is answered with a 422 envelope of [ErrKeyReused]. The responses of a 5xx status, the ones
-// whose body is longer than [ConfigFieldMaxBodySize], a MiB by default,
-// and the ones whose handler panics are not stored, so that the request
-// can be made again.
+// is answered with a 422 envelope of [ErrKeyReused]. The responses of a
+// 5xx status, the ones whose body is longer than
+// [ConfigFieldMaxBodySize], a MiB by default, the ones whose handler
+// panics, and the ones answered while their handler runs on, as told
+// below, are not stored, so that the request can be made again.
+//
+// A body stored compressed, by gzip, x-gzip or deflate, such as by the
+// compress middleware of
+// [github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares/compress]
+// listed after this one, is replayed decoded, without its
+// Content-Encoding and Content-Length headers, to a request whose
+// Accept-Encoding header does not accept its encoding, by its own entry
+// or by "*", of a quality above 0, a request without the header
+// accepting none, so that a retry never gets a body it cannot read. A
+// body of any other encoding, set by the handler, is replayed as it is.
 //
 // The key is scoped by the principal of the request, read by
 // [github.com/cjdias/flam-in-go/pkg/flam/rest.PrincipalOf], its method
@@ -52,6 +63,22 @@
 // both serve it, and a handler running longer than the lock ttl lets a
 // repeated request be served again. Use the middleware for the retries of
 // the clients, rather than as a lock.
+//
+// When a middleware listed after this one answers the request while the
+// handler runs on, and reports it by
+// [github.com/cjdias/flam-in-go/pkg/flam/rest.Detach], as the timeout
+// middleware of
+// [github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares/timeout] does
+// with its 503 envelope, the outcome of the handler is unknown: the
+// response is not stored, while the key stays in flight, its marker
+// stored and the key held by the middleware, until the handler really
+// ends, so that a retry is answered with the 409 envelope of
+// [ErrInFlight], rather than running the handler a second time alongside
+// the first. Once the handler ends, the marker is removed, and the
+// request can be made again. Across the processes, the marker lasts for
+// the lock ttl at most: list the timeout middleware after this one, with
+// a timeout shorter than the lock ttl, and let the handlers end once the
+// context of their request is done.
 //
 // The response stored is the one written by the handler and the
 // middlewares listed after this one, while the middlewares listed before

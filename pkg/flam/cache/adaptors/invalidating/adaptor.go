@@ -17,7 +17,8 @@ import (
 // NewAdaptor returns the [flam.ICacheKeyedAdaptor] of the id wrapping the
 // wrapped adaptor, a [flam.ICacheKeyedAdaptor]: it reads and writes the
 // values in the wrapped adaptor, then publishes the keys it removes, and
-// those it stores unless publishSet is false, on the topic of the broker,
+// those it stores unless publishSet is false or the store is a cache
+// fill, marked by [cache.NewFillContext], on the topic of the broker,
 // while removing from the wrapped adaptor the keys the other adaptors
 // publish there, ignoring its own messages.
 //
@@ -128,7 +129,9 @@ func (a *adaptor) Get(
 
 // Set stores the objects in the adaptor wrapped, then publishes their
 // keys, unless publishSet is false. Called by a cache fill, it skips the
-// objects whose keys were invalidated since the fill read them.
+// objects whose keys were invalidated since the fill read them, and
+// publishes nothing, so that the processes filling the same keys do not
+// evict the values of one another.
 func (a *adaptor) Set(
 	ctx context.Context,
 	objects ...any,
@@ -140,7 +143,8 @@ func (a *adaptor) Set(
 
 // SetEphemeral stores the objects in the adaptor wrapped, then publishes
 // their keys, unless publishSet is false. Called by a cache fill, it
-// skips the objects whose keys were invalidated since the fill read them.
+// skips the objects whose keys were invalidated since the fill read them,
+// and publishes nothing, as Set does.
 func (a *adaptor) SetEphemeral(
 	ctx context.Context,
 	ttl time.Duration,
@@ -202,7 +206,8 @@ const generationBuckets = 1024
 // set takes the keys of the objects, then stores the objects with the
 // store function and publishes their keys, unless publishSet is false.
 // Other than for a cache fill, it first counts the keys as invalidated,
-// so that a fill under way does not store a value read before.
+// so that a fill under way does not store a value read before. A cache
+// fill publishes nothing, as its value is no change to the source.
 func (a *adaptor) set(
 	ctx context.Context,
 	objects []any,
@@ -220,14 +225,14 @@ func (a *adaptor) set(
 		if err := store(objects); err != nil {
 			return err
 		}
-		if err := a.undo(ctx, fill, keys); err != nil {
-			return err
-		}
-	} else {
-		a.invalidate(keys)
-		if err := store(objects); err != nil {
-			return err
-		}
+		// a fill stores the value of the source of truth, which the other
+		// processes hold or load as well: publishing it would evict their
+		// own copies, each fill then evicting those of the others
+		return a.undo(ctx, fill, keys)
+	}
+	a.invalidate(keys)
+	if err := store(objects); err != nil {
+		return err
 	}
 	if !a.publishSet {
 		return nil

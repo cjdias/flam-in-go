@@ -193,6 +193,34 @@ func Test_Redis(t *testing.T) {
 		h.clock.Advance(time.Second)
 		waitLost(t, held)
 	})
+
+	t.Run("should round the ttl up to the millisecond", func(t *testing.T) {
+		h := newHarness(t, redis.Driver, nil)
+		held, ok, err := h.first.TryAcquire(context.Background(), "job", 1900*time.Microsecond)
+		testutil.NoError(t, err)
+		testutil.Equal(t, "acquired", ok, true)
+		testutil.Equal(t, "TTL", h.server.TTL("test:job"), 2*time.Millisecond)
+		testutil.NoError(t, held.Refresh(context.Background(), 2001*time.Microsecond))
+		testutil.Equal(t, "TTL", h.server.TTL("test:job"), 3*time.Millisecond)
+		testutil.NoError(t, held.Refresh(context.Background(), 4*time.Millisecond))
+		testutil.Equal(t, "TTL", h.server.TTL("test:job"), 4*time.Millisecond)
+	})
+
+	t.Run("should reject the keys ending with the fence suffix", func(t *testing.T) {
+		h := newHarness(t, redis.Driver, nil)
+		for _, key := range []string{"job" + redis.FenceSuffix, redis.FenceSuffix} {
+			t.Run(key, func(t *testing.T) {
+				_, ok, err := h.first.TryAcquire(context.Background(), key, ttl)
+				testutil.Error(t, err, lock.ErrInvalidKey, "unable to try to acquire lock: invalid lock key", keyErr("first", key))
+				testutil.Equal(t, "ok", ok, false)
+				_, err = h.first.Acquire(context.Background(), key, ttl)
+				testutil.Error(t, err, lock.ErrInvalidKey, "unable to acquire lock: invalid lock key", keyErr("first", key))
+			})
+		}
+		held := tryAcquire(t, h.first, "job")
+		testutil.Equal(t, "Fence()", held.Fence(), int64(1))
+		testutil.Equal(t, "fence Exists", h.server.Exists("test:job"+redis.FenceSuffix), true)
+	})
 }
 
 // storageErr fails the test unless the error wraps lock.ErrStorage with

@@ -12,8 +12,9 @@ var (
 	// creator when a field of the server configuration, or its default,
 	// does not hold a value of the expected type: a non-empty address and
 	// group, a logger string, a list of middleware ids, certificate and
-	// key files both set or both unset, non-negative durations and a
-	// positive maximum header size, or when the service id at
+	// key files both set or both unset, non-negative durations, a
+	// shutdown timeout of more than 0 and a positive maximum header size,
+	// or when the service id at
 	// [github.com/cjdias/flam-in-go/pkg/flam/rest.ServiceIdConfigPath] is
 	// not a whole number, the field then being that path.
 	ErrInvalidField = errors.New("invalid standard rest server field")

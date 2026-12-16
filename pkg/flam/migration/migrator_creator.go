@@ -5,6 +5,7 @@ import (
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/settings"
 	"github.com/cjdias/flam-in-go/pkg/flam/internal/value"
 )
 
@@ -55,7 +56,8 @@ func (c *migratorCreator) Accept(
 
 // Create returns the migrator of the migrations of the container of its
 // group, with the connection and the logger adaptor of the ids of the
-// configuration, or of their defaults.
+// configuration, or of their defaults, and its lock timeout, or its
+// default.
 func (c *migratorCreator) Create(
 	bag flam.IBag,
 ) (flam.IMigrator, error) {
@@ -72,6 +74,11 @@ func (c *migratorCreator) Create(
 	loggerID, ok := c.field(bag, ConfigFieldLogger, c.config.Get(DefaultLoggerConfigPath, ""))
 	if !ok {
 		return nil, newErrInvalidField(migratorCreatorCreateMessage, id, ConfigFieldLogger)
+	}
+	lockTimeout, ok := settings.Duration(
+		settings.Field(c.config, bag, ConfigFieldLockTimeout, DefaultLockTimeoutConfigPath, defaultLockTimeout))
+	if !ok {
+		return nil, newErrInvalidField(migratorCreatorCreateMessage, id, ConfigFieldLockTimeout)
 	}
 
 	var migrations []flam.IMigration
@@ -94,7 +101,7 @@ func (c *migratorCreator) Create(
 			return nil, newErrLogger(migratorCreatorCreateMessage, id, loggerID, err)
 		}
 	}
-	return NewMigrator(id, group, migrations, connection, logger, c.clock)
+	return NewMigrator(id, group, migrations, connection, logger, c.clock, lockTimeout)
 }
 
 // field returns the string held by the field of the migrator

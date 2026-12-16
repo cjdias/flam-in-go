@@ -36,12 +36,17 @@ const (
 // Fields of an apikey middleware configuration.
 const (
 	// ConfigFieldHeader is the field holding the name of the header of the
-	// keys, a string, empty for no header.
+	// keys, a string, empty for no header. A name other than "X-Api-Key"
+	// must be added to the redacted headers of the log middleware, as it
+	// does not redact it otherwise.
 	ConfigFieldHeader = "header"
 
 	// ConfigFieldQuery is the field holding the name of the query
 	// parameter of the keys, a string, empty for no query parameter. The
-	// header and the query parameter cannot be both empty.
+	// header and the query parameter cannot be both empty. A name other
+	// than "api_key" or "apikey" must be added to the redacted query
+	// parameters of the log middleware, as it does not redact it
+	// otherwise.
 	ConfigFieldQuery = "query"
 
 	// ConfigFieldKeys is the field holding the keys accepted, at least

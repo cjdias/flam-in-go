@@ -86,6 +86,7 @@ func Test_Recovery_Bundle(t *testing.T) {
 			want any
 		}{
 			{flamgrpc.InterceptorConfigPath + "." + recovery.Id, container.Bag{factory.ConfigFieldDriver: recovery.Driver}},
+			{flamgrpc.DefaultInterceptorsConfigPath, []any{recovery.Id}},
 			{recovery.DefaultChannelConfigPath, "flam.grpc"},
 			{recovery.DefaultLevelConfigPath, "error"},
 		} {

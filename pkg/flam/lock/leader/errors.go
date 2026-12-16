@@ -26,6 +26,10 @@ var (
 	// ErrRunning is the error wrapped by the error returned from the Run
 	// method of a process of [NewProcess] when it runs already.
 	ErrRunning = errors.New("leader process running")
+
+	// ErrInvalidOption is the error wrapped by the error returned from
+	// [NewProcess] when an option holds an invalid value.
+	ErrInvalidOption = errors.New("invalid leader option")
 )
 
 // newErrNilLocker returns the error wrapping ErrNilLocker with the message
@@ -86,4 +90,19 @@ func newErrRunning(
 	return flam.NewWrappedError(ErrRunning, message).
 		With(ErrorFieldID, id).
 		With(ErrorFieldKey, key)
+}
+
+// newErrInvalidOption returns the error wrapping ErrInvalidOption with the
+// message and the ErrorFieldID, ErrorFieldKey and ErrorFieldOption context
+// fields.
+func newErrInvalidOption(
+	message string,
+	id string,
+	key string,
+	option string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrInvalidOption, message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldKey, key).
+		With(ErrorFieldOption, option)
 }

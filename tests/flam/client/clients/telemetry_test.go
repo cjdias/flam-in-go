@@ -218,6 +218,31 @@ func Test_Tracing(t *testing.T) {
 `, "flam_client_requests_total")
 	})
 
+	t.Run("should record a transport failure without the secrets of its URL", func(t *testing.T) {
+		tel := newTelemetry()
+		s := newServer(t, nil)
+		s.Close()
+		e := telemetryEnv(t, tel, container.Bag{})
+		_, err := e.client.Request(context.Background(), http.MethodGet,
+			s.URL+"/down?access_token=s3cret&X-Amz-Signature=s3cret&sig=s3cret", nil)
+		if !errors.Is(err, standard.ErrRequest) {
+			t.Fatalf("Request() = %v, want ErrRequest", err)
+		}
+		span := tel.spans()[0]
+		if strings.Contains(span.Status().Description, "s3cret") {
+			t.Errorf("status = %q, holds a secret", span.Status().Description)
+		}
+		testutil.Equal(t, "events", len(span.Events()), 1)
+		for _, kv := range span.Events()[0].Attributes {
+			if strings.Contains(kv.Value.String(), "s3cret") {
+				t.Errorf("event attribute %s = %q, holds a secret", kv.Key, kv.Value.String())
+			}
+		}
+		if !strings.Contains(span.Status().Description, "access_token=REDACTED") {
+			t.Errorf("status = %q, want the redacted URL", span.Status().Description)
+		}
+	})
+
 	t.Run("should record the errors of the attempts", func(t *testing.T) {
 		tel := newTelemetry()
 		release, trial := make(chan struct{}), make(chan struct{}, 1)

@@ -23,6 +23,12 @@ type heldLock struct {
 	lost   chan struct{} // closed once ended
 	wake   chan struct{} // tells the watch the ttl changed, buffered
 
+	// refreshing is held, as a semaphore of one, by a refresh from the
+	// call of the backend to the prolonging of the deadline, so that the
+	// deadline is always that of the refresh the backend ran last, as
+	// concurrent refreshes may be answered in any order
+	refreshing chan struct{}
+
 	mu       sync.Mutex // guards the fields below
 	ttl      time.Duration
 	deadline time.Time
@@ -58,8 +64,21 @@ func (h *heldLock) Refresh(
 		return newErrNotHeld(lockRefreshMessage, h.locker.id, h.key)
 	}
 
+	ctx = orBackground(ctx)
+	select {
+	case h.refreshing <- struct{}{}:
+		defer func() { <-h.refreshing }()
+	case <-h.lost:
+		return newErrNotHeld(lockRefreshMessage, h.locker.id, h.key)
+	case <-ctx.Done():
+		return newErrStorage(lockRefreshMessage, h.locker.id, h.key, ctx.Err())
+	}
+	if h.ended() {
+		return newErrNotHeld(lockRefreshMessage, h.locker.id, h.key)
+	}
+
 	start := h.locker.clock.Now()
-	ok, err := h.locker.backend.Refresh(orBackground(ctx), h.key, h.token, ttl)
+	ok, err := h.locker.backend.Refresh(ctx, h.key, h.token, ttl)
 	switch {
 	case err != nil:
 		return newErrStorage(lockRefreshMessage, h.locker.id, h.key, err)
@@ -107,16 +126,17 @@ func newHeldLock(
 ) *heldLock {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &heldLock{
-		locker:   l,
-		key:      key,
-		token:    token,
-		fence:    fence,
-		ctx:      ctx,
-		cancel:   cancel,
-		lost:     make(chan struct{}),
-		wake:     make(chan struct{}, 1),
-		ttl:      ttl,
-		deadline: deadline,
+		locker:     l,
+		key:        key,
+		token:      token,
+		fence:      fence,
+		ctx:        ctx,
+		cancel:     cancel,
+		lost:       make(chan struct{}),
+		wake:       make(chan struct{}, 1),
+		refreshing: make(chan struct{}, 1),
+		ttl:        ttl,
+		deadline:   deadline,
 	}
 }
 
@@ -159,17 +179,33 @@ func (h *heldLock) step() bool {
 // autoRefresh refreshes the lock for its ttl, as last set, ending it when
 // the backend no longer holds it, and reports whether it may still be
 // held. A refresh failing on an error of the backend is tried again at the
-// next step. The refresh runs until the deadline of the lock at most: once
-// reached, the lock ends, even when the backend did not answer, as the key
-// may then be held by another.
+// next step. The refresh runs until the deadline of the lock at most,
+// waiting first for a refresh under way, after which it leaves the next
+// step to refresh the lock when that one prolonged it: once reached, the
+// lock ends, even when the backend did not answer, as the key may then be
+// held by another.
 func (h *heldLock) autoRefresh() bool {
 	h.mu.Lock()
 	ttl, deadline := h.ttl, h.deadline
 	h.mu.Unlock()
 
-	start := h.locker.clock.Now()
 	ctx, cancel := context.WithTimeout(h.ctx, h.locker.clock.Until(deadline))
 	defer cancel()
+	select {
+	case h.refreshing <- struct{}{}:
+		defer func() { <-h.refreshing }()
+	case <-ctx.Done(): // the deadline is reached, or the lock ended
+		h.end()
+		return false
+	}
+
+	h.mu.Lock()
+	prolonged := !h.deadline.Equal(deadline) // by the refresh waited for
+	h.mu.Unlock()
+	if prolonged {
+		return true
+	}
+	start := h.locker.clock.Now()
 	done := make(chan refreshResult, 1) // never blocks a refresh answering late
 	go func() {
 		ok, err := h.locker.backend.Refresh(ctx, h.key, h.token, ttl)

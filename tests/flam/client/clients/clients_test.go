@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -847,6 +848,51 @@ func Test_Client(t *testing.T) {
 		testutil.Error(t, err, standard.ErrInvalidRequest,
 			"unable to do standard client request: invalid standard client request: invalid url",
 			map[string]any{standard.ErrorFieldID: "main", standard.ErrorFieldMethod: "GET"})
+	})
+
+	t.Run("should close the body of a request that cannot be created", func(t *testing.T) {
+		e := newEnv(t, container.Bag{})
+		for _, tc := range []struct {
+			name   string
+			method string
+			url    string
+		}{
+			{"unparsable URL", http.MethodPost, "http://host/%zz"},
+			{"invalid method", "bad method", "http://localhost"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				body := &trackedBody{Reader: strings.NewReader("x")}
+				resp, err := e.client.Request(context.Background(), tc.method, tc.url, body)
+				testutil.Equal(t, "response", resp, (*http.Response)(nil))
+				if !errors.Is(err, standard.ErrInvalidRequest) {
+					t.Fatalf("Request() = %v, want ErrInvalidRequest", err)
+				}
+				testutil.Equal(t, "body closed", body.closed.Load(), true)
+			})
+		}
+	})
+
+	t.Run("should keep the secrets of the URL out of the text of a transport error", func(t *testing.T) {
+		s := newServer(t, nil)
+		s.Close()
+		e := newEnv(t, container.Bag{})
+		_, err := e.client.Request(context.Background(), http.MethodGet,
+			s.URL+"/down?page=2&access_token=s3cret&X-Amz-Signature=s3cret&sig=s3cret", nil)
+		if !errors.Is(err, standard.ErrRequest) {
+			t.Fatalf("Request() = %v, want ErrRequest", err)
+		}
+		prefix := "unable to do standard client request: standard client request failure: Get \"" +
+			s.URL + "/down?page=2&access_token=REDACTED&X-Amz-Signature=REDACTED&sig=REDACTED\": "
+		if !strings.HasPrefix(err.Error(), prefix) {
+			t.Errorf("Error() = %q, want prefix %q", err.Error(), prefix)
+		}
+		if strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("Error() = %q, holds a secret", err.Error())
+		}
+		var ue *url.Error
+		if !errors.As(err, &ue) {
+			t.Fatalf("Request() = %v, want a *url.Error", err)
+		}
 	})
 
 	t.Run("should redact the sensitive query parameters of the URL of the errors", func(t *testing.T) {

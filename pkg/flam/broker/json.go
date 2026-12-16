@@ -33,10 +33,13 @@ func PublishJSON(
 // Subscribe method of the broker does. A payload that cannot be decoded
 // into a T is not given to the handler: the subscription takes it as
 // failing with the error wrapping ErrDecode, holding the topic and the id
-// of the message, so that a driver delivering the failed messages again
-// delivers it again. SubscribeJSON fails with ErrNilBroker or
-// ErrNilHandler, holding the topic, or the error of the Subscribe method
-// of the broker.
+// of the message. As decoding it again would fail again, the drivers
+// acknowledge such a message instead of delivering it again, so that a
+// poison message neither loops forever nor blocks the messages after it,
+// recording its error on the span of its handling and counting it on
+// [MetricProcessed] as [ResultDropped]. SubscribeJSON fails with
+// ErrNilBroker or ErrNilHandler, holding the topic, or the error of the
+// Subscribe method of the broker.
 func SubscribeJSON[T any](
 	ctx context.Context,
 	b flam.IBroker,

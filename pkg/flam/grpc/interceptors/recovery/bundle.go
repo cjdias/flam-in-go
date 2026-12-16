@@ -14,8 +14,12 @@ import (
 // providing its [flam.IGrpcInterceptorCreator] in the
 // [grpc.InterceptorCreatorGroup] group. It is also a
 // [flam.IConfigurableBundle], configuring by default an interceptor of id
-// [Id] with this driver, and setting the defaults of the interceptor
-// fields: list [Id] among the interceptors of a server to use it.
+// [Id] with this driver, setting the defaults of the interceptor fields,
+// and setting the default list of the interceptors of the servers, at
+// [grpc.DefaultInterceptorsConfigPath], to [Id] alone, so that a panic of
+// a handler does not end the process of a server that lists no
+// interceptor. A server listing its interceptors, or an application
+// setting that default list, should list [Id] among them.
 //
 // The creator takes the [flam.ILogger] from the container when provided:
 // register the log bundle to create recovery interceptors.
@@ -38,6 +42,7 @@ func (b *bundleImpl) Config(
 ) error {
 	for path, value := range map[string]any{
 		grpc.InterceptorConfigPath + "." + Id: container.Bag{factory.ConfigFieldDriver: Driver},
+		grpc.DefaultInterceptorsConfigPath:    []any{Id},
 		DefaultChannelConfigPath:              defaultChannel,
 		DefaultLevelConfigPath:                defaultLevel.String(),
 	} {

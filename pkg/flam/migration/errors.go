@@ -3,6 +3,7 @@ package migration
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 )
@@ -99,6 +100,12 @@ var (
 	// of its group, on PostgreSQL and MySQL, before applying or reverting
 	// migrations.
 	ErrLock = errors.New("unable to lock the migrations")
+
+	// ErrLockTimeout is the error wrapped, along with ErrLock, by the
+	// error returned when a migrator waited for the advisory lock of its
+	// group, held by another migrator, for its lock timeout, as set by
+	// [ConfigFieldLockTimeout], without taking it.
+	ErrLockTimeout = errors.New("migration lock wait timed out")
 
 	// errLockRefused is the cause of the ErrLock error when MySQL does not
 	// grant the lock.
@@ -269,6 +276,21 @@ func newErrLock(
 	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrLock, err), message).
 		With(ErrorFieldID, id).
 		With(ErrorFieldGroup, group)
+}
+
+// newErrLockTimeout returns the error wrapping ErrLock and ErrLockTimeout
+// with the message and the ErrorFieldID, ErrorFieldGroup and
+// ErrorFieldTimeout context fields.
+func newErrLockTimeout(
+	message string,
+	id string,
+	group string,
+	timeout time.Duration,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrLock, ErrLockTimeout), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldGroup, group).
+		With(ErrorFieldTimeout, timeout)
 }
 
 // newErrNoPending returns the error wrapping ErrNoPending with the message and

@@ -940,6 +940,49 @@ func Test_Observers(t *testing.T) {
 		testutil.Equal(t, "calls", r.take(), []change{{"b", nil, 1}, {"b", 1, 2}})
 	})
 
+	t.Run("should not call an observer removed by the callback of another one", func(t *testing.T) {
+		c := emptyConfig()
+		var r recorder
+		testutil.NoError(t, c.AddObserver("a", "v", func(_, newValue any) {
+			if newValue == 1 {
+				// b removed, and c removed then added again, so that
+				// neither is called for this change
+				testutil.NoError(t, c.RemoveObserver("b"))
+				testutil.NoError(t, c.RemoveObserver("c"))
+				r.observe(t, c, "c", "v")
+			}
+		}))
+		r.observe(t, c, "b", "v")
+		r.observe(t, c, "c", "v")
+		testutil.NoError(t, c.Set("v", 1))
+		testutil.Equal(t, "calls", r.take(), []change(nil))
+		testutil.NoError(t, c.Set("v", 2))
+		testutil.Equal(t, "calls after", r.take(), []change{{"c", 1, 2}})
+	})
+
+	t.Run("should not call an observer removed by another goroutine before its call", func(t *testing.T) {
+		c := emptyConfig()
+		var r recorder
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		testutil.NoError(t, c.AddObserver("blocking", "x", func(any, any) {
+			close(entered)
+			<-release
+		}))
+		r.observe(t, c, "removed", "y")
+
+		done := make(chan error)
+		go func() { done <- c.Set("x", 1) }()
+		<-entered
+		// the goroutine notifying is blocked: the call of the change is
+		// queued, to be made by that goroutine once the callback returns
+		testutil.NoError(t, c.Set("y", 1))
+		testutil.NoError(t, c.RemoveObserver("removed"))
+		close(release)
+		testutil.NoError(t, <-done)
+		testutil.Equal(t, "calls", r.take(), []change(nil))
+	})
+
 	t.Run("should not call an observer for a failed change", func(t *testing.T) {
 		c := emptyConfig()
 		var r recorder

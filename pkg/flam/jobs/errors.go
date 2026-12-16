@@ -77,8 +77,15 @@ var (
 
 	// ErrLeaseLost is the error wrapped by the error a worker logs when
 	// the job it ran was claimed by another worker, as its lease expired,
-	// its outcome being dropped.
+	// its outcome being dropped, found by the renewal of its lease, the
+	// context of its handler being then done, or when recording its
+	// outcome.
 	ErrLeaseLost = errors.New("job lease lost")
+
+	// ErrHeartbeat is the error wrapped, along with the error of gorm, by
+	// the error a worker logs when it cannot renew the lease of a job
+	// running, trying again at the next renewal.
+	ErrHeartbeat = errors.New("unable to renew job lease")
 
 	// ErrUnknownKind is the error wrapped by the error failing the attempt
 	// of a job of a kind no handler handles.
@@ -410,6 +417,21 @@ func newErrLeaseLost(
 	j *job,
 ) *flam.Error {
 	return flam.NewWrappedError(ErrLeaseLost, message).
+		With(ErrorFieldID, j.row.Queue).
+		With(ErrorFieldJob, j.Id()).
+		With(ErrorFieldKind, j.row.Kind).
+		With(ErrorFieldAttempt, j.row.Attempt)
+}
+
+// newErrHeartbeat returns the error wrapping ErrHeartbeat, joined with the
+// cause, with the message and the ErrorFieldID, ErrorFieldJob,
+// ErrorFieldKind and ErrorFieldAttempt context fields of the job.
+func newErrHeartbeat(
+	message string,
+	j *job,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrHeartbeat, cause), message).
 		With(ErrorFieldID, j.row.Queue).
 		With(ErrorFieldJob, j.Id()).
 		With(ErrorFieldKind, j.row.Kind).

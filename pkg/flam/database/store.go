@@ -21,6 +21,17 @@ import (
 // The store runs the statements of a context on the connection of its id
 // the context carries, put there by [WithContext], as Transaction does,
 // or else on its own.
+//
+// Its Transaction and Snapshot methods, and the writes of [Create],
+// [Update], [Remove] and [RemoveWhere], run in a savepoint of the
+// transaction the context carries, so that a failing one leaves that
+// transaction usable, unless the gorm configuration of the connection
+// sets DisableNestedTransaction, as the "disable_nested_transaction" field
+// of [github.com/cjdias/flam-in-go/pkg/flam/database/configs/standard]
+// does: gorm then opens no savepoint, the nested function running in the
+// transaction as it is, so that its failure rolls back none of its
+// statements on its own and, on PostgreSQL, aborts the whole transaction.
+// Leave that field false for the stores relying on the savepoints.
 func NewStore(
 	connection flam.IDatabaseConnection,
 	clock flam.IClock,
@@ -118,7 +129,9 @@ func (s *store) connectionOf(
 
 // transaction runs the function in a transaction of the options, or in a
 // savepoint of the transaction the context carries, given the context
-// carrying it.
+// carrying it. Without the nested transactions of gorm, disabled by its
+// DisableNestedTransaction configuration, a nested one runs in the
+// transaction carried as it is, without savepoint.
 func (s *store) transaction(
 	ctx context.Context,
 	run func(ctx context.Context) error,

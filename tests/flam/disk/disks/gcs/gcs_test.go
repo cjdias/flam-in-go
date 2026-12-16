@@ -109,7 +109,8 @@ type object struct {
 
 // server is a fake of the subset of the JSON API of Google Cloud Storage
 // the disks use, holding the objects of the bucket, and serving OAuth2
-// tokens. It fails with a 403 the requests fail tells.
+// tokens. It fails with a 403 the requests fail tells, and with a 412 the
+// uploads of an existing object under the ifGenerationMatch=0 condition.
 type server struct {
 	*httptest.Server
 
@@ -316,6 +317,11 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	o := object{data: data, updated: time.Now()}
 	s.mu.Lock()
+	if _, ok := s.objects[metadata.Name]; ok && r.URL.Query().Get("ifGenerationMatch") == "0" {
+		s.mu.Unlock()
+		s.error(w, http.StatusPreconditionFailed)
+		return
+	}
 	s.objects[metadata.Name] = o
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
@@ -713,6 +719,56 @@ func Test_Disk(t *testing.T) {
 		})
 		_, err := d.Open("file.txt")
 		failed(t, err, "open", fs.ErrNotExist)
+	})
+
+	t.Run("should not write a file opened for writing but left unchanged", func(t *testing.T) {
+		s := newServer(t)
+		s.put("file.txt", "hello")
+		d := s.disk(t, nil)
+
+		f, err := d.OpenFile("file.txt", os.O_RDWR, 0o644)
+		testutil.NoError(t, err)
+		s.put("file.txt", "changed")
+		s.failOn(http.MethodPost, "", "")
+		testutil.NoError(t, f.Close())
+		testutil.Equal(t, "content", s.content("file.txt"), "changed")
+	})
+
+	t.Run("should create a file exclusively", func(t *testing.T) {
+		s := newServer(t)
+		d := s.disk(t, nil)
+
+		f, err := d.OpenFile("file.txt", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		testutil.NoError(t, err)
+		_, err = f.WriteString("mine")
+		testutil.NoError(t, err)
+		testutil.NoError(t, f.Sync())
+		_, err = f.WriteString(" too")
+		testutil.NoError(t, err)
+		testutil.NoError(t, f.Close())
+		testutil.Equal(t, "content", s.content("file.txt"), "mine too")
+	})
+
+	t.Run("should fail to create a file exclusively once created by another", func(t *testing.T) {
+		s := newServer(t)
+		d := s.disk(t, nil)
+
+		f, err := d.OpenFile("file.txt", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		testutil.NoError(t, err)
+		s.put("file.txt", "theirs")
+		failed(t, f.Close(), "close", fs.ErrExist)
+		testutil.Equal(t, "content", s.content("file.txt"), "theirs")
+	})
+
+	t.Run("should fail to create a file exclusively when the storage fails", func(t *testing.T) {
+		s := newServer(t)
+		d := s.disk(t, nil)
+
+		f, err := d.OpenFile("file.txt", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		testutil.NoError(t, err)
+		s.failOn(http.MethodPost, "", "")
+		denied(t, f.Close(), "close")
+		testutil.Equal(t, "keys", s.keys(), []string{})
 	})
 
 	t.Run("should close its client", func(t *testing.T) {

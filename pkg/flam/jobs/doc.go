@@ -47,12 +47,16 @@
 // A worker claims a job by setting its state to [StateRunning] with a new
 // claim token and a lease of [ConfigFieldLease], in a conditional update
 // failing when another worker claimed it first, the selection being made
-// with "FOR UPDATE SKIP LOCKED" on PostgreSQL and MySQL, as set at
-// [ConfigFieldLocking]. A worker crashing leaves its jobs running until
-// their lease expires, after which another worker claims them again, the
-// crashed attempt counting as one: a job may thus run more than once, its
-// handler having to be idempotent, and the lease must exceed the longest
-// run of a job. With SQLite, which serializes the writes, set a busy
+// with "FOR UPDATE SKIP LOCKED" on PostgreSQL, MySQL 8.0.1 or later and
+// MariaDB 10.6 or later, as set at [ConfigFieldLocking]. While the
+// handler of a job runs, its worker renews the lease every third of it,
+// with a conditional update of its claim, so that a job may run longer
+// than its lease; a renewal finding the claim lost, the job having been
+// claimed by another worker, makes the context of the handler done, the
+// outcome of the job being dropped. A worker crashing leaves its jobs
+// running until their lease expires, after which another worker claims
+// them again, the crashed attempt counting as one: a job may thus run
+// more than once, its handler having to be idempotent. With SQLite, which serializes the writes, set a busy
 // timeout on the connection, such as the "_busy_timeout" parameter.
 //
 // A job whose handler returns nil is [StateDone], kept for

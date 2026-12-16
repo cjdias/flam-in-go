@@ -16,9 +16,13 @@ const (
 	// [ConfigFieldBurst], 20 unless changed.
 	DefaultBurstConfigPath = rest.MiddlewareDefaultsConfigPath + ".ratelimit.burst"
 
-	// DefaultMaxKeysConfigPath is the path of the default of
-	// [ConfigFieldMaxKeys], 10000 unless changed.
-	DefaultMaxKeysConfigPath = rest.MiddlewareDefaultsConfigPath + ".ratelimit.max_keys"
+	// DefaultStoreConfigPath is the path of the default of
+	// [ConfigFieldStore], "memory" unless changed.
+	DefaultStoreConfigPath = rest.MiddlewareDefaultsConfigPath + ".ratelimit.store"
+
+	// DefaultFailOpenConfigPath is the path of the default of
+	// [ConfigFieldFailOpen], false unless changed.
+	DefaultFailOpenConfigPath = rest.MiddlewareDefaultsConfigPath + ".ratelimit.fail_open"
 
 	// DefaultTrustedProxyHeaderConfigPath is the path of the default of
 	// [ConfigFieldTrustedProxyHeader], empty unless changed.
@@ -43,16 +47,26 @@ const (
 // Fields of a ratelimit middleware configuration.
 const (
 	// ConfigFieldRate is the field holding the number of tokens put back
-	// in a bucket per second, a finite float64 or a whole number, over 0.
+	// in a bucket per second, a finite float64 or a whole number, over 0,
+	// a bucket taking at most
+	// [github.com/cjdias/flam-in-go/pkg/flam/ratelimit.MaxRefill] to
+	// refill.
 	ConfigFieldRate = "rate"
 
 	// ConfigFieldBurst is the field holding the int number of tokens of a
 	// full bucket, 1 or more.
 	ConfigFieldBurst = "burst"
 
-	// ConfigFieldMaxKeys is the field holding the int maximum number of
-	// buckets held, 1 or more.
-	ConfigFieldMaxKeys = "max_keys"
+	// ConfigFieldStore is the field holding the id of the store holding
+	// the buckets, in the
+	// [github.com/cjdias/flam-in-go/pkg/flam.IRateLimitStoreFactory], a
+	// non-empty string.
+	ConfigFieldStore = "store"
+
+	// ConfigFieldFailOpen is the field holding the bool telling whether
+	// the requests are served when the store fails, rather than answered
+	// with a 503 envelope of [ErrStore].
+	ConfigFieldFailOpen = "fail_open"
 
 	// ConfigFieldTrustedProxyHeader is the field holding the name of the
 	// header whose last IP is the one of the client, such as
@@ -71,13 +85,17 @@ const (
 
 	// ErrorFieldField holds the name of an invalid configuration field.
 	ErrorFieldField = "field"
+
+	// ErrorFieldStore holds the id of the store of the middleware.
+	ErrorFieldStore = "store"
 )
 
 // Defaults of the fields of a middleware configuration.
 const (
 	defaultRate               = 10.0
 	defaultBurst              = 20
-	defaultMaxKeys            = 10000
+	defaultStore              = "memory"
+	defaultFailOpen           = false
 	defaultTrustedProxyHeader = ""
 	defaultIPv6Prefix         = 64
 )

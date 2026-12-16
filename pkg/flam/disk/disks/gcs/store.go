@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 
 	"cloud.google.com/go/storage"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/iterator"
 
 	"github.com/cjdias/flam-in-go/pkg/flam/disk/disks/internal/objectfs"
@@ -52,10 +54,23 @@ func (s *store) Write(
 	key string,
 	data []byte,
 ) error {
-	writer := s.bucket.Object(key).NewWriter(ctx)
-	writer.ChunkSize = 0
-	_, _ = writer.Write(data) // its error is returned by Close too
-	return writer.Close()
+	return upload(ctx, s.bucket.Object(key), data)
+}
+
+// Create uploads the content in a single request, under the DoesNotExist
+// condition, the storage refusing it with a 412 status when an object of
+// the key exists.
+func (s *store) Create(
+	ctx context.Context,
+	key string,
+	data []byte,
+) error {
+	err := upload(ctx, s.bucket.Object(key).If(storage.Conditions{DoesNotExist: true}), data)
+	var response *googleapi.Error
+	if errors.As(err, &response) && response.Code == http.StatusPreconditionFailed {
+		return fmt.Errorf("%w: %w", fs.ErrExist, err)
+	}
+	return err
 }
 
 // Delete removes the object of the key, a missing one not being an error.
@@ -114,6 +129,18 @@ func (s *store) List(
 // Close closes the client of the store.
 func (s *store) Close() error {
 	return s.client.Close()
+}
+
+// upload writes the content to the object in a single request.
+func upload(
+	ctx context.Context,
+	object *storage.ObjectHandle,
+	data []byte,
+) error {
+	writer := object.NewWriter(ctx)
+	writer.ChunkSize = 0
+	_, _ = writer.Write(data) // its error is returned by Close too
+	return writer.Close()
 }
 
 // storeError returns the error of the client, wrapped with fs.ErrNotExist

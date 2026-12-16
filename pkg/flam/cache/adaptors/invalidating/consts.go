@@ -54,7 +54,7 @@ const (
 
 	// ConfigFieldPublishSet is the field holding whether the keys of the
 	// objects stored are published too, a bool, [DefaultPublishSet]
-	// unless set.
+	// unless set, those stored by a cache fill never being published.
 	ConfigFieldPublishSet = "publish_set"
 )
 

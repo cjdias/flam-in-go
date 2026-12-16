@@ -36,6 +36,8 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam/mongo"
 	mongoconnections "github.com/cjdias/flam-in-go/pkg/flam/mongo/connections"
 	"github.com/cjdias/flam-in-go/pkg/flam/outbox"
+	"github.com/cjdias/flam-in-go/pkg/flam/ratelimit"
+	ratelimitstores "github.com/cjdias/flam-in-go/pkg/flam/ratelimit/stores"
 	"github.com/cjdias/flam-in-go/pkg/flam/redis"
 	redisconnections "github.com/cjdias/flam-in-go/pkg/flam/redis/connections"
 	"github.com/cjdias/flam-in-go/pkg/flam/rest"
@@ -64,37 +66,104 @@ import (
 )
 
 // NewBundle returns the [flam.IBundle] registering the bundles of the
-// features [github.com/cjdias/flam-in-go/pkg/flam/app.New] leaves out,
-// each followed by the bundle of its drivers, in this order:
+// features [github.com/cjdias/flam-in-go/pkg/flam/app.New] leaves out, each
+// followed by the bundles of its drivers, in this order:
 //   - [github.com/cjdias/flam-in-go/pkg/flam/database],
 //     [github.com/cjdias/flam-in-go/pkg/flam/database/configs] and
-//     [github.com/cjdias/flam-in-go/pkg/flam/database/dialects], providing
-//     the [flam.IDatabaseConnectionFactory], its config and dialect
-//     factories, and their drivers;
+//     [github.com/cjdias/flam-in-go/pkg/flam/database/dialects], providing the
+//     [flam.IDatabaseConnectionFactory], its config and dialect factories, and
+//     their drivers;
 //   - [github.com/cjdias/flam-in-go/pkg/flam/migration] and
-//     [github.com/cjdias/flam-in-go/pkg/flam/migration/loggers], providing
-//     the [flam.IMigratorFactory], its logger factory, and its drivers;
+//     [github.com/cjdias/flam-in-go/pkg/flam/migration/loggers], providing the
+//     [flam.IMigratorFactory], its logger factory, and its drivers;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/mongo] and
+//     [github.com/cjdias/flam-in-go/pkg/flam/mongo/connections], providing the
+//     [flam.IMongoConnectionFactory] and its drivers;
 //   - [github.com/cjdias/flam-in-go/pkg/flam/redis] and
-//     [github.com/cjdias/flam-in-go/pkg/flam/redis/connections], providing
-//     the [flam.IRedisConnectionFactory] and its drivers;
+//     [github.com/cjdias/flam-in-go/pkg/flam/redis/connections], providing the
+//     [flam.IRedisConnectionFactory] and its drivers;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/lock] and
+//     [github.com/cjdias/flam-in-go/pkg/flam/lock/lockers], providing the
+//     [flam.ILockerFactory] and its drivers;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/ratelimit] and
+//     [github.com/cjdias/flam-in-go/pkg/flam/ratelimit/stores], providing the
+//     [flam.IRateLimitStoreFactory] and its memory, redis and database
+//     drivers;
 //   - [github.com/cjdias/flam-in-go/pkg/flam/cache],
 //     [github.com/cjdias/flam-in-go/pkg/flam/cache/serializers],
 //     [github.com/cjdias/flam-in-go/pkg/flam/cache/key_generators] and
 //     [github.com/cjdias/flam-in-go/pkg/flam/cache/adaptors], providing the
-//     [flam.ICacheAdaptorFactory], its serializer and key generator
-//     factories, and their drivers;
+//     [flam.ICacheAdaptorFactory], its serializer and key generator factories,
+//     and their drivers;
 //   - [github.com/cjdias/flam-in-go/pkg/flam/translator] and
 //     [github.com/cjdias/flam-in-go/pkg/flam/translator/translators],
 //     providing the [flam.ITranslatorFactory] and its drivers;
 //   - [github.com/cjdias/flam-in-go/pkg/flam/validator],
-//     [github.com/cjdias/flam-in-go/pkg/flam/validator/parsers] and
-//     [github.com/cjdias/flam-in-go/pkg/flam/validator/validators],
-//     providing the [flam.IValidatorFactory], its parser and converter
+//     [github.com/cjdias/flam-in-go/pkg/flam/validator/parsers],
+//     [github.com/cjdias/flam-in-go/pkg/flam/validator/validators] and
+//     [github.com/cjdias/flam-in-go/pkg/flam/validator/converters], providing
+//     the [flam.IValidatorFactory], its parser, validator and error converter
 //     factories, and their drivers;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/secrets],
+//     [github.com/cjdias/flam-in-go/pkg/flam/secrets/stores] and
+//     [github.com/cjdias/flam-in-go/pkg/flam/secrets/source], providing the
+//     [flam.ISecretStoreFactory], its drivers, and the configuration source
+//     driver reading the secrets;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/client],
+//     [github.com/cjdias/flam-in-go/pkg/flam/client/breakers] and
+//     [github.com/cjdias/flam-in-go/pkg/flam/client/clients], providing the
+//     [flam.IClientFactory], its circuit breaker factory, and their drivers;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/broker] and
+//     [github.com/cjdias/flam-in-go/pkg/flam/broker/brokers], providing the
+//     [flam.IBrokerFactory] and its drivers;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/jobs], providing the
+//     [flam.IJobQueueFactory] and its workers;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/outbox], providing the relays of
+//     the transactional outbox, run by the kennel;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/scheduler], providing the
+//     scheduler process, run by the kennel;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/log/slogbridge], providing the
+//     [log/slog.Logger] over the [flam.ILogger];
+//   - [github.com/cjdias/flam-in-go/pkg/flam/tracing],
+//     [github.com/cjdias/flam-in-go/pkg/flam/tracing/exporters],
+//     [github.com/cjdias/flam-in-go/pkg/flam/tracing/database] and
+//     [github.com/cjdias/flam-in-go/pkg/flam/tracing/redis], providing the
+//     OpenTelemetry tracer provider and propagator, the
+//     [flam.ITracingExporterFactory] and its drivers, and the tracing of the
+//     database and redis connections;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/metrics],
+//     [github.com/cjdias/flam-in-go/pkg/flam/metrics/collectors/database] and
+//     [github.com/cjdias/flam-in-go/pkg/flam/metrics/collectors/redis],
+//     providing the Prometheus registry and the collectors of the database and
+//     redis connection pools;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/rest],
+//     [github.com/cjdias/flam-in-go/pkg/flam/rest/servers],
+//     [github.com/cjdias/flam-in-go/pkg/flam/rest/loggers],
+//     [github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares],
+//     [github.com/cjdias/flam-in-go/pkg/flam/rest/logcontext] and
+//     [github.com/cjdias/flam-in-go/pkg/flam/rest/openapi], providing the
+//     [flam.IRestServerFactory], its logger adaptor and middleware factories,
+//     their drivers, the log context extractor of the requests, and the
+//     OpenAPI endpoints;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/tracing/middleware],
+//     [github.com/cjdias/flam-in-go/pkg/flam/metrics/middleware] and
+//     [github.com/cjdias/flam-in-go/pkg/flam/metrics/endpoints], providing the
+//     tracing and metrics REST middlewares, and the metrics endpoint, once the
+//     REST feature is registered;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/grpc],
+//     [github.com/cjdias/flam-in-go/pkg/flam/grpc/servers],
+//     [github.com/cjdias/flam-in-go/pkg/flam/grpc/loggers] and
+//     [github.com/cjdias/flam-in-go/pkg/flam/grpc/interceptors], providing the
+//     [flam.IGrpcServerFactory], its logger adaptor and interceptor factories,
+//     and their drivers;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/health],
+//     [github.com/cjdias/flam-in-go/pkg/flam/health/checks] and
+//     [github.com/cjdias/flam-in-go/pkg/flam/health/endpoints], providing the
+//     [flam.IHealthRegistry], its check drivers, and the health endpoints;
 //   - [github.com/cjdias/flam-in-go/pkg/flam/watchdog] and
-//     [github.com/cjdias/flam-in-go/pkg/flam/watchdog/loggers], providing
-//     the [flam.IKennel], its logger adaptor factory, and its drivers,
-//     last, as running the kennel blocks while its processes run.
+//     [github.com/cjdias/flam-in-go/pkg/flam/watchdog/loggers], providing the
+//     [flam.IKennel], its logger adaptor factory, and its drivers, last, as
+//     running the kennel blocks while its processes run.
 //
 // Do not register any of these bundles along with this one, as a bundle
 // id can only be registered once.
@@ -127,6 +196,8 @@ func (b *bundleImpl) Register(
 		QueueBundle(redisconnections.NewBundle()).
 		QueueBundle(lock.NewBundle()).
 		QueueBundle(lockers.NewBundle()).
+		QueueBundle(ratelimit.NewBundle()).
+		QueueBundle(ratelimitstores.NewBundle()).
 		QueueBundle(cache.NewBundle()).
 		QueueBundle(cacheserializers.NewBundle()).
 		QueueBundle(cachekeygenerators.NewBundle()).

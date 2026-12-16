@@ -51,7 +51,7 @@ const (
 const Driver = "flam.broker.brokers.driver.nats"
 
 // messagingSystem is the messaging system of the spans of the brokers,
-// held by their "messaging.system" attribute.
+// held by their "messaging.system.name" attribute.
 const messagingSystem = "nats"
 
 // Fields of a NATS broker configuration.
@@ -145,7 +145,8 @@ const (
 	// ErrorFieldField holds the name of an invalid configuration field.
 	ErrorFieldField = "field"
 
-	// ErrorFieldURL holds the URL of the server.
+	// ErrorFieldURL holds the URL of the server, its credentials, a
+	// password or a token, redacted.
 	ErrorFieldURL = "url"
 
 	// ErrorFieldStream holds the name of the JetStream stream.

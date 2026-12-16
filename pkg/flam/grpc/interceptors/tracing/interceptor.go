@@ -7,7 +7,7 @@ import (
 
 	otelcodes "go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
-	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -109,7 +109,7 @@ func (i *interceptor) end(
 		span.RecordError(ErrPanicked)
 	}
 	name := interceptorCode(code)
-	span.SetAttributes(semconv.RPCResponseStatusCode(name))
+	span.SetAttributes(semconv.RPCStatusCode(name))
 	if flamgrpc.IsServerError(code) {
 		span.SetAttributes(semconv.ErrorTypeKey.String(name))
 		span.SetStatus(otelcodes.Error, name)

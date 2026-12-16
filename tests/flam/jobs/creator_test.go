@@ -3,7 +3,14 @@ package jobs
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
+
+	"go.uber.org/dig"
+	gormsqlite "gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/config"
@@ -130,5 +137,110 @@ func Test_Creator(t *testing.T) {
 		e := newEnv(t, options{queue: container.Bag{jobs.ConfigFieldMigrate: false}})
 		_, err := e.queue(t).Enqueue(context.Background(), "kind", nil)
 		assertCause(t, err, jobs.ErrEnqueue, map[string]any{"id": "main", "kind": "kind"})
+	})
+}
+
+func Test_Creator_Locking(t *testing.T) {
+	t.Run("should claim with skip locked automatically on the servers supporting it", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			dialect string
+			version string // answered to SELECT VERSION(), which fails when ""
+			want    bool
+		}{
+			{"postgres", "postgres", "", true},
+			{"mysql 8.0.36", "mysql", "8.0.36", true},
+			{"mysql 8.0.1", "mysql", "8.0.1", true},
+			{"mysql 8.0.0", "mysql", "8.0.0", false},
+			{"mysql 5.7", "mysql", "5.7.44-log", false},
+			{"mysql 9", "mysql", "9.1.0", true},
+			{"mariadb 10.5", "mysql", "10.5.23-MariaDB", false},
+			{"mariadb 10.6", "mysql", "10.6.12-MariaDB-1:10.6.12+maria~ubu2004", true},
+			{"mariadb 11", "mysql", "11.4.2-MariaDB-log", true},
+			{"mariadb of the replication prefix", "mysql", "5.5.5-10.11.6-MariaDB", true},
+			{"unparsable mysql version", "mysql", "unknown", false},
+			{"unreadable mysql version", "mysql", "", false},
+			{"sqlite", "sqlite", "", false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				h, ch := recorder("mail", nil)
+				e := newNamedEnv(t, tc.dialect, h)
+				if tc.version != "" {
+					err := e.conn.Gorm().Callback().Row().Before("gorm:row").Register("version", func(db *gorm.DB) {
+						if strings.Contains(db.Statement.SQL.String(), "VERSION()") {
+							db.Statement.SQL.Reset()
+							db.Statement.SQL.WriteString("SELECT '" + tc.version + "'")
+						}
+					})
+					testutil.NoError(t, err)
+				}
+				var locked atomic.Bool
+				inject(t, e.conn, "query", "locking", func(db *gorm.DB) {
+					if _, ok := db.Statement.Clauses["FOR"]; ok {
+						locked.Store(true)
+					}
+				})
+				q := e.queue(t)
+				done := run(t, q.Worker())
+				id := enqueue(t, q, "mail", nil)
+				testutil.Equal(t, "id", receive(t, ch).id, id)
+				eventually(t, "done", e.state(t, id, jobs.StateDone))
+				stop(t, q.Worker(), done)
+				testutil.Equal(t, "locked", locked.Load(), tc.want)
+			})
+		}
+	})
+}
+
+// namedDriver is the driver of the dialects of namedCreator.
+const namedDriver = "test.named"
+
+// namedDialector is the SQLite dialector answering the name of another
+// dialect, so that a queue takes its connection for one of that dialect.
+type namedDialector struct {
+	gorm.Dialector
+
+	name string
+}
+
+func (d namedDialector) Name() string {
+	return d.name
+}
+
+// namedCreator is the flam.IDatabaseDialectCreator of the namedDialector
+// of the SQLite file of its "path" field, answering the name of its "name"
+// field.
+type namedCreator struct{}
+
+func (namedCreator) Accept(bag flam.IBag) bool {
+	return bag.String(factory.ConfigFieldDriver) == namedDriver
+}
+
+func (namedCreator) Create(bag flam.IBag) (flam.IDatabaseDialect, error) {
+	dsn := bag.String("path") + "?_busy_timeout=10000&_journal_mode=WAL"
+	name := bag.String("name")
+	return database.NewDialect(bag.String(factory.ConfigFieldId), func() gorm.Dialector {
+		return namedDialector{Dialector: gormsqlite.Open(dsn), name: name}
+	})
+}
+
+// newNamedEnv returns the env of the queue "main" of the handler, whose
+// connection answers the name of the dialect.
+func newNamedEnv(t *testing.T, dialect string, h flam.IJobHandler) *env {
+	t.Helper()
+	return newEnv(t, options{
+		queue:    container.Bag{},
+		handlers: []flam.IJobHandler{h},
+		values: map[string]any{
+			database.DialectConfigPath + ".main": container.Bag{
+				factory.ConfigFieldDriver: namedDriver,
+				"path":                    filepath.Join(t.TempDir(), "app.db"),
+				"name":                    dialect,
+			},
+		},
+		setups: []func(a *testutil.App){func(a *testutil.App) {
+			testutil.NoError(t, a.Provide(func() flam.IDatabaseDialectCreator { return namedCreator{} },
+				dig.Group(database.DialectCreatorGroup)))
+		}},
 	})
 }

@@ -29,6 +29,7 @@ var bundleIds = []string{
 	"flam.mongo", "flam.mongo.connections", "flam.mongo.connections.standard",
 	"flam.redis", "flam.redis.connections", "flam.redis.connections.standard", "flam.redis.connections.mini",
 	"flam.lock", "flam.lock.lockers", "flam.lock.lockers.redis", "flam.lock.lockers.memory",
+	"flam.ratelimit", "flam.ratelimit.stores", "flam.ratelimit.stores.memory", "flam.ratelimit.stores.redis", "flam.ratelimit.stores.database",
 	"flam.cache", "flam.cache.serializers", "flam.cache.serializers.json", "flam.cache.key_generators", "flam.cache.key_generators.field", "flam.cache.adaptors", "flam.cache.adaptors.redis", "flam.cache.adaptors.memory", "flam.cache.adaptors.invalidating",
 	"flam.translator", "flam.translator.translators", "flam.translator.translators.english", "flam.translator.translators.portuguese", "flam.translator.translators.spanish", "flam.translator.translators.french", "flam.translator.translators.german",
 	"flam.validator", "flam.validator.parsers", "flam.validator.parsers.standard", "flam.validator.validators", "flam.validator.validators.standard", "flam.validator.converters", "flam.validator.converters.envelope",

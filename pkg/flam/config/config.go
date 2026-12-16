@@ -73,10 +73,13 @@ type configObserver struct {
 	callback flam.ConfigObserver
 }
 
-// configCall is a call of an observer callback with the old and new values
-// of its path, the values being read from bags never changed.
+// configCall is a call of the callback of an observer with the old and
+// new values of its path, the values being read from bags never changed.
+// The observer is resolved by its id when the call is made, so that an
+// observer removed meanwhile, or removed and added again, is not called.
 type configCall struct {
-	callback flam.ConfigObserver
+	id       string
+	observer *configObserver
 	old      any
 	newValue any
 }
@@ -593,8 +596,11 @@ func (c *configImpl) apply(
 // made, and a callback changing the configuration has the calls of its
 // change made once it returns, by the goroutine making it, rather than
 // waiting for itself. The configuration is not held while a callback
-// runs, so that it may read or change the configuration. A callback
-// panicking leaves the calls not made yet to the next notify.
+// runs, so that it may read or change the configuration. The callback of
+// each call is taken from the observers when the call is made, not when
+// it is queued, so that an observer removed before its call is made, such
+// as by the callback of another observer, is not called anymore. A
+// callback panicking leaves the calls not made yet to the next notify.
 func (c *configImpl) notify() {
 	c.notifyMu.Lock()
 	if c.notifying {
@@ -616,13 +622,29 @@ func (c *configImpl) notify() {
 		c.pending[0] = configCall{} // released, as the slice is kept
 		c.pending = c.pending[1:]
 		c.notifyMu.Unlock()
-		call.callback(value.Copy(call.old), value.Copy(call.newValue))
+		if c.observing(call) {
+			call.observer.callback(value.Copy(call.old), value.Copy(call.newValue))
+		}
 		c.notifyMu.Lock()
 	}
 	c.pending = nil
 	c.notifying = false
 	done = true
 	c.notifyMu.Unlock()
+}
+
+// observing reports whether the observer of the call is still the one
+// registered with its id, read while holding the configuration, so that a
+// call queued for an observer removed since, by another goroutine or by a
+// callback called before, is skipped. It must be called without holding
+// the configuration, nor the pending calls.
+func (c *configImpl) observing(
+	call configCall,
+) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	return c.observers[call.id] == call.observer
 }
 
 // remerge makes the defaults and the sources those of the configuration,
@@ -649,7 +671,7 @@ func (c *configImpl) calls(
 		before := old.Get(observer.path)
 		after := newValues.Get(observer.path)
 		if !value.Equal(before, after) {
-			calls = append(calls, configCall{callback: observer.callback, old: before, newValue: after})
+			calls = append(calls, configCall{id: id, observer: observer, old: before, newValue: after})
 		}
 	}
 	return calls

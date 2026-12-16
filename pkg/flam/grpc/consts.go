@@ -67,8 +67,11 @@ const (
 	DefaultLoggerConfigPath = ServerDefaultsConfigPath + ".logger"
 
 	// DefaultInterceptorsConfigPath is the path of the default list of the
-	// ids of the interceptors of the servers, unset unless set by the
-	// application: the servers then have no interceptor.
+	// ids of the interceptors of the servers, set by the bundle of
+	// [github.com/cjdias/flam-in-go/pkg/flam/grpc/interceptors/recovery]
+	// to its interceptor alone, so that a panic of a handler does not end
+	// the process, and unset otherwise: the servers then have no
+	// interceptor.
 	DefaultInterceptorsConfigPath = ServerDefaultsConfigPath + ".interceptors"
 )
 

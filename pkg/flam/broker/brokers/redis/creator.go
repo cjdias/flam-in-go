@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync/atomic"
 
 	"go.uber.org/dig"
@@ -110,4 +111,34 @@ func consumerName(
 	id string,
 ) string {
 	return fmt.Sprintf("%s-%d-%d", id, os.Getpid(), consumers.Add(1))
+}
+
+// isConsumerName tells whether the name is one consumerName gives for the
+// id: the id, the process id and a number, separated by dashes.
+func isConsumerName(
+	id string,
+	name string,
+) bool {
+	rest, ok := strings.CutPrefix(name, id+"-")
+	if !ok {
+		return false
+	}
+	pid, number, ok := strings.Cut(rest, "-")
+	return ok && isDigits(pid) && isDigits(number)
+}
+
+// isDigits tells whether the string is made of decimal digits only, and
+// not empty.
+func isDigits(
+	s string,
+) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }

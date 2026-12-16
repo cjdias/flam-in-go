@@ -63,10 +63,12 @@ func (e *entries) all() []entry {
 // bare hides the defaults of a bundle.
 type bare struct{ flam.IBundle }
 
-// deps are the values provided to the container of an app, when not nil.
+// deps are the values provided to the container of an app, when not nil,
+// and the bundles registered after the driver bundle.
 type deps struct {
-	logger flam.ILogger
-	clock  flam.IClock
+	logger  flam.ILogger
+	clock   flam.IClock
+	bundles []flam.IBundle
 }
 
 // create returns the middleware "main" of the fields, the driver of the
@@ -74,7 +76,7 @@ type deps struct {
 // driver bundle, the defaults overridden by the values and the deps.
 func create(t *testing.T, driver flam.IBundle, name string, fields container.Bag, values map[string]any, d deps) (flam.IRestMiddleware, error) {
 	t.Helper()
-	bundles := []flam.IBundle{config.NewBundle(), rest.NewBundle(), driver}
+	bundles := append([]flam.IBundle{config.NewBundle(), rest.NewBundle(), driver}, d.bundles...)
 	bag := container.Bag{}
 	for _, b := range bundles {
 		if configurable, ok := b.(flam.IConfigurableBundle); ok {

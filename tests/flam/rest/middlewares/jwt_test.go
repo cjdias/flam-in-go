@@ -29,6 +29,9 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam/config"
 	"github.com/cjdias/flam-in-go/pkg/flam/container"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
+	flamratelimit "github.com/cjdias/flam-in-go/pkg/flam/ratelimit"
+	"github.com/cjdias/flam-in-go/pkg/flam/ratelimit/stores"
+	"github.com/cjdias/flam-in-go/pkg/flam/ratelimit/stores/memory"
 	"github.com/cjdias/flam-in-go/pkg/flam/rest"
 	"github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares"
 	"github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares/apikey"
@@ -265,14 +268,14 @@ func Test_Jwt_Bundle(t *testing.T) {
 		app := testutil.NewApp()
 		testutil.NoError(t, app.Provide(func() flam.IClock { return testutil.NewClock(epoch) }))
 		bag := container.Bag{}
-		for _, b := range []flam.IBundle{config.NewBundle(), rest.NewBundle(), jwt.NewBundle(), apikey.NewBundle(), ratelimit.NewBundle()} {
+		for _, b := range []flam.IBundle{config.NewBundle(), rest.NewBundle(), jwt.NewBundle(), apikey.NewBundle(), ratelimit.NewBundle(), memory.NewBundle()} {
 			if configurable, ok := b.(flam.IConfigurableBundle); ok {
 				testutil.NoError(t, configurable.Config(bag))
 			}
 		}
 		testutil.NoError(t, bag.Set(rest.MiddlewareConfigPath+"."+jwt.Id+"."+jwt.ConfigFieldSecret, jwtSecret))
 		testutil.NoError(t, bag.Set(rest.MiddlewareConfigPath+"."+apikey.Id+"."+apikey.ConfigFieldKeys, []any{"key"}))
-		for _, b := range []flam.IBundle{config.NewBundle(), rest.NewBundle(), middlewares.NewBundle()} {
+		for _, b := range []flam.IBundle{config.NewBundle(), rest.NewBundle(), middlewares.NewBundle(), flamratelimit.NewBundle(), stores.NewBundle()} {
 			testutil.NoError(t, app.RegisterBundle(b))
 		}
 		testutil.NoError(t, app.Invoke(func(c flam.IConfig) error { return c.AddDefaults(bag) }))

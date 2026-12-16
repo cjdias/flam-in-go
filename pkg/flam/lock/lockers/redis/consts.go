@@ -37,7 +37,9 @@ const (
 )
 
 // FenceSuffix is the suffix of the Redis key holding the fence of a lock,
-// after the key of the lock.
+// after the key of the lock. A key ending with it is invalid, its lock
+// failing with [github.com/cjdias/flam-in-go/pkg/flam/lock.ErrInvalidKey],
+// so that the key of a lock never is the key of the fence of another.
 const FenceSuffix = ":fence"
 
 // Context fields of the [*flam.Error] values returned by the creator,

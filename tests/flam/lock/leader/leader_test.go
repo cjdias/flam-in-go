@@ -130,6 +130,87 @@ func fence(t *testing.T, ctx context.Context) int64 {
 	return f
 }
 
+// acquired is the answer of a gatedLocker to an Acquire call.
+type acquired struct {
+	lock flam.ILock
+	err  error
+}
+
+// gatedLocker is a flam.ILocker whose Acquire calls wait for the test to
+// answer them, through its answers channel, or for their context to be
+// done.
+type gatedLocker struct {
+	flam.ILocker // nil, its other methods not being called
+	answers      chan acquired
+}
+
+func newGatedLocker() *gatedLocker {
+	return &gatedLocker{answers: make(chan acquired)}
+}
+
+func (l *gatedLocker) Acquire(ctx context.Context, _ string, _ time.Duration) (flam.ILock, error) {
+	select {
+	case a := <-l.answers:
+		return a.lock, a.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// answer answers the next Acquire call, failing the test after 5s.
+func (l *gatedLocker) answer(t *testing.T, a acquired) {
+	t.Helper()
+	select {
+	case l.answers <- a:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the process did not acquire")
+	}
+}
+
+// waiting fails the test when the process calls Acquire, as it should be
+// waiting on a timer of the clock, held as its only timer.
+func (l *gatedLocker) waiting(t *testing.T, clock *testutil.Clock) {
+	t.Helper()
+	testutil.Equal(t, "Timers()", clock.Timers(), 1)
+	select {
+	case l.answers <- acquired{err: errBoom}:
+		t.Fatal("the process acquires before its backoff elapsed")
+	default:
+	}
+}
+
+// heldLock is a flam.ILock never lost, held with the fence 1.
+type heldLock struct {
+	lost chan struct{}
+}
+
+func newHeldLock() *heldLock                                     { return &heldLock{lost: make(chan struct{})} }
+func (h *heldLock) Key() string                                  { return "leader" }
+func (h *heldLock) Token() string                                { return "token" }
+func (h *heldLock) Fence() int64                                 { return 1 }
+func (h *heldLock) Refresh(context.Context, time.Duration) error { return nil }
+func (h *heldLock) Release(context.Context) error                { return nil }
+func (h *heldLock) Lost() <-chan struct{}                        { return h.lost }
+
+// logEntry is an entry signalled to a recordingLogger.
+type logEntry struct {
+	level   flam.LogLevel
+	channel string
+	message string
+	ctx     []flam.IBag
+}
+
+// recordingLogger is a flam.ILogger recording the entries signalled to
+// it.
+type recordingLogger struct {
+	flam.ILogger // nil, its other methods not being called
+	entries      chan logEntry
+}
+
+func (l *recordingLogger) Signal(level flam.LogLevel, channel, message string, ctx ...flam.IBag) {
+	l.entries <- logEntry{level: level, channel: channel, message: message, ctx: ctx}
+}
+
 // processErr returns the context of the errors of the process "p".
 var processErr = map[string]any{leader.ErrorFieldID: "p", leader.ErrorFieldKey: "leader"}
 
@@ -137,6 +218,14 @@ func Test_Declarations(t *testing.T) {
 	t.Run("should declare the error fields", func(t *testing.T) {
 		testutil.Equal(t, "ErrorFieldID", leader.ErrorFieldID, "id")
 		testutil.Equal(t, "ErrorFieldKey", leader.ErrorFieldKey, "key")
+		testutil.Equal(t, "ErrorFieldOption", leader.ErrorFieldOption, "option")
+	})
+
+	t.Run("should declare the log channel, fields and backoff defaults", func(t *testing.T) {
+		testutil.Equal(t, "LogChannel", leader.LogChannel, "flam.lock.leader")
+		testutil.Equal(t, "LogFieldAttempt", leader.LogFieldAttempt, "attempt")
+		testutil.Equal(t, "DefaultBackoff", leader.DefaultBackoff, 100*time.Millisecond)
+		testutil.Equal(t, "DefaultMaxBackoff", leader.DefaultMaxBackoff, 10*time.Second)
 	})
 
 	t.Run("should declare the sentinels with their messages", func(t *testing.T) {
@@ -149,6 +238,7 @@ func Test_Declarations(t *testing.T) {
 			{leader.ErrInvalidKey, "invalid leader key"},
 			{leader.ErrInvalidTTL, "invalid leader ttl"},
 			{leader.ErrRunning, "leader process running"},
+			{leader.ErrInvalidOption, "invalid leader option"},
 		} {
 			testutil.Equal(t, "sentinel", c.sentinel.Error(), c.text)
 		}
@@ -181,6 +271,38 @@ func Test_NewProcess(t *testing.T) {
 				}
 			})
 		}
+	})
+
+	t.Run("should fail with an invalid option", func(t *testing.T) {
+		l, _ := newLocker(t, true)
+		var clock *testutil.Clock
+		var logger *recordingLogger
+		for _, c := range []struct {
+			name   string
+			opt    leader.ProcessOption
+			option string
+		}{
+			{"nil clock", leader.WithClock(clock), "clock"},
+			{"nil logger", leader.WithLogger(logger), "logger"},
+			{"zero backoff", leader.WithBackoff(0, time.Second), "backoff"},
+			{"maximum under the backoff", leader.WithBackoff(time.Second, time.Second-1), "backoff"},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				p, err := leader.NewProcess("p", l, "leader", ttl, newLeading().run, c.opt)
+				testutil.Error(t, err, leader.ErrInvalidOption, "unable to create leader process: invalid leader option",
+					map[string]any{leader.ErrorFieldID: "p", leader.ErrorFieldKey: "leader", leader.ErrorFieldOption: c.option})
+				if p != nil {
+					t.Errorf("NewProcess() = %v, want nil", p)
+				}
+			})
+		}
+	})
+
+	t.Run("should skip the nil options", func(t *testing.T) {
+		l, _ := newLocker(t, true)
+		p, err := leader.NewProcess("p", l, "leader", ttl, newLeading().run, nil)
+		testutil.NoError(t, err)
+		testutil.Equal(t, "Id()", p.Id(), "p")
 	})
 }
 
@@ -324,7 +446,77 @@ func Test_Process(t *testing.T) {
 		testutil.NoError(t, result(t, done))
 	})
 
-	t.Run("should return the errors of the locker", func(t *testing.T) {
+	t.Run("should campaign again after the errors of the locker with a capped backoff", func(t *testing.T) {
+		l := newGatedLocker()
+		clock := testutil.NewClock(time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC))
+		logger := &recordingLogger{entries: make(chan logEntry, 10)}
+		leading := newLeading()
+		p, err := leader.NewProcess("p", l, "leader", ttl, leading.run,
+			leader.WithClock(clock), leader.WithLogger(logger), leader.WithBackoff(time.Second, 2*time.Second))
+		testutil.NoError(t, err)
+		done := start(context.Background(), p)
+
+		for i, backoff := range []time.Duration{time.Second, 2 * time.Second, 2 * time.Second} {
+			l.answer(t, acquired{err: errBoom})
+			entry := <-logger.entries
+			testutil.Equal(t, "level", entry.level, flam.LogWarning)
+			testutil.Equal(t, "channel", entry.channel, leader.LogChannel)
+			testutil.Equal(t, "message", entry.message, "boom")
+			testutil.Equal(t, "ctx", entry.ctx, []flam.IBag{container.Bag{
+				leader.ErrorFieldID: "p", leader.ErrorFieldKey: "leader", leader.LogFieldAttempt: i + 1,
+			}})
+			waitTimers(t, clock, 1)
+			clock.Advance(backoff - time.Millisecond)
+			l.waiting(t, clock)
+			clock.Advance(time.Millisecond)
+		}
+		l.answer(t, acquired{lock: newHeldLock()})
+		testutil.Equal(t, "fence", fence(t, leading.next(t)), int64(1))
+		testutil.Equal(t, "IsLeader()", p.IsLeader(), true)
+
+		testutil.NoError(t, p.Close())
+		testutil.NoError(t, result(t, done))
+	})
+
+	t.Run("should stop waiting for its backoff once closed", func(t *testing.T) {
+		l := newGatedLocker()
+		clock := testutil.NewClock(time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC))
+		p, err := leader.NewProcess("p", l, "leader", ttl, newLeading().run, leader.WithClock(clock))
+		testutil.NoError(t, err)
+		done := start(context.Background(), p)
+		l.answer(t, acquired{err: errBoom})
+		waitTimers(t, clock, 1)
+		testutil.NoError(t, p.Close())
+		testutil.NoError(t, result(t, done))
+		testutil.Equal(t, "IsRunning()", p.IsRunning(), false)
+	})
+
+	t.Run("should wait for its backoff once the function gave the leadership up", func(t *testing.T) {
+		l := newGatedLocker()
+		clock := testutil.NewClock(time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC))
+		runs := make(chan struct{}, 10)
+		p, err := leader.NewProcess("p", l, "leader", ttl, func(context.Context) error {
+			runs <- struct{}{}
+			return nil
+		}, leader.WithClock(clock), leader.WithBackoff(time.Second, 2*time.Second))
+		testutil.NoError(t, err)
+		done := start(context.Background(), p)
+
+		for range 2 { // the base backoff, not doubled, every time
+			l.answer(t, acquired{lock: newHeldLock()})
+			<-runs
+			waitTimers(t, clock, 1)
+			clock.Advance(time.Second - time.Millisecond)
+			l.waiting(t, clock)
+			clock.Advance(time.Millisecond)
+		}
+		l.answer(t, acquired{lock: newHeldLock()})
+		<-runs
+		testutil.NoError(t, p.Close())
+		testutil.NoError(t, result(t, done))
+	})
+
+	t.Run("should return the error of a closed locker", func(t *testing.T) {
 		l, _ := newLocker(t, true)
 		testutil.NoError(t, l.Close())
 		p := newProcess(t, "p", l, newLeading().run)

@@ -44,6 +44,10 @@
 // the body it logs is readable, and after the etag middleware of
 // [github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares/etag], so that
 // the compressed and uncompressed responses have different entity tags.
+// A strong entity tag set by the handler, or by a middleware listed after
+// this one, is weakened, prefixed by "W/", when the response is
+// compressed, as a strong tag stands for a single representation (RFC
+// 9110 8.8.3), the weak comparison of If-None-Match still matching it.
 //
 // The middleware passes the requests of a streaming endpoint, one whose
 // [github.com/cjdias/flam-in-go/pkg/flam.RestEndpoint] Streaming field is

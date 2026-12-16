@@ -25,7 +25,12 @@
 //     claim_idle field, a claim_idle of 0 leaving it pending for good. A
 //     subscription without the consumer field reads as a consumer of its
 //     own, deleted from the group with XGROUP DELCONSUMER when it ends,
-//     unless it holds pending entries, kept for them to be claimed.
+//     unless it holds pending entries, kept for them to be claimed. Such a
+//     consumer left behind, as by a process that stopped, is deleted by a
+//     subscription of the broker claiming entries, which checks the
+//     consumers of its group with XINFO CONSUMERS at most once per
+//     claim_idle, once it holds no pending entry and is idle for
+//     claim_idle, so that the consumers do not pile up at each restart.
 //
 // A subscription reads its messages in a goroutine of its own, calling
 // its handler one message at a time. In the streams mode, its reads wait

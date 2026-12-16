@@ -112,6 +112,28 @@ func Test_Queue_Enqueue(t *testing.T) {
 		testutil.Equal(t, "other key", other == first, false)
 	})
 
+	t.Run("should return the id of the stored job of a key whatever the insert reports", func(t *testing.T) {
+		e := newEnv(t, options{queue: container.Bag{}})
+		q := e.queue(t)
+		first := enqueue(t, q, "mail", 1, jobs.WithKey("user-7"))
+
+		// as MySQL with clientFoundRows does, the ignored insert reports a
+		// row affected, of an id of no job of the queue
+		err := e.conn.Gorm().Callback().Create().After("gorm:create").Register("found_rows", func(db *gorm.DB) {
+			if db.Statement.Table == jobs.Table && db.RowsAffected == 0 {
+				db.RowsAffected = 1
+				db.Statement.SetColumn("ID", uint64(999))
+			}
+		})
+		testutil.NoError(t, err)
+		testutil.Equal(t, "again", enqueue(t, q, "mail", 2, jobs.WithKey("user-7")), first)
+		testutil.NoError(t, e.conn.Transaction(func(tx *gorm.DB) error {
+			testutil.Equal(t, "again with a transaction", enqueue(t, q, "mail", 3, jobs.WithKey("user-7"), jobs.WithTx(tx)), first)
+			return nil
+		}))
+		testutil.Equal(t, "rows", e.rows(t), int64(1))
+	})
+
 	t.Run("should store the job with the transaction", func(t *testing.T) {
 		e := newEnv(t, options{queue: container.Bag{}})
 		q := e.queue(t)

@@ -26,6 +26,11 @@
 //     one consumer of each group: a failed message is delivered again, so
 //     that the handlers must be idempotent.
 //
+// A handler error wrapping [ErrDecode], as returned by [SubscribeJSON] for
+// a payload it cannot decode, is the exception: delivering the message
+// again would fail again, so that every driver acknowledges it, counting
+// it as [ResultDropped], instead of looping on a poison message.
+//
 // Every broker of the drivers implements
 // [github.com/cjdias/flam-in-go/pkg/flam.IBrokerBroadcaster], telling
 // whether every subscription receives every message: Redis Pub/Sub, and
@@ -36,7 +41,8 @@
 // [PublishJSON] and [SubscribeJSON] carry typed values as JSON, and
 // [NewProcess] runs a subscription as a process of the kennel of
 // [github.com/cjdias/flam-in-go/pkg/flam/watchdog], so that a long-lived
-// consumer starts and stops with the application. [NewMessage] makes the
+// consumer starts and stops with the application, subscribing again,
+// after a growing wait, whenever its subscription fails. [NewMessage] makes the
 // messages of the drivers, and of the tests of the handlers.
 //
 // The brokers of every driver trace and measure their messages, unless

@@ -72,6 +72,22 @@ func (s *store) Write(
 	return err
 }
 
+// Create puts the object of the key with the If-None-Match "*" condition,
+// S3 refusing it with a 412 status when an object of the key exists.
+func (s *store) Create(
+	ctx context.Context,
+	key string,
+	data []byte,
+) error {
+	_, err := s.client.PutObject(ctx, &awss3.PutObjectInput{
+		Bucket:      aws.String(s.bucket),
+		Key:         aws.String(key),
+		Body:        bytes.NewReader(data),
+		IfNoneMatch: aws.String("*"),
+	})
+	return storeError(err)
+}
+
 // Delete removes the object of the key, as S3 does not fail for a missing
 // one.
 func (s *store) Delete(
@@ -141,13 +157,20 @@ func (s *store) Close() error {
 
 // storeError returns the error of the SDK, wrapped with fs.ErrNotExist
 // when the storage answered with a 404 status, such as for a missing
-// object.
+// object, and with fs.ErrExist when it answered with a 412 status, the
+// object of a conditional create existing.
 func storeError(
 	err error,
 ) error {
 	var response *awshttp.ResponseError
-	if errors.As(err, &response) && response.HTTPStatusCode() == http.StatusNotFound {
+	if !errors.As(err, &response) {
+		return err
+	}
+	switch response.HTTPStatusCode() {
+	case http.StatusNotFound:
 		return fmt.Errorf("%w: %w", fs.ErrNotExist, err)
+	case http.StatusPreconditionFailed:
+		return fmt.Errorf("%w: %w", fs.ErrExist, err)
 	}
 	return err
 }

@@ -141,6 +141,7 @@ func (m *migrationImpl) Down(
 const (
 	dialectMySQL    = "mysql"
 	dialectPostgres = "postgres"
+	dialectSQLite   = "sqlite"
 )
 
 // renderFile returns the content of the migration file at path, a

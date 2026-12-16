@@ -3,6 +3,7 @@ package compress
 import (
 	"io"
 	"net/http"
+	"strings"
 )
 
 // writer is the [http.ResponseWriter] given to the handler by a compress
@@ -163,7 +164,10 @@ func (w *writer) decide(
 }
 
 // start writes the status, along with the headers of the compressed
-// response when compressing it, then the body buffered.
+// response when compressing it, its strong entity tag, set by the handler
+// or a middleware listed after this one, weakened, as the compressed and
+// uncompressed representations would otherwise share it (RFC 9110
+// 8.8.3), then the body buffered.
 func (w *writer) start(
 	compress bool,
 ) error {
@@ -174,6 +178,9 @@ func (w *writer) start(
 		header.Del("Content-Length")
 		header.Del("Accept-Ranges")
 		header.Set("Content-Encoding", w.encoding)
+		if etag := header.Get("ETag"); etag != "" && !strings.HasPrefix(etag, "W/") {
+			header.Set("ETag", "W/"+etag)
+		}
 		w.zw = w.m.pools[w.encoding].Get().(compressor)
 		w.zw.Reset(w.ResponseWriter)
 		w.state = writerCompressed

@@ -183,6 +183,30 @@ func Test_Compress(t *testing.T) {
 		}
 	})
 
+	t.Run("should weaken the strong entity tag of a compressed response", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			accept string
+			etag   string
+			want   string
+		}{
+			{"strong when compressed", "gzip", `"abc"`, `W/"abc"`},
+			{"weak when compressed", "gzip", `W/"abc"`, `W/"abc"`},
+			{"strong when not compressed", "", `"abc"`, `"abc"`},
+		} {
+			t.Run("should handle a "+tc.name, func(t *testing.T) {
+				m := newCompress(t, container.Bag{})
+				rec := httptest.NewRecorder()
+				serveCompress(m, rec, http.MethodGet, tc.accept, func(w http.ResponseWriter, req *http.Request) {
+					w.Header().Set("ETag", tc.etag)
+					writeJSON(compressBody)(w, req)
+				})
+				testutil.Equal(t, "ETag", rec.Header().Get("ETag"), tc.want)
+				testutil.Equal(t, "body", decompress(t, rec), compressBody)
+			})
+		}
+	})
+
 	t.Run("should negotiate the encoding", func(t *testing.T) {
 		for _, tc := range []struct {
 			name      string

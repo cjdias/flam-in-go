@@ -3,7 +3,6 @@ package envelope
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -41,9 +40,11 @@ type Error struct {
 //
 // The message of the error is stored at [ContextFieldMessage], then the
 // context of the first [flam.Error] in its chain is merged in, then the
-// given maps, in order, the later values replacing the earlier ones. As the
-// context is sent in the response, the error should not carry details meant
-// to stay internal. A nil error leaves the message out.
+// given maps, in order, the later values replacing the earlier ones. The
+// values are deep copies, so that changing the maps, slices and bags given,
+// at any depth, changes no context. As the context is sent in the
+// response, the error should not carry details meant to stay internal. A
+// nil error leaves the message out.
 func NewError(
 	status int,
 	e error,
@@ -59,12 +60,12 @@ func NewError(
 
 		var flamErr *flam.Error
 		if errors.As(e, &flamErr) {
-			maps.Copy(err.Context, flamErr.Context())
+			errorCopy(err.Context, flamErr.Context())
 		}
 	}
 
 	for _, c := range ctx {
-		maps.Copy(err.Context, c)
+		errorCopy(err.Context, c)
 	}
 
 	return err
@@ -129,16 +130,16 @@ func (e Error) WithErrorId(
 }
 
 // WithContext returns a copy of the envelope error with the given context
-// entry set.
+// entry set. The context of the copy, the value set included, is a deep
+// copy, so that it shares no map, slice or bag, at any depth, with the
+// original or the caller.
 func (e Error) WithContext(
 	key string,
 	val any,
 ) Error {
-	// the context is a map, so the copy would otherwise share it with the
-	// original
 	context := make(container.Bag, len(e.Context)+1)
-	maps.Copy(context, e.Context)
-	context[key] = val
+	errorCopy(context, e.Context)
+	context[key] = value.Copy(val)
 	e.Context = context
 	return e
 }
@@ -164,4 +165,15 @@ func (e Error) compose() Error {
 	}
 	e.Id = strings.Join(parts, ".")
 	return e
+}
+
+// errorCopy sets in dst a deep copy of each value of src, as value.Copy
+// makes it, replacing the values of the same keys.
+func errorCopy[M ~map[string]any](
+	dst container.Bag,
+	src M,
+) {
+	for key, val := range src {
+		dst[key] = value.Copy(val)
+	}
 }

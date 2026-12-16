@@ -174,7 +174,7 @@ func assertPropagated(t *testing.T, tel *telemetry, b flam.IBroker, topic, subsc
 	testutil.Equal(t, "producer scope", producer.InstrumentationScope().Name, broker.ScopeName)
 	testutil.Equal(t, "producer status", producer.Status().Code, codes.Unset)
 	pa := attrs(producer)
-	testutil.Equal(t, "producer system", pa["messaging.system"].AsString(), system)
+	testutil.Equal(t, "producer system", pa["messaging.system.name"].AsString(), system)
 	testutil.Equal(t, "producer destination", pa["messaging.destination.name"].AsString(), topic)
 	testutil.Equal(t, "producer operation type", pa["messaging.operation.type"].AsString(), "send")
 	testutil.Equal(t, "producer operation", pa["messaging.operation.name"].AsString(), "publish")
@@ -185,7 +185,7 @@ func assertPropagated(t *testing.T, tel *telemetry, b flam.IBroker, topic, subsc
 	testutil.Equal(t, "handler span", got.span, consumer.SpanContext())
 	testutil.Equal(t, "consumer status", consumer.Status().Code, codes.Unset)
 	ca := attrs(consumer)
-	testutil.Equal(t, "consumer system", ca["messaging.system"].AsString(), system)
+	testutil.Equal(t, "consumer system", ca["messaging.system.name"].AsString(), system)
 	testutil.Equal(t, "consumer destination", ca["messaging.destination.name"].AsString(), topic)
 	testutil.Equal(t, "consumer operation type", ca["messaging.operation.type"].AsString(), "process")
 	testutil.Equal(t, "consumer operation", ca["messaging.operation.name"].AsString(), "process")
@@ -332,6 +332,37 @@ flam_broker_messages_processed_total{broker="main",result="success",topic="order
 		count, err := promtestutil.GatherAndCount(tel.registry, "flam_broker_message_process_duration_seconds")
 		testutil.NoError(t, err)
 		testutil.Equal(t, "duration series", count, 3)
+	})
+
+	t.Run("should commit and count as dropped the messages that cannot be decoded", func(t *testing.T) {
+		tel := newTelemetry()
+		k := newFakeKafka()
+		b := mustCreate(t, brokerkafka.Driver, container.Bag{brokerkafka.ConfigFieldRetryBackoff: "1ms"}, nil, tel.setup, func(a *testutil.App) {
+			testutil.NoError(t, a.Provide(func() flam.IBrokerKafkaClient { return k }))
+		})
+		values := make(chan int, 10)
+		sub, err := broker.SubscribeJSON(context.Background(), b, "orders", func(_ context.Context, _ flam.IBrokerMessage, value int) error {
+			values <- value
+			return nil
+		})
+		testutil.NoError(t, err)
+		defer func() { _ = sub.Close() }()
+		k.reader(0).messages <- kafkago.Message{Topic: "orders", Partition: 1, Offset: 7, Value: []byte("{")}
+		k.reader(0).messages <- kafkago.Message{Topic: "orders", Partition: 1, Offset: 8, Value: []byte("42")}
+		select {
+		case value := <-values:
+			testutil.Equal(t, "value", value, 42)
+		case <-time.After(timeout):
+			t.Fatal("the message after the poison one was not handled")
+		}
+		testutil.Eventually(t, "the commits", timeout, func() bool { return len(k.reader(0).committed()) == 2 })
+		spans := named(tel.spans(t, 2), "process orders")
+		a := attrs(spans[0])
+		testutil.Equal(t, "error type", a["error.type"].AsString(), broker.ResultDropped)
+		testutil.Equal(t, "status", spans[0].Status().Code, codes.Error)
+		tel.metrics(t, processedHeader+`flam_broker_messages_processed_total{broker="main",result="dropped",topic="orders"} 1
+flam_broker_messages_processed_total{broker="main",result="success",topic="orders"} 1
+`, "flam_broker_messages_processed_total")
 	})
 
 	t.Run("should record the failure to publish", func(t *testing.T) {

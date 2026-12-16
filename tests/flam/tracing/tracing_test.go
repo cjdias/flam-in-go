@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/dig"
@@ -225,13 +226,42 @@ func Test_Bundle(t *testing.T) {
 
 func Test_Provider(t *testing.T) {
 	t.Run("should sample every trace, following the parent, by default", func(t *testing.T) {
-		app, creator := newApp(t, nil)
+		app, creator := newApp(t, map[string]any{tracing.ExportConfigPath: []string{"mem"}})
 		p := sdkProvider(t, app)
 		testutil.Equal(t, "root sampled", spanOf(p, context.Background(), "root").IsSampled(), true)
 		testutil.Equal(t, "child of sampled", spanOf(p, remote(true), "child").IsSampled(), true)
 		testutil.Equal(t, "child of unsampled", spanOf(p, remote(false), "child").IsSampled(), false)
-		testutil.Equal(t, "created", creator.created, 0)
+		testutil.Equal(t, "created", creator.created, 1)
 		testutil.NoError(t, closeApp(app))
+	})
+
+	t.Run("should provide the no-op provider without exporters", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			values map[string]any
+		}{
+			{"export unset", map[string]any{}},
+			{"export empty", map[string]any{tracing.ExportConfigPath: []string{}}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				app, creator := newApp(t, tc.values)
+				p, err := provider(app)
+				testutil.NoError(t, err)
+				testutil.Equal(t, "provider", p, trace.TracerProvider(noop.NewTracerProvider()))
+				_, span := p.Tracer("test").Start(context.Background(), "work")
+				testutil.Equal(t, "recording", span.IsRecording(), false)
+				span.End()
+				testutil.Equal(t, "created", creator.created, 0)
+				testutil.NoError(t, closeApp(app))
+			})
+		}
+	})
+
+	t.Run("should validate the configuration without exporters", func(t *testing.T) {
+		app, _ := newApp(t, map[string]any{tracing.SamplerConfigPath: "sometimes"})
+		_, err := provider(app)
+		testutil.Error(t, err, tracing.ErrInvalidField, "unable to create tracer provider: invalid tracing field",
+			map[string]any{tracing.ErrorFieldField: tracing.SamplerConfigPath})
 	})
 
 	t.Run("should export to the exporters, in batches, with the resource", func(t *testing.T) {
@@ -259,6 +289,7 @@ func Test_Provider(t *testing.T) {
 		names, shutdowns := mem.exported()
 		testutil.Equal(t, "exported", names, []string{"work"})
 		testutil.Equal(t, "shutdowns", shutdowns, 1)
+		testutil.Equal(t, "schema URL", mem.last(t).Resource().SchemaURL(), semconv.SchemaURL)
 		attrs := attributes(mem.last(t))
 		for _, tc := range []struct {
 			key  attribute.Key
@@ -326,6 +357,7 @@ func Test_Provider(t *testing.T) {
 			{"ratio 1, parent based", map[string]any{tracing.SamplerConfigPath: tracing.SamplerRatio, tracing.SamplerRatioConfigPath: 1}, true, true},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				tc.values[tracing.ExportConfigPath] = []string{"mem"}
 				app, _ := newApp(t, tc.values)
 				p := sdkProvider(t, app)
 				testutil.Equal(t, "root sampled", spanOf(p, context.Background(), "root").IsSampled(), tc.root)

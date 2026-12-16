@@ -110,9 +110,11 @@ const (
 	ConfigFieldConcurrency = "concurrency"
 
 	// ConfigFieldLease is the field holding the time a worker holds a job
-	// it claimed, a positive duration: once elapsed, the job is taken as
-	// crashed and claimed again, so that it must exceed the longest run of
-	// a job.
+	// it claimed, a positive duration: the worker renews it every third of
+	// it while the handler of the job runs, so that a job may run longer,
+	// and once elapsed without renewal, as when the worker crashed, the
+	// job is claimed again. It bounds the time a crashed job waits to run
+	// again, and must exceed the delay a renewal may take.
 	ConfigFieldLease = "lease"
 
 	// ConfigFieldBackoff is the field holding the delay before the first
@@ -164,13 +166,19 @@ const (
 
 // Values of the [ConfigFieldLocking] field.
 const (
-	// LockingAuto claims with [LockingSkipLocked] on PostgreSQL and MySQL,
-	// and with [LockingNone] on the other databases, such as SQLite.
+	// LockingAuto claims with [LockingSkipLocked] on PostgreSQL, and on
+	// the MySQL servers supporting it, MySQL 8.0.1 or later and MariaDB
+	// 10.6 or later, as told by the version the queue reads once when
+	// created, and with [LockingNone] on the other databases, such as
+	// SQLite, older MySQL or MariaDB servers, or a server whose version
+	// cannot be read.
 	LockingAuto = "auto"
 
 	// LockingSkipLocked selects the job to claim with
 	// "FOR UPDATE SKIP LOCKED", in the transaction claiming it, so that
-	// concurrent workers select different jobs.
+	// concurrent workers select different jobs. The database must support
+	// it, as MySQL before 8.0.1 and MariaDB before 10.6 do not, failing
+	// every claim.
 	LockingSkipLocked = "skip_locked"
 
 	// LockingNone selects the job to claim without lock, the claim being a

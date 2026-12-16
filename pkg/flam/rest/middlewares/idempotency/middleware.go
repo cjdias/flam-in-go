@@ -2,14 +2,18 @@ package idempotency
 
 import (
 	"bytes"
+	"compress/flate"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -97,7 +101,6 @@ func (m *middleware) Wrap(
 			middlewareFail(w, req, http.StatusConflict, ErrInFlight)
 			return
 		}
-		defer m.release(id)
 		m.serve(w, req, next, id, hash)
 	})
 }
@@ -105,9 +108,16 @@ func (m *middleware) Wrap(
 // serve replays the response stored under the id, or answers with an
 // envelope when the request stored is still in flight, or of another
 // body, or else serves the request through next, under the marker of the
-// requests in flight, storing its response unless of a 5xx status or
-// longer than the maximum body size, the marker being removed then, as
-// when next panics, so that the request can be made again.
+// requests in flight, storing its response unless of a 5xx status, longer
+// than the maximum body size, or answered while its handler runs on, the
+// marker being removed then, as when next panics, so that the request can
+// be made again. The id, acquired by the caller, is released once the
+// request is served, or, when a middleware listed after this one, such as
+// the timeout middleware, reports by
+// [github.com/cjdias/flam-in-go/pkg/flam/rest.Detach] that the handler
+// runs on once the request is answered, only once the handler ends, the
+// marker being removed then too, so that a retry never runs the handler
+// alongside it.
 func (m *middleware) serve(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -116,6 +126,26 @@ func (m *middleware) serve(
 	hash string,
 ) {
 	ctx := req.Context()
+	marked, kept := false, false
+	var running <-chan struct{}
+	defer func() {
+		end := func() {
+			if marked && !kept {
+				// the cache is updated even once the client went away
+				_ = m.cache.Del(context.WithoutCancel(ctx), &record{Id: id})
+			}
+			m.release(id)
+		}
+		if running == nil {
+			end()
+			return
+		}
+		go func() {
+			<-running
+			end()
+		}()
+	}()
+
 	stored := &record{Id: id}
 	found, err := m.cache.Get(ctx, stored)
 	if err != nil {
@@ -129,7 +159,7 @@ func (m *middleware) serve(
 		case stored.Pending:
 			middlewareFail(w, req, http.StatusConflict, ErrInFlight)
 		default:
-			middlewareReplay(w, stored)
+			middlewareReplay(w, req, stored)
 		}
 		return
 	}
@@ -137,17 +167,17 @@ func (m *middleware) serve(
 		middlewareFail(w, req, http.StatusServiceUnavailable, ErrCache)
 		return
 	}
+	marked = true
 
-	// the cache is updated even once the client went away
-	ctx = context.WithoutCancel(ctx)
-	kept := false
-	defer func() {
-		if !kept {
-			_ = m.cache.Del(ctx, &record{Id: id})
-		}
-	}()
+	tracked, detached := rest.TrackDetached(ctx)
 	rw := &writer{IRestResponseWriter: rest.NewResponseWriter(w), max: m.maxBodySize}
-	next.ServeHTTP(rw, req)
+	next.ServeHTTP(rw, req.WithContext(tracked))
+	if running = detached(); running != nil {
+		// answered while the handler runs on, by a timeout: its outcome
+		// is unknown, the marker locking the key until the handler ends
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
 	if status := rw.Status(); status < 500 && !rw.truncated {
 		kept = m.cache.SetEphemeral(ctx, m.ttl, &record{
 			Id:     id,
@@ -237,17 +267,31 @@ func middlewareHash(
 }
 
 // middlewareReplay writes the response stored, along with the
-// ReplayedHeader header.
+// ReplayedHeader header, its body decoded, without its Content-Encoding
+// header, when compressed by gzip or deflate, as the compress middleware
+// listed after this one does, in an encoding the request does not accept,
+// so that a retry never gets a body it cannot read.
 func middlewareReplay(
 	w http.ResponseWriter,
+	req *http.Request,
 	stored *record,
 ) {
 	header := w.Header()
 	maps.Copy(header, stored.Header)
+	body := stored.Body
+	if encoding := strings.ToLower(strings.TrimSpace(header.Get("Content-Encoding"))); encoding != "" &&
+		len(header.Values("Content-Encoding")) == 1 &&
+		!middlewareAccepts(req.Header.Values("Accept-Encoding"), encoding) {
+		if decoded, ok := middlewareDecode(encoding, body); ok {
+			header.Del("Content-Encoding")
+			header.Del("Content-Length")
+			body = decoded
+		}
+	}
 	header.Set(ReplayedHeader, "true")
 	w.WriteHeader(stored.Status)
-	if len(stored.Body) > 0 {
-		_, _ = w.Write(stored.Body)
+	if len(body) > 0 {
+		_, _ = w.Write(body)
 	}
 }
 
@@ -267,3 +311,88 @@ func middlewareFail(
 // body stored, such as one compressed by a middleware listed after this
 // one, which would not be read back without them.
 var middlewareRepresentationHeaders = []string{"Content-Encoding", "Vary"}
+
+// middlewareAccepts reports whether the values of the Accept-Encoding
+// header of a request accept the encoding, by its own entry, or else by
+// the one of "*", of a quality above 0, "x-gzip" standing for "gzip". A
+// request without the header accepts none, as the compress middleware
+// then compresses nothing.
+func middlewareAccepts(
+	values []string,
+	encoding string,
+) bool {
+	if encoding == "x-gzip" {
+		encoding = "gzip"
+	}
+	quality, anyQuality, found, anyFound := 0.0, 0.0, false, false
+	for _, value := range values {
+		for part := range strings.SplitSeq(value, ",") {
+			name, params, _ := strings.Cut(part, ";")
+			name = strings.ToLower(strings.TrimSpace(name))
+			if name == "x-gzip" {
+				name = "gzip"
+			}
+			switch name {
+			case encoding:
+				quality, found = middlewareQuality(params), true
+			case "*":
+				anyQuality, anyFound = middlewareQuality(params), true
+			}
+		}
+	}
+	switch {
+	case found:
+		return quality > 0
+	case anyFound:
+		return anyQuality > 0
+	default:
+		return false
+	}
+}
+
+// middlewareQuality returns the quality of the parameters of an
+// Accept-Encoding entry, 1 without q parameter, and 0 for an invalid one,
+// out of the 0 to 1 range.
+func middlewareQuality(
+	params string,
+) float64 {
+	for param := range strings.SplitSeq(params, ";") {
+		key, value, _ := strings.Cut(param, "=")
+		if !strings.EqualFold(strings.TrimSpace(key), "q") {
+			continue
+		}
+		quality, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+		if err != nil || math.IsNaN(quality) || quality < 0 || quality > 1 {
+			return 0
+		}
+		return quality
+	}
+	return 1
+}
+
+// middlewareDecode returns the body decoded from the encoding, gzip,
+// x-gzip or deflate, as the compress middleware writes them, and whether
+// it could be, failing for any other encoding.
+func middlewareDecode(
+	encoding string,
+	body []byte,
+) ([]byte, bool) {
+	var r io.Reader
+	switch encoding {
+	case "gzip", "x-gzip":
+		zr, err := gzip.NewReader(bytes.NewReader(body))
+		if err != nil {
+			return nil, false
+		}
+		r = zr
+	case "deflate":
+		r = flate.NewReader(bytes.NewReader(body))
+	default:
+		return nil, false
+	}
+	decoded, err := io.ReadAll(r)
+	if err != nil {
+		return nil, false
+	}
+	return decoded, true
+}

@@ -202,7 +202,7 @@ func (c *creator) read(
 	if cfg.maxHeaderBytes, ok = c.field(bag, ConfigFieldMaxHeaderBytes, DefaultMaxHeaderBytesConfigPath, defaultMaxHeaderBytes).(int); !ok || cfg.maxHeaderBytes <= 0 {
 		return nil, invalid(ConfigFieldMaxHeaderBytes)
 	}
-	if cfg.shutdownTimeout, ok = settings.Duration(c.field(bag, ConfigFieldShutdownTimeout, DefaultShutdownTimeoutConfigPath, defaultShutdownTimeout)); !ok {
+	if cfg.shutdownTimeout, ok = settings.Duration(c.field(bag, ConfigFieldShutdownTimeout, DefaultShutdownTimeoutConfigPath, defaultShutdownTimeout)); !ok || cfg.shutdownTimeout == 0 {
 		return nil, invalid(ConfigFieldShutdownTimeout)
 	}
 	return cfg, nil

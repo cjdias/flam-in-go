@@ -1,5 +1,9 @@
 package broker
 
+import (
+	"time"
+)
+
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.broker"
 
@@ -119,7 +123,8 @@ const (
 	LabelTopic = "topic"
 
 	// LabelResult holds the result of the publication or of the handling
-	// of a message: [ResultSuccess], [ResultError] or [ResultPanic].
+	// of a message: [ResultSuccess], [ResultError], [ResultPanic] or
+	// [ResultDropped].
 	LabelResult = "result"
 )
 
@@ -136,6 +141,12 @@ const (
 
 	// ResultPanic is the result of a message whose handler panicked.
 	ResultPanic = "panic"
+
+	// ResultDropped is the result of a message whose handler returned an
+	// error wrapping [ErrDecode], as [SubscribeJSON] does for a payload it
+	// cannot decode, which the drivers acknowledge instead of delivering
+	// it again, as it would fail again.
+	ResultDropped = "dropped"
 )
 
 // Context fields of the [*flam.Error] values returned by the broker
@@ -158,4 +169,41 @@ const (
 	// ErrorFieldStack holds the stack trace of the goroutine of a handler
 	// when it panicked, as a string.
 	ErrorFieldStack = "stack"
+)
+
+// Logging of the processes of [NewProcess].
+const (
+	// LogChannel is the channel of the entries a process signals to the
+	// logger of [WithLogger] when a subscription fails.
+	LogChannel = bundleId
+
+	// ContextFieldID holds the id of the process.
+	ContextFieldID = "id"
+
+	// ContextFieldTopic holds the topic of the process.
+	ContextFieldTopic = "topic"
+
+	// ContextFieldError holds the error of the failed subscription, as
+	// text.
+	ContextFieldError = "error"
+
+	// ContextFieldAttempt holds the number of the failures in a row, from
+	// 1.
+	ContextFieldAttempt = "attempt"
+
+	// ContextFieldDelay holds the wait before subscribing again, as text,
+	// such as "2s".
+	ContextFieldDelay = "delay"
+)
+
+// Waits of a process of [NewProcess] before subscribing again after a
+// failure, unless set by [WithBackoff].
+const (
+	// DefaultProcessBackoff is the wait after a first failure, doubled
+	// after each next one.
+	DefaultProcessBackoff = time.Second
+
+	// DefaultProcessMaxBackoff is the longest wait, also the time a
+	// subscription must run for the wait to come back to the first one.
+	DefaultProcessMaxBackoff = 30 * time.Second
 )

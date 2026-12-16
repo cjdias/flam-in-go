@@ -49,7 +49,7 @@ var (
 	// and Request when the request cannot be sent, or its response cannot
 	// be read, such as when its context is done, its timeout elapses or
 	// the server cannot be reached.
-	ErrRequest = errors.New("unable to do standard client request")
+	ErrRequest = errors.New("standard client request failure")
 )
 
 // newErrInvalidField returns the error wrapping ErrInvalidField with the

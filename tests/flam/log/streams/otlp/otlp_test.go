@@ -1,6 +1,7 @@
 package otlp
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -457,6 +458,48 @@ func Test_Creator(t *testing.T) {
 			"nilBag":   nil,
 			"nested":   []any{nil},
 		})
+	})
+
+	t.Run("should carry the trace and span ids of the context", func(t *testing.T) {
+		const traceHex, spanHex = "0102030405060708090a0b0c0d0e0f10", "0102030405060708"
+		traceID, _ := hex.DecodeString(traceHex)
+		spanID, _ := hex.DecodeString(spanHex)
+		for _, tc := range []struct {
+			name   string
+			values map[string]any
+			ctx    container.Bag
+			trace  []byte
+			span   []byte
+		}{
+			{"default fields", nil,
+				container.Bag{log.ContextFieldTraceId: traceHex, log.ContextFieldSpanId: spanHex}, traceID, spanID},
+			{"configured fields",
+				map[string]any{log.TraceIdFieldConfigPath: "tid", log.SpanIdFieldConfigPath: "sid"},
+				container.Bag{"tid": traceHex, "sid": spanHex, log.ContextFieldTraceId: "ignored"}, traceID, spanID},
+			{"trace id only", nil, container.Bag{log.ContextFieldTraceId: traceHex}, traceID, nil},
+			{"invalid ids", nil,
+				container.Bag{log.ContextFieldTraceId: "zz", log.ContextFieldSpanId: 12}, nil, nil},
+			{"no ids", nil, container.Bag{}, nil, nil},
+			{"fields disabled",
+				map[string]any{log.TraceIdFieldConfigPath: "", log.SpanIdFieldConfigPath: ""},
+				container.Bag{log.ContextFieldTraceId: traceHex, log.ContextFieldSpanId: spanHex}, nil, nil},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				col := newCollector(t)
+				s, err := creator(t, newApp(t, tc.values, otlp.NewBundle())).Create(streamConfig(col.local()))
+				testutil.NoError(t, err)
+				testutil.NoError(t, s.Broadcast(ts, flam.LogInfo, "traced", tc.ctx))
+				testutil.NoError(t, s.Broadcast(ts, flam.LogInfo, "untraced"))
+				testutil.NoError(t, s.Close())
+
+				got, _ := records(col.next())
+				testutil.Equal(t, "records", len(got), 2)
+				testutil.Equal(t, "trace id", got[0].GetTraceId(), tc.trace)
+				testutil.Equal(t, "span id", got[0].GetSpanId(), tc.span)
+				testutil.Equal(t, "next trace id", got[1].GetTraceId(), []byte(nil))
+				testutil.Equal(t, "next span id", got[1].GetSpanId(), []byte(nil))
+			})
+		}
 	})
 
 	t.Run("should take the headers of a map", func(t *testing.T) {

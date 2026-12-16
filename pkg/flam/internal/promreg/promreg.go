@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"runtime"
 	"slices"
 	"sync"
+	"weak"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -48,7 +50,9 @@ func (r *Registration) Done() error {
 
 	for _, collector := range r.registered {
 		r.registerer.Unregister(collector)
-		delete(histogramBuckets, collector)
+		if histogram, ok := collector.(*prometheus.HistogramVec); ok {
+			delete(histogramBuckets, weak.Make(histogram))
+		}
 	}
 	r.registered = nil
 	return r.err
@@ -95,10 +99,10 @@ func RegisterHistogram(
 	case histogram == nil:
 		return nil
 	case created:
-		histogramBuckets[histogram] = buckets
+		remember(histogram, buckets)
 		return histogram
 	}
-	if known, ok := histogramBuckets[histogram]; ok && !slices.Equal(known, buckets) {
+	if known, ok := histogramBuckets[weak.Make(histogram)]; ok && !slices.Equal(known, buckets) {
 		r.err = fmt.Errorf("%w: %v, not %v", ErrBuckets, known, buckets)
 		return nil
 	}
@@ -159,9 +163,31 @@ var (
 	mu sync.Mutex
 
 	// histogramBuckets holds the buckets of the histograms registered by
-	// RegisterHistogram, until unregistered by a failed registration.
-	histogramBuckets = map[prometheus.Collector][]float64{}
+	// RegisterHistogram, by weak pointer, until unregistered by a failed
+	// registration, or reclaimed, along with their registry, so that the
+	// histograms of the registries of the apps gone are not kept.
+	histogramBuckets = map[weak.Pointer[prometheus.HistogramVec]][]float64{}
 )
+
+// remember keeps the buckets of the histogram, while mu is held, until the
+// histogram is reclaimed, when they are forgotten.
+func remember(
+	histogram *prometheus.HistogramVec,
+	buckets []float64,
+) {
+	key := weak.Make(histogram)
+	histogramBuckets[key] = buckets
+	runtime.AddCleanup(histogram, forget, key)
+}
+
+// forget forgets the buckets of the histogram of the key, reclaimed.
+func forget(
+	key weak.Pointer[prometheus.HistogramVec],
+) {
+	mu.Lock()
+	defer mu.Unlock()
+	delete(histogramBuckets, key)
+}
 
 // register registers the metric, while mu is held, returning it and true,
 // or the metric of the same type registered already under the same

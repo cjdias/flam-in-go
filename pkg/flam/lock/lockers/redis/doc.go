@@ -13,7 +13,8 @@
 // released or extended by this one. The acquisition also increments, in
 // the same script, the fence of the key, held by the Redis key of the lock
 // followed by [FenceSuffix], with no expiration, so that the fences keep
-// increasing for as long as the server keeps its data.
+// increasing for as long as the server keeps its data. A key ending with
+// [FenceSuffix] is invalid, as its lock would be the fence of another.
 //
 // A locker reads the time of its waits and of its automatic refreshes, and
 // measures the ttl of its locks, on the

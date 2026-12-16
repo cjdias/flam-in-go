@@ -7,9 +7,11 @@ wired together through a dependency injection container
 
 Every feature is a **bundle** registered on an application. Its resources
 are created by **factories** from the configuration, through **drivers**
-living in their own packages, so a program links only what it registers.
-The interfaces of every feature live in the root package
-[`pkg/flam`](pkg/flam), so code can depend on the contracts alone.
+living in their own packages, so a program links only the drivers it
+registers. The interfaces of every feature live in the root package
+[`pkg/flam`](pkg/flam), so code can depend on the contracts alone; as some
+contracts are written with the types of gorm, go-redis and the MongoDB
+driver, every program importing flam links those libraries.
 
 ```
 go get github.com/cjdias/flam-in-go
@@ -88,7 +90,9 @@ the sources of [`pkg/flam/config`](pkg/flam/config).
 [`app.New`](pkg/flam/app) registers only the core bundles: configuration,
 logging, clock, triggers, disks and pub/sub. [`full.New`](pkg/flam/app/full)
 registers every feature but the commands; register only the bundles you
-need on `app.New` to keep the binary small.
+need on `app.New` to keep the binary small, leaving out the drivers, such
+as the SQL drivers, broker clients and exporters, of the features you do
+not use.
 
 ## Features
 
@@ -104,6 +108,7 @@ need on `app.New` to keep the binary small.
 | Redis | [`redis`](pkg/flam/redis) | standard, mini (miniredis, for tests) |
 | Cache | [`cache`](pkg/flam/cache) | adaptors: redis, memory, invalidating (across instances through a broker); cache-aside `Loader` with single-flight loads |
 | Distributed locks and leader election | [`lock`](pkg/flam/lock) | redis, memory; fencing tokens |
+| Rate limit stores | [`ratelimit`](pkg/flam/ratelimit) | memory, redis, database; token buckets shared across instances |
 | Message brokers | [`broker`](pkg/flam/broker) | redis (pub/sub, streams), NATS (core, JetStream), Kafka; traced and measured |
 | Background jobs and outbox | [`jobs`](pkg/flam/jobs), [`outbox`](pkg/flam/outbox) | database queue with retries and dead letters; transactional outbox relayed to a broker |
 | Translations | [`translator`](pkg/flam/translator) | en, pt, es, fr, de |
@@ -137,7 +142,7 @@ bypass the buffering middlewares.
 | `jwt`, `apikey` | authentication, setting the principal of the request; JWT keys from a JWKS or OIDC discovery |
 | `authz` | scopes and roles required per endpoint |
 | `idempotency` | replays the response of a repeated `Idempotency-Key` |
-| `ratelimit` | token bucket per principal or client IP |
+| `ratelimit` | token bucket per principal or client IP, held in a rate limit store (memory by default, or redis/database to share it across instances) |
 | `bodylimit` | caps the size of the request bodies |
 | `timeout` | answers a 503 when a handler runs too long |
 | `tracing`, `metrics` | OpenTelemetry spans and Prometheus metrics |

@@ -5,7 +5,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	sdkresource "go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/dig"
@@ -50,10 +50,13 @@ type providerArgs struct {
 }
 
 // newProvider returns the no-op tracer provider when the tracing is
-// disabled, or else the OpenTelemetry SDK tracer provider of the sampler
-// and the resource of the configuration, sending its spans to the
-// exporters of ExportConfigPath, taken from the exporter factory, in
-// batches or one at a time. The exporters are all taken before the
+// disabled, or when ExportConfigPath lists no exporter, as the spans of
+// an SDK provider would then be recorded and discarded, or else the
+// OpenTelemetry SDK tracer provider of the sampler and the resource of
+// the configuration, sending its spans to the exporters of
+// ExportConfigPath, taken from the exporter factory, in batches or one at
+// a time. The configuration of the enabled tracing is validated whole,
+// even when no exporter is listed. The exporters are all taken before the
 // provider is created, so that a failure leaves no span processor
 // running.
 func newProvider(
@@ -83,6 +86,9 @@ func newProvider(
 	ids, ok := settings.Strings(config.Get(ExportConfigPath))
 	if !ok {
 		return nil, newErrInvalidField(providerNewMessage, ExportConfigPath)
+	}
+	if len(ids) == 0 {
+		return noop.NewTracerProvider(), nil
 	}
 	exporters := make([]flam.ITracingExporter, 0, len(ids))
 	for _, id := range ids {
@@ -159,7 +165,9 @@ func providerRatio(
 
 // providerResource returns the default resource of OpenTelemetry, merged
 // with the attributes of the configuration, the service name and version
-// taking precedence over the ones of the bag of ResourceConfigPath.
+// taking precedence over the ones of the bag of ResourceConfigPath, of
+// the schema URL of the semantic conventions of the SDK. It fails when
+// the resources cannot be merged, such as on a schema URL conflict.
 func providerResource(
 	config flam.IConfig,
 ) (*sdkresource.Resource, error) {
@@ -187,12 +195,16 @@ func providerResource(
 		}
 	}
 
-	// both resources are of the schema of the SDK, so that the merge,
-	// failing only on a schema conflict, cannot fail
-	resource, _ := sdkresource.Merge(
+	// the semconv package is of the version the SDK uses for the default
+	// resource, so that the merge, failing only on a schema conflict,
+	// keeps the schema URL rather than failing
+	resource, err := sdkresource.Merge(
 		sdkresource.Default(),
 		sdkresource.NewWithAttributes(semconv.SchemaURL, attributes...),
 	)
+	if err != nil {
+		return nil, newErrResource(providerNewMessage, err)
+	}
 	return resource, nil
 }
 

@@ -117,6 +117,17 @@ func ExistsOther[T any](
 // and its timestamps, in a transaction of its own, or in a savepoint of
 // the transaction the context carries, so that a failing write leaves that
 // transaction usable, as PostgreSQL leaves none it fails a statement of.
+//
+// The savepoints are those of gorm, which opens none when the gorm
+// configuration of the connection sets DisableNestedTransaction, as the
+// "disable_nested_transaction" field of
+// [github.com/cjdias/flam-in-go/pkg/flam/database/configs/standard] does:
+// the write then runs in the transaction the context carries as it is, so
+// that a failing one is not rolled back on its own and, on PostgreSQL,
+// leaves that transaction aborted, failing its later statements until it
+// is rolled back. The same holds for Update, Remove, RemoveWhere and the
+// Transaction and Snapshot methods of a store, the guarantee of a usable
+// transaction requiring the savepoints to stay enabled.
 func Create[T any](
 	ctx context.Context,
 	store flam.IDatabaseStore,

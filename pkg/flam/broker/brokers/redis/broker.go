@@ -258,15 +258,43 @@ func (b *redisBroker) removeConsumer(
 	}
 }
 
+// pruneConsumers deletes from the group of the stream of the topic, with
+// XGROUP DELCONSUMER, the consumers named by the brokers of the id but
+// the consumer, as listed by XINFO CONSUMERS, that hold no pending entry
+// and are idle for the claim idle time at least: those of the
+// subscriptions that ended holding pending entries, as when their process
+// stopped, whose entries were claimed since, so that they do not pile up
+// in the group at each restart. A live consumer deleted that way, its
+// reads being idle, is created again by its next read, without losing an
+// entry, as it held none. It does its best, a failure leaving the
+// consumers in place.
+func (b *redisBroker) pruneConsumers(
+	ctx context.Context,
+	topic string,
+	consumer string,
+) {
+	list, err := b.conn.XInfoConsumers(ctx, topic, b.group).Result()
+	if err != nil {
+		return
+	}
+	for _, c := range list {
+		if c.Name != consumer && c.Pending == 0 && c.Idle >= b.claimIdle && isConsumerName(b.id, c.Name) {
+			_ = b.conn.XGroupDelConsumer(ctx, topic, b.group, c.Name).Err() // left in place, it is harmless
+		}
+	}
+}
+
 // readStream reads the stream of the topic as the consumer of the group,
 // first claiming the entries left unacknowledged for the claim idle time,
-// until the context is done, or a read fails.
+// and pruning the consumers left without pending entries at most once per
+// claim idle time, until the context is done, or a read fails.
 func (b *redisBroker) readStream(
 	ctx context.Context,
 	topic string,
 	consumer string,
 	handler flam.BrokerHandler,
 ) error {
+	var pruned time.Time
 	for ctx.Err() == nil {
 		if b.claimIdle > 0 {
 			entries, _, err := b.conn.XAutoClaim(ctx, &goredis.XAutoClaimArgs{
@@ -281,6 +309,10 @@ func (b *redisBroker) readStream(
 				return base.ReceiveErr(ctx, brokerReceiveMessage, b.id, topic, err)
 			}
 			b.handleEntries(ctx, topic, entries, handler)
+			if time.Since(pruned) >= b.claimIdle {
+				b.pruneConsumers(ctx, topic, consumer)
+				pruned = time.Now()
+			}
 		}
 
 		streams, err := b.conn.XReadGroup(ctx, &goredis.XReadGroupArgs{

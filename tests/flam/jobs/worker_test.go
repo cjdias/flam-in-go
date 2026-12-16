@@ -293,6 +293,112 @@ func Test_Worker_Run(t *testing.T) {
 		})
 	})
 
+	t.Run("should renew the lease of a job running longer than it, running it once", func(t *testing.T) {
+		var calls atomic.Int64
+		started, release := make(chan struct{}), make(chan struct{})
+		h := &handler{kind: "mail", fn: func(context.Context, flam.IJob) error {
+			if calls.Add(1) == 1 {
+				close(started)
+			}
+			<-release
+			return nil
+		}}
+		e := newEnv(t, options{
+			queue:    container.Bag{jobs.ConfigFieldLease: "3s", jobs.ConfigFieldConcurrency: 2, jobs.ConfigFieldPoll: "1s"},
+			handlers: []flam.IJobHandler{h},
+		})
+		q := e.queue(t)
+		done := run(t, q.Worker())
+		id := enqueue(t, q, "mail", nil)
+		<-started
+
+		for beat := 1; beat <= 6; beat++ { // twice the lease
+			e.advance(t, 2, time.Second) // the timers of the lease renewal and of the poll
+			until := ts.Add(time.Duration(beat)*time.Second + 3*time.Second)
+			eventually(t, "renewed", func() bool {
+				row := e.row(t, id)
+				return row.LockedUntil != nil && row.LockedUntil.Equal(until)
+			})
+		}
+		close(release)
+		eventually(t, "done", e.state(t, id, jobs.StateDone))
+		stop(t, q.Worker(), done)
+		testutil.Equal(t, "calls", calls.Load(), int64(1))
+		testutil.Equal(t, "Attempt", e.row(t, id).Attempt, 1)
+		testutil.Equal(t, "logged", e.logger.count(), 0)
+	})
+
+	t.Run("should make the handler context done once the renewal finds the claim lost", func(t *testing.T) {
+		var conn flam.IDatabaseConnection
+		stolen := make(chan struct{})
+		h := &handler{kind: "mail", fn: func(ctx context.Context, job flam.IJob) error {
+			if err := conn.Model(&jobs.Row{}).Where("id = ?", job.Id()).Update("token", "other").Error; err != nil {
+				return err
+			}
+			close(stolen)
+			<-ctx.Done()
+			return ctx.Err()
+		}}
+		e := newEnv(t, options{queue: container.Bag{jobs.ConfigFieldLease: "3s"}, handlers: []flam.IJobHandler{h}})
+		conn = e.conn
+		q := e.queue(t)
+		done := run(t, q.Worker())
+		id := enqueue(t, q, "mail", nil)
+		<-stolen
+
+		e.advance(t, 1, time.Second)
+		eventually(t, "logged", func() bool { _, ok := e.logger.find("unable to renew job lease"); return ok })
+		stop(t, q.Worker(), done)
+		got, _ := e.logger.find("unable to renew job lease")
+		testutil.Equal(t, "entry", got, entry{
+			level: flam.LogWarning, channel: jobs.LogChannel, message: "unable to renew job lease: job lease lost",
+			ctx: map[string]any{"id": "main", "job": id, "kind": "mail", "attempt": 1},
+		})
+		testutil.Equal(t, "logged", e.logger.count(), 1)
+		row := e.row(t, id)
+		testutil.Equal(t, "state", row.State, jobs.StateRunning)
+		testutil.Equal(t, "Token", row.Token, "other")
+	})
+
+	t.Run("should log the failure to renew a lease, and renew it later", func(t *testing.T) {
+		started, release := make(chan struct{}), make(chan struct{})
+		h := &handler{kind: "mail", fn: func(context.Context, flam.IJob) error {
+			close(started)
+			<-release
+			return nil
+		}}
+		e := newEnv(t, options{queue: container.Bag{jobs.ConfigFieldLease: "3s"}, handlers: []flam.IJobHandler{h}})
+		q := e.queue(t)
+		var failing atomic.Bool
+		failing.Store(true)
+		inject(t, e.conn, "update", "fail", func(db *gorm.DB) {
+			if values := updates(db); len(values) == 1 && values["locked_until"] != nil && failing.Load() {
+				_ = db.AddError(errors.New("boom"))
+			}
+		})
+		done := run(t, q.Worker())
+		id := enqueue(t, q, "mail", nil)
+		<-started
+
+		e.advance(t, 1, time.Second)
+		eventually(t, "logged", func() bool { _, ok := e.logger.find("unable to renew job lease: boom"); return ok })
+		failing.Store(false)
+		e.advance(t, 1, time.Second)
+		until := ts.Add(2*time.Second + 3*time.Second)
+		eventually(t, "renewed", func() bool {
+			row := e.row(t, id)
+			return row.LockedUntil != nil && row.LockedUntil.Equal(until)
+		})
+		close(release)
+		eventually(t, "done", e.state(t, id, jobs.StateDone))
+		stop(t, q.Worker(), done)
+		got, _ := e.logger.find("unable to renew job lease: boom")
+		testutil.Equal(t, "entry", got, entry{
+			level: flam.LogWarning, channel: jobs.LogChannel, message: "unable to renew job lease: unable to renew job lease: boom",
+			ctx: map[string]any{"id": "main", "job": id, "kind": "mail", "attempt": 1},
+		})
+	})
+
 	t.Run("should log the failure to record an outcome", func(t *testing.T) {
 		for _, tc := range []struct {
 			name      string
@@ -446,7 +552,7 @@ func Test_Worker_Run(t *testing.T) {
 			t.Fatalf("Run returned %v before the job ended", err)
 		case <-time.After(20 * time.Millisecond):
 		}
-		e.advance(t, 1, 10*time.Second)
+		e.advance(t, 2, 10*time.Second) // the timers of the lease renewal and of the stop timeout
 		testutil.NoError(t, receive(t, done))
 		row := e.row(t, id)
 		testutil.Equal(t, "state", row.State, jobs.StatePending)
@@ -477,7 +583,7 @@ func Test_Worker_Run(t *testing.T) {
 				<-started
 
 				testutil.NoError(t, q.Worker().Close())
-				e.advance(t, 1, time.Second)
+				e.advance(t, 2, time.Second) // the timers of the lease renewal and of the stop timeout
 				testutil.NoError(t, receive(t, done))
 				row := e.row(t, id)
 				testutil.Equal(t, "state", row.State, jobs.StatePending)

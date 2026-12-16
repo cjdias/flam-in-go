@@ -19,10 +19,10 @@ import (
 //     configured at [ExporterConfigPath] with the creators of the
 //     [ExporterCreatorGroup] group;
 //   - a single [trace.TracerProvider]: the no-op one when
-//     [EnabledConfigPath] holds false, or else the one of the
-//     OpenTelemetry SDK, of the sampler and the resource of the
-//     configuration, sending its spans to the exporters of
-//     [ExportConfigPath];
+//     [EnabledConfigPath] holds false or [ExportConfigPath] lists no
+//     exporter, or else the one of the OpenTelemetry SDK, of the sampler
+//     and the resource of the configuration, sending its spans to the
+//     exporters of [ExportConfigPath];
 //   - a single [propagation.TextMapPropagator], of the W3C trace context
 //     and baggage, for the instrumentations reading or writing the
 //     context of a trace across processes, such as the REST middleware of

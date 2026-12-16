@@ -39,6 +39,7 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam/container"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
 	flamgrpc "github.com/cjdias/flam-in-go/pkg/flam/grpc"
+	"github.com/cjdias/flam-in-go/pkg/flam/grpc/interceptors/recovery"
 	"github.com/cjdias/flam-in-go/pkg/flam/grpc/servers"
 	"github.com/cjdias/flam-in-go/pkg/flam/grpc/servers/standard"
 	"github.com/cjdias/flam-in-go/tests/flam/testutil"
@@ -218,9 +219,12 @@ func (r *register) Register(registrar grpc.ServiceRegistrar) error {
 // echo answers the request, waiting for the release for the service
 // "wait".
 func (r *register) echo(req *grpc_health_v1.HealthCheckRequest) *grpc_health_v1.HealthCheckResponse {
-	if req.GetService() == "wait" {
+	switch req.GetService() {
+	case "wait":
 		close(r.entered)
 		<-r.release
+	case "panic":
+		panic(errBoom)
 	}
 	return &grpc_health_v1.HealthCheckResponse{Status: grpc_health_v1.HealthCheckResponse_SERVING}
 }
@@ -246,6 +250,15 @@ func (r *registry) Readiness(context.Context) flam.HealthReport {
 	}
 	return flam.HealthReport{Status: flam.HealthStatusDown}
 }
+
+// panics is a flam.ILogger counting the entries signaled.
+type panics struct {
+	flam.ILogger
+
+	count atomic.Int32
+}
+
+func (p *panics) Signal(flam.LogLevel, string, string, ...flam.IBag) { p.count.Add(1) }
 
 // env is the app of a test, with its logger adaptor, the calls through
 // its interceptors and its clock.
@@ -857,6 +870,29 @@ func Test_Server(t *testing.T) {
 		_, err := check(dial(t, s, nil), "")
 		testutil.Equal(t, "code", status.Code(err), codes.Unimplemented)
 		cancel()
+		testutil.NoError(t, wait(t, done))
+	})
+
+	t.Run("should survive the panics of its handlers by default with the recovery bundle", func(t *testing.T) {
+		e := newEnv(t, api(nil), nil, newRegister("api"))
+		testutil.NoError(t, e.app.RegisterBundle(recovery.NewBundle()))
+		logger := &panics{}
+		testutil.NoError(t, e.app.Provide(func() flam.ILogger { return logger }))
+		bag := container.Bag{}
+		testutil.NoError(t, recovery.NewBundle().(flam.IConfigurableBundle).Config(bag))
+		testutil.NoError(t, e.app.Invoke(func(c flam.IConfig) error { return c.AddDefaults(bag) }))
+
+		s, err := get(t, e.app, "api")
+		testutil.NoError(t, err)
+		done := running(t, s, context.Background())
+		conn := dial(t, s, nil)
+		_, err = echo(conn, "panic")
+		testutil.Equal(t, "code", status.Code(err), codes.Internal)
+		testutil.Equal(t, "signaled", logger.count.Load(), int32(1))
+		got, err := echo(conn, "")
+		testutil.NoError(t, err)
+		testutil.Equal(t, "echo", got, grpc_health_v1.HealthCheckResponse_SERVING)
+		testutil.NoError(t, s.Close())
 		testutil.NoError(t, wait(t, done))
 	})
 

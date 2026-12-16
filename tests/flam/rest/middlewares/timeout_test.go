@@ -6,6 +6,7 @@ import (
 	stdlog "log"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -242,6 +243,55 @@ func Test_Timeout(t *testing.T) {
 		testutil.Equal(t, "status written", rec.codes, []int(nil))
 		testutil.Equal(t, "header", rec.Header(), http.Header{})
 		testutil.Equal(t, "body", rec.Body.String(), "")
+	})
+
+	t.Run("should send the response of a handler returning as its context is done", func(t *testing.T) {
+		m := newTimeout(t, "1m")
+		ctx, cancel := context.WithCancel(context.Background())
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/items/1", nil)
+		rec := newWriteRecorder()
+		// the context of the request is done before the handler returns,
+		// both being ready once the middleware, woken by the former, runs
+		// again, on the single processor, after the handler goroutine ends
+		defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+		m.Wrap(logEndpoint(0), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("ok"))
+			cancel()
+		})).ServeHTTP(rec, req)
+
+		testutil.Equal(t, "status written", rec.codes, []int{http.StatusOK})
+		testutil.Equal(t, "body", rec.Body.String(), "ok")
+	})
+
+	t.Run("should report the handler running on once the request is answered", func(t *testing.T) {
+		ctx, detached := rest.TrackDetached(context.Background())
+		served, finished := make(chan struct{}), make(chan struct{})
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/items/1", nil)
+		rec := httptest.NewRecorder()
+		newTimeout(t, "20ms").Wrap(logEndpoint(0), waitHandler(served, finished, nil)).ServeHTTP(rec, req)
+		testutil.Equal(t, "status", rec.Code, http.StatusServiceUnavailable)
+
+		running := detached()
+		if running == nil {
+			t.Fatal("the handler running on was not reported")
+		}
+		select {
+		case <-running:
+			t.Fatal("the handler was taken for ended while running")
+		default:
+		}
+		close(served)
+		<-finished
+		<-running
+	})
+
+	t.Run("should report no handler when it returns in time", func(t *testing.T) {
+		ctx, detached := rest.TrackDetached(context.Background())
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/items/1", nil)
+		newTimeout(t, "1m").Wrap(logEndpoint(0), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("ok"))
+		})).ServeHTTP(httptest.NewRecorder(), req)
+		testutil.Equal(t, "detached", detached() == nil, true)
 	})
 
 	t.Run("should let the log middleware listed before take a canceled request for no failure of the server", func(t *testing.T) {

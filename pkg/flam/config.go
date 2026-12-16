@@ -309,7 +309,12 @@ type IConfig interface {
 	// [github.com/cjdias/flam-in-go/pkg/flam/container.ErrInvalidPath].
 	AddObserver(id, path string, callback ConfigObserver) error
 
-	// RemoveObserver removes the observer identified by id. It fails with
+	// RemoveObserver removes the observer identified by id, whose calls
+	// queued for the changes made before and not made yet, such as when
+	// removed by the callback of another observer of the same change, are
+	// skipped: only a call already running when it is removed completes.
+	// An observer added again with the same id is not called for the
+	// changes made before it was added. It fails with
 	// config.ErrUnknownObserver when no observer uses the id.
 	RemoveObserver(id string) error
 }

@@ -10,7 +10,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
-	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/dig"
 
@@ -67,7 +67,7 @@ func NewTelemetry(
 ) (*Telemetry, error) {
 	t := &Telemetry{
 		id:         id,
-		system:     semconv.MessagingSystemKey.String(system),
+		system:     semconv.MessagingSystemNameKey.String(system),
 		topicLabel: config.TopicLabel,
 	}
 	if config.Tracing && args.Provider != nil && args.Propagator != nil {
@@ -159,7 +159,9 @@ func (t *Telemetry) Publish(
 }
 
 // Handle calls the handler of the subscription to the topic with the
-// message, as the call function does, returning its error. With a tracer,
+// message, as the call function does, returning its error, but nil for
+// an error wrapping broker.ErrDecode, counted as broker.ResultDropped, so
+// that the drivers acknowledge a message that would fail again. With a tracer,
 // the handler runs within a consumer span, a child of the span of the
 // context the propagator extracts from the headers of the message, if
 // any, or else of the span of the context, named "process" followed by
@@ -197,10 +199,13 @@ func (t *Telemetry) Handle(
 	panicked, err := call(ctx, t.id, handler, msg)
 	elapsed := time.Since(start)
 	t.end(span, err, panicked)
+	result := telemetryResult(err, panicked)
 	if t.processed != nil {
-		result := telemetryResult(err, panicked)
 		t.processed.WithLabelValues(t.id, t.topic(topic), result).Inc()
 		t.duration.WithLabelValues(t.id, t.topic(topic), result).Observe(elapsed.Seconds())
+	}
+	if result == broker.ResultDropped {
+		return nil // a failure delivering the message again would not cure
 	}
 	return err
 }
@@ -250,7 +255,8 @@ func (t *Telemetry) topic(
 }
 
 // telemetryResult returns the result of the error: ResultPanic when the
-// handler panicked, or else ResultError, unless nil, ResultSuccess.
+// handler panicked, or else ResultDropped when it wraps broker.ErrDecode,
+// or else ResultError, unless nil, ResultSuccess.
 func telemetryResult(
 	err error,
 	panicked bool,
@@ -258,6 +264,8 @@ func telemetryResult(
 	switch {
 	case panicked:
 		return broker.ResultPanic
+	case errors.Is(err, broker.ErrDecode):
+		return broker.ResultDropped
 	case err != nil:
 		return broker.ResultError
 	}

@@ -3,8 +3,10 @@ package brokers
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	goredis "github.com/redis/go-redis/v9"
@@ -383,6 +385,69 @@ func Test_Redis_Streams(t *testing.T) {
 		kept := consumers()
 		testutil.Equal(t, "consumers with pending entries", len(kept), 1)
 		testutil.Equal(t, "pending", kept[0].Pending, int64(1))
+	})
+
+	t.Run("should acknowledge the messages that cannot be decoded", func(t *testing.T) {
+		b, conn, _ := redisBroker(t, streams(container.Bag{brokerredis.ConfigFieldClaimIdle: "10ms"}))
+		values := make(chan int, 10)
+		sub, err := broker.SubscribeJSON(ctx, b, "orders", func(_ context.Context, _ flam.IBrokerMessage, value int) error {
+			values <- value
+			return nil
+		})
+		testutil.NoError(t, err)
+		testutil.NoError(t, b.Publish(ctx, "orders", []byte("{"), nil))
+		testutil.NoError(t, b.Publish(ctx, "orders", []byte("42"), nil))
+		select {
+		case value := <-values:
+			testutil.Equal(t, "value", value, 42)
+		case <-time.After(timeout):
+			t.Fatal("the message after the poison one was not handled")
+		}
+		testutil.Eventually(t, "no pending entry", timeout, func() bool {
+			pending, err := conn.XPending(ctx, "orders", "main").Result()
+			return err == nil && pending.Count == 0
+		})
+		testutil.NoError(t, sub.Close())
+	})
+
+	t.Run("should delete the consumers left behind once their entries are claimed", func(t *testing.T) {
+		b, conn, _ := redisBroker(t, streams(container.Bag{brokerredis.ConfigFieldClaimIdle: "10ms"}))
+		testutil.NoError(t, conn.XGroupCreateMkStream(ctx, "orders", "main", "$").Err())
+		testutil.NoError(t, b.Publish(ctx, "orders", []byte("left"), nil))
+		// a consumer of a stopped process, holding a pending entry, and two
+		// consumers the broker did not name
+		read, err := conn.XReadGroup(ctx, &goredis.XReadGroupArgs{
+			Group: "main", Consumer: "main-1-1", Streams: []string{"orders", ">"}, Count: 1, Block: -1,
+		}).Result()
+		testutil.NoError(t, err)
+		// claimed again, as miniredis tells the idle time of the consumers
+		// having claimed an entry only
+		testutil.NoError(t, conn.XClaim(ctx, &goredis.XClaimArgs{
+			Stream: "orders", Group: "main", Consumer: "main-1-1", Messages: []string{read[0].Messages[0].ID},
+		}).Err())
+		for _, consumer := range []string{"other", "main-x-1"} {
+			testutil.NoError(t, conn.XGroupCreateConsumer(ctx, "orders", "main", consumer).Err())
+		}
+		names := func() []string {
+			list, err := conn.XInfoConsumers(ctx, "orders", "main").Result()
+			testutil.NoError(t, err)
+			var names []string
+			for _, c := range list {
+				names = append(names, c.Name)
+			}
+			return names
+		}
+		testutil.Equal(t, "consumers", names(), []string{"main-1-1", "main-x-1", "other"})
+
+		handler, ch := collect(nil)
+		sub, err := b.Subscribe(ctx, "orders", handler)
+		testutil.NoError(t, err)
+		testutil.Equal(t, "claimed", next(t, ch).payload, "left")
+		testutil.Eventually(t, "the deletion of the consumer left behind", timeout, func() bool {
+			got := names()
+			return len(got) == 3 && !slices.Contains(got, "main-1-1") && slices.Contains(got, "main-x-1") && slices.Contains(got, "other")
+		})
+		testutil.NoError(t, sub.Close())
 	})
 
 	t.Run("should keep the configured consumer once closed", func(t *testing.T) {

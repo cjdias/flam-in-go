@@ -17,6 +17,18 @@
 // awaits it, so that the middlewares listed before, such as the log
 // middleware, do not take it for a failure of the server.
 //
+// A handler returning as the timeout passes is taken for returning in
+// time, its response being sent. When the request is answered while the
+// handler runs on, by the 503 envelope or by nothing, the middleware
+// reports it by [github.com/cjdias/flam-in-go/pkg/flam/rest.Detach], with
+// the channel closed once the handler returns, so that the middlewares
+// listed before holding a resource for the time of the handler hold it
+// until the handler really ends: the idempotency middleware of
+// [github.com/cjdias/flam-in-go/pkg/flam/rest/middlewares/idempotency],
+// listed before this one, keeps the key of the request locked until then,
+// so that a retry answered with its 409 envelope never runs the handler a
+// second time alongside the first.
+//
 // The writer given to the handler is a
 // [github.com/cjdias/flam-in-go/pkg/flam.IRestResponseWriter], so that
 // the middlewares listed after this one record the status and the size of

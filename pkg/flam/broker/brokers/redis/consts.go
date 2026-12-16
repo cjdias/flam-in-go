@@ -47,7 +47,7 @@ const (
 const Driver = "flam.broker.brokers.driver.redis"
 
 // messagingSystem is the messaging system of the spans of the brokers,
-// held by their "messaging.system" attribute.
+// held by their "messaging.system.name" attribute.
 const messagingSystem = "redis"
 
 // Modes of a redis broker, held by its [ConfigFieldMode] field.
@@ -91,7 +91,9 @@ const (
 	// ConfigFieldConsumer is the field holding the name of the consumer of
 	// the subscriptions in their group, in the streams mode, unique to
 	// each subscription when empty, such a consumer being deleted from its
-	// group when its subscription ends, unless it holds pending entries.
+	// group when its subscription ends, unless it holds pending entries,
+	// or else once they are claimed, and it is idle for
+	// [ConfigFieldClaimIdle].
 	ConfigFieldConsumer = "consumer"
 
 	// ConfigFieldStart is the field holding the start of a consumer group

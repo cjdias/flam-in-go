@@ -89,7 +89,7 @@ func newMigrator(t *testing.T, conn flam.IDatabaseConnection, r *reports, migrat
 	if r != nil {
 		adaptor = r
 	}
-	m, err := migration.NewMigrator("mig", "main", migrations, conn, adaptor, testutil.NewClock(ts))
+	m, err := migration.NewMigrator("mig", "main", migrations, conn, adaptor, testutil.NewClock(ts), time.Minute)
 	testutil.NoError(t, err)
 	return m
 }
@@ -108,32 +108,35 @@ func Test_NewMigrator(t *testing.T) {
 	var nilMigration *struct{ flam.IMigration }
 
 	cases := []struct {
-		name       string
-		migrations []flam.IMigration
-		conn       bool
-		clock      flam.IClock
-		sentinel   error
-		text       string
-		ctx        map[string]any
+		name        string
+		migrations  []flam.IMigration
+		conn        bool
+		clock       flam.IClock
+		lockTimeout time.Duration
+		sentinel    error
+		text        string
+		ctx         map[string]any
 	}{
-		{"nil connection", nil, false, clock, migration.ErrNilConnection, "nil migrator connection",
+		{"nil connection", nil, false, clock, time.Minute, migration.ErrNilConnection, "nil migrator connection",
 			map[string]any{"id": "mig", "group": "main"}},
-		{"nil clock", nil, true, nil, migration.ErrNilClock, "nil migrator clock",
+		{"nil clock", nil, true, nil, time.Minute, migration.ErrNilClock, "nil migrator clock",
 			map[string]any{"id": "mig", "group": "main"}},
-		{"nil migration", []flam.IMigration{table("1"), nilMigration}, true, clock, migration.ErrNilMigration, "nil migration",
+		{"nil migration", []flam.IMigration{table("1"), nilMigration}, true, clock, time.Minute, migration.ErrNilMigration, "nil migration",
 			map[string]any{"id": "mig", "group": "main"}},
-		{"foreign group", []flam.IMigration{migration.NewMigration("1", "", "other", nil, nil, nil)}, true, clock,
+		{"foreign group", []flam.IMigration{migration.NewMigration("1", "", "other", nil, nil, nil)}, true, clock, time.Minute,
 			migration.ErrForeignGroup, "migration of another group",
 			map[string]any{"id": "mig", "group": "main", "migration": "1"}},
-		{"duplicate migration id", []flam.IMigration{table("1"), table("1")}, true, clock,
+		{"duplicate migration id", []flam.IMigration{table("1"), table("1")}, true, clock, time.Minute,
 			migration.ErrDuplicateMigration, "duplicate migration id",
 			map[string]any{"id": "mig", "group": "main", "migration": "1"}},
-		{"unknown dependency", []flam.IMigration{table("1", "0")}, true, clock,
+		{"unknown dependency", []flam.IMigration{table("1", "0")}, true, clock, time.Minute,
 			migration.ErrUnknownDependency, "unknown migration dependency",
 			map[string]any{"id": "mig", "group": "main", "migration": "1", "dependency": "0"}},
-		{"dependency cycle", []flam.IMigration{table("1"), table("2", "3"), table("3", "2"), table("4", "3"), table("5", "5")}, true, clock,
+		{"dependency cycle", []flam.IMigration{table("1"), table("2", "3"), table("3", "2"), table("4", "3"), table("5", "5")}, true, clock, time.Minute,
 			migration.ErrDependencyCycle, "migration dependency cycle",
 			map[string]any{"id": "mig", "group": "main", "migrations": []string{"2", "3", "4", "5"}}},
+		{"negative lock timeout", nil, true, clock, -time.Second, migration.ErrInvalidField, "invalid migrator field",
+			map[string]any{"id": "mig", "field": "lock_timeout"}},
 	}
 	t.Run("should fail with an invalid argument or migration set", func(t *testing.T) {
 		for _, c := range cases {
@@ -142,7 +145,7 @@ func Test_NewMigrator(t *testing.T) {
 				if c.conn {
 					conn = openConnection(t)
 				}
-				m, err := migration.NewMigrator("mig", "main", c.migrations, conn, nil, c.clock)
+				m, err := migration.NewMigrator("mig", "main", c.migrations, conn, nil, c.clock, c.lockTimeout)
 				testutil.Equal(t, "migrator", m, flam.IMigrator(nil))
 				testutil.Error(t, err, c.sentinel, "unable to create migrator: "+c.text, c.ctx)
 			})
@@ -152,7 +155,7 @@ func Test_NewMigrator(t *testing.T) {
 	t.Run("should fail when the records table cannot be created", func(t *testing.T) {
 		conn := openConnection(t)
 		closePool(t, conn)
-		_, err := migration.NewMigrator("mig", "main", nil, conn, nil, clock)
+		_, err := migration.NewMigrator("mig", "main", nil, conn, nil, clock, time.Minute)
 		if !errors.Is(err, migration.ErrRecords) {
 			t.Fatalf("NewMigrator() = %v, want ErrRecords", err)
 		}
@@ -161,7 +164,7 @@ func Test_NewMigrator(t *testing.T) {
 	t.Run("should create the records table and treat a typed nil adaptor as none", func(t *testing.T) {
 		conn := openConnection(t)
 		var adaptor *reports
-		m, err := migration.NewMigrator("mig", "main", []flam.IMigration{table("1")}, conn, adaptor, clock)
+		m, err := migration.NewMigrator("mig", "main", []flam.IMigration{table("1")}, conn, adaptor, clock, 0)
 		testutil.NoError(t, err)
 		testutil.Equal(t, "Id()", m.Id(), "mig")
 		testutil.Equal(t, "table", conn.Migrator().HasTable(migration.RecordTable), true)
@@ -252,11 +255,11 @@ func Test_Migrator(t *testing.T) {
 	t.Run("should keep the groups of a database apart", func(t *testing.T) {
 		conn := openConnection(t)
 		clock := testutil.NewClock(ts)
-		first, err := migration.NewMigrator("first", "main", []flam.IMigration{table("1")}, conn, nil, clock)
+		first, err := migration.NewMigrator("first", "main", []flam.IMigration{table("1")}, conn, nil, clock, time.Minute)
 		testutil.NoError(t, err)
 		other := migration.NewMigration("1", "other 1", "other", nil, nil,
 			func(flam.IDatabaseConnection) error { return nil })
-		second, err := migration.NewMigrator("second", "other", []flam.IMigration{other}, conn, nil, clock)
+		second, err := migration.NewMigrator("second", "other", []flam.IMigration{other}, conn, nil, clock, time.Minute)
 		testutil.NoError(t, err)
 
 		_, err = first.UpAll()

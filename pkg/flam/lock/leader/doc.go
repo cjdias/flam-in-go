@@ -25,6 +25,12 @@
 // return, nil or the error of its context alike, the process then
 // campaigning again.
 //
+// An error of the locker, as while its backend cannot be reached, does
+// not stop the process: it campaigns again after a capped doubling
+// backoff, set with [WithBackoff] and waited on the clock of [WithClock],
+// logging the error with the logger of [WithLogger], if any, so that the
+// election outlives an outage of the backend.
+//
 // As a leader stalled past its ttl may still act while another leads, the
 // writes of the function should carry the fencing token of its lock, read
 // from its context with [FenceOf], the resources refusing a fence lower

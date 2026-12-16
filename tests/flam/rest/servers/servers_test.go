@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,11 +38,13 @@ import (
 
 var errBoom = errors.New("boom")
 
-// recorder is a logger adaptor recording its reports.
+// recorder is a logger adaptor recording its reports, its Shutdown
+// waiting for gate to be closed, when not nil.
 type recorder struct {
 	mu      sync.Mutex
 	reports []string
 	errs    []error
+	gate    chan struct{}
 }
 
 func (r *recorder) Id() string { return "rec" }
@@ -50,7 +53,12 @@ func (r *recorder) Start(id, address string) { r.record("start:"+id+":"+address,
 
 func (r *recorder) Error(id string, e error) { r.record("error:"+id, e) }
 
-func (r *recorder) Shutdown(id string) { r.record("shutdown:"+id, nil) }
+func (r *recorder) Shutdown(id string) {
+	r.record("shutdown:"+id, nil)
+	if r.gate != nil {
+		<-r.gate
+	}
+}
 
 func (r *recorder) Done(id string) { r.record("done:"+id, nil) }
 
@@ -397,6 +405,7 @@ func Test_Creator(t *testing.T) {
 		{"negative read timeout", map[string]any{standard.ConfigFieldReadHeaderTimeout: "-1s"}, nil, standard.ConfigFieldReadHeaderTimeout},
 		{"read timeout default", nil, map[string]any{standard.DefaultReadHeaderTimeoutConfigPath: "x"}, standard.ConfigFieldReadHeaderTimeout},
 		{"shutdown timeout", map[string]any{standard.ConfigFieldShutdownTimeout: -time.Second}, nil, standard.ConfigFieldShutdownTimeout},
+		{"zero shutdown timeout", map[string]any{standard.ConfigFieldShutdownTimeout: "0s"}, nil, standard.ConfigFieldShutdownTimeout},
 		{"shutdown timeout default", nil, map[string]any{standard.DefaultShutdownTimeoutConfigPath: "x"}, standard.ConfigFieldShutdownTimeout},
 		{"read timeout", map[string]any{standard.ConfigFieldReadTimeout: "x"}, nil, standard.ConfigFieldReadTimeout},
 		{"write timeout", map[string]any{standard.ConfigFieldWriteTimeout: "-1s"}, nil, standard.ConfigFieldWriteTimeout},
@@ -633,7 +642,9 @@ func Test_Server(t *testing.T) {
 				t.Error("the request under way was not closed")
 			}
 			close(reg.release)
-			testutil.NoError(t, wait(t, done))
+			if runErr := wait(t, done); runErr != err {
+				t.Errorf("Run() = %v, want the error of Close %v", runErr, err)
+			}
 			if tc.logger != "" {
 				reports, errs := r.recorded()
 				testutil.Equal(t, "reports", reports[1:], []string{"shutdown:api", "error:api", "done:api"})
@@ -670,6 +681,78 @@ func Test_Server(t *testing.T) {
 		testutil.NoError(t, wait(t, done))
 		testutil.Equal(t, "body", <-fetched, "released")
 	})
+
+	for _, tc := range []struct {
+		name string
+		ctx  bool
+	}{
+		{"when closed then its context is done", true},
+		{"when closed", false},
+	} {
+		t.Run("should wait for the requests under way to end "+tc.name, func(t *testing.T) {
+			reg := newRegister("api")
+			a, r := newApp(t, map[string]any{rest.ServerConfigPath + ".api": apiConfig(map[string]any{
+				standard.ConfigFieldLogger:          "rec",
+				standard.ConfigFieldShutdownTimeout: "1m",
+			})}, reg)
+			s, _ := get(t, a, "api")
+			r.gate = make(chan struct{})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := running(t, s, ctx)
+			fetched := make(chan string, 1)
+			go func() {
+				body, _ := fetch(t, http.DefaultClient, "http://"+s.Address()+"/wait")
+				fetched <- body
+			}()
+			<-reg.entered
+
+			closed := make(chan error, 1)
+			go func() { closed <- s.Close() }()
+			testutil.Eventually(t, "the shutdown started", 5*time.Second, func() bool {
+				reports, _ := r.recorded()
+				return slices.Contains(reports, "shutdown:api")
+			})
+			if tc.ctx {
+				// the shutdown of Close, held by the logger adaptor, has
+				// not closed the listener yet: Run's own shutdown finds it
+				// under way
+				cancel()
+			}
+			// Run and Close must not return before the request is released,
+			// which happens once the listener is closed, the point past
+			// which a Run not waiting for the drain would return
+			var released atomic.Bool
+			ran, shut := make(chan error, 1), make(chan error, 1)
+			runReleased, closeReleased := make(chan bool, 1), make(chan bool, 1)
+			go func() {
+				err := <-done
+				runReleased <- released.Load()
+				ran <- err
+			}()
+			go func() {
+				err := <-closed
+				closeReleased <- released.Load()
+				shut <- err
+			}()
+			close(r.gate)
+			testutil.Eventually(t, "the listener closed", 5*time.Second, func() bool {
+				conn, err := net.Dial("tcp", s.Address())
+				if err != nil {
+					return true
+				}
+				_ = conn.Close()
+				return false
+			})
+			released.Store(true)
+			close(reg.release)
+			testutil.Equal(t, "Close() returned after the release", <-closeReleased, true)
+			testutil.Equal(t, "Run() returned after the release", <-runReleased, true)
+			testutil.NoError(t, <-shut)
+			testutil.NoError(t, wait(t, ran))
+			testutil.Equal(t, "body", <-fetched, "released")
+		})
+	}
 
 	t.Run("should end the event streams under way once the shutdown starts", func(t *testing.T) {
 		a, _ := newApp(t, map[string]any{rest.ServerConfigPath + ".api": apiConfig(map[string]any{

@@ -1,12 +1,36 @@
 // Package ratelimit is the REST middleware driver limiting the rate of the
-// requests of each client with a token bucket of
-// [golang.org/x/time/rate]: a bucket of [ConfigFieldBurst] tokens, refilled
-// at [ConfigFieldRate] tokens per second, each request taking one. A
-// request finding the bucket of its client empty is answered with a 429
-// envelope of [ErrRateLimited], along with a Retry-After header holding
-// the seconds until a token is back. The buckets live in the middleware,
-// shared by all the endpoints of the servers it wraps, the requests
-// matching none included.
+// requests of each client with a token bucket: a bucket of
+// [ConfigFieldBurst] tokens, refilled at [ConfigFieldRate] tokens per
+// second, each request taking one. A request finding the bucket of its
+// client empty is answered with a 429 envelope of [ErrRateLimited], along
+// with a Retry-After header holding the seconds until a token is back. The
+// buckets are shared by all the endpoints of the servers the middleware
+// wraps, the requests matching none included.
+//
+// The buckets are held by the store of the middleware, [ConfigFieldStore],
+// an id in the
+// [github.com/cjdias/flam-in-go/pkg/flam.IRateLimitStoreFactory] of
+// [github.com/cjdias/flam-in-go/pkg/flam/ratelimit], "memory" by default,
+// the store the memory driver of
+// [github.com/cjdias/flam-in-go/pkg/flam/ratelimit/stores/memory]
+// configures, holding them in the process. Configure a store of the redis
+// or database driver to share the buckets between the instances of an
+// application, so that a client is limited across them all:
+//
+//	flam:
+//	  ratelimit:
+//	    stores:
+//	      shared: {driver: flam.ratelimit.stores.driver.redis, connection: main}
+//	  rest:
+//	    defaults:
+//	      middlewares:
+//	        ratelimit: {store: shared}
+//
+// The keys of the buckets start with the id of the middleware, so that
+// two middlewares sharing a store never share a bucket. A request the
+// store fails to take a token for, as when its backend is down, is
+// answered with a 503 envelope of [ErrStore], unless the middleware fails
+// open, by [ConfigFieldFailOpen], in which case it is served.
 //
 // A client is told by its principal, read by
 // [github.com/cjdias/flam-in-go/pkg/flam/rest.PrincipalOf], when an
@@ -19,12 +43,4 @@
 // and may be forged, and the remote address is used when the header holds
 // no valid IP. Leave it unset otherwise, the default, as any client can
 // send the header to pose as many.
-//
-// The memory is bounded: a bucket is dropped once full again, its client
-// idle for the time the bucket takes to refill, which loses nothing as a
-// new bucket is full too, and the least recently seen bucket is dropped
-// when [ConfigFieldMaxKeys] buckets are held, which a client may then
-// see as a refill. The time is read from the
-// [github.com/cjdias/flam-in-go/pkg/flam.IClock] of the container, no
-// goroutine running in the background.
 package ratelimit

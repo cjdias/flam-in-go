@@ -19,8 +19,11 @@ import (
 // middlewares setting the principal, so that it limits each principal
 // rather than each IP.
 //
-// The creator takes the [flam.IClock] from the container: register the
-// clock bundle.
+// The creator takes the [flam.IRateLimitStoreFactory] from the
+// container: register the bundles of
+// [github.com/cjdias/flam-in-go/pkg/flam/ratelimit] and
+// [github.com/cjdias/flam-in-go/pkg/flam/ratelimit/stores], the latter
+// configuring the "memory" store, the default one of the middlewares.
 func NewBundle() flam.IBundle {
 	return &bundleImpl{}
 }
@@ -42,7 +45,8 @@ func (b *bundleImpl) Config(
 		rest.MiddlewareConfigPath + "." + Id: container.Bag{factory.ConfigFieldDriver: Driver},
 		DefaultRateConfigPath:                defaultRate,
 		DefaultBurstConfigPath:               defaultBurst,
-		DefaultMaxKeysConfigPath:             defaultMaxKeys,
+		DefaultStoreConfigPath:               defaultStore,
+		DefaultFailOpenConfigPath:            defaultFailOpen,
 		DefaultTrustedProxyHeaderConfigPath:  defaultTrustedProxyHeader,
 		DefaultIPv6PrefixConfigPath:          defaultIPv6Prefix,
 	} {

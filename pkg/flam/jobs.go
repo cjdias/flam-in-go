@@ -58,7 +58,9 @@ type IJobHandler interface {
 	Kind() string
 
 	// Handle handles the job, with a context done once the worker stops
-	// and its stop timeout elapses.
+	// and its stop timeout elapses, or once the worker finds its claim of
+	// the job lost, as when the lease of the job could not be renewed in
+	// time and another worker claimed it, the outcome being then dropped.
 	Handle(ctx context.Context, job IJob) error
 }
 
