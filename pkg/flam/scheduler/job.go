@@ -18,11 +18,12 @@ type job struct {
 	active   bool
 	timeout  time.Duration
 
-	// locker is the locker of a singleton job, nil otherwise, acquiring
-	// the lock of key lockKey for lockTTL.
-	locker  flam.ILocker
-	lockKey string
-	lockTTL time.Duration
+	// locker is the locker of a singleton job, of id lockerId, nil
+	// otherwise, acquiring the lock of key lockKey for lockTTL.
+	locker   flam.ILocker
+	lockerId string
+	lockKey  string
+	lockTTL  time.Duration
 }
 
 // newJobs returns the jobs, in the order given, with their configuration
@@ -115,6 +116,7 @@ func newJob(
 		return nil, newErrLocker(jobConfigMessage, id, lockerId, err)
 	}
 	j.locker = locker
+	j.lockerId = lockerId
 	j.lockKey = LockKeyPrefix + id
 	return j, nil
 }

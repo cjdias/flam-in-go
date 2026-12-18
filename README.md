@@ -100,7 +100,7 @@ not use.
 |---|---|---|
 | Configuration, observable and reloadable | [`config`](pkg/flam/config) | sources: env, file, dir, rest, Consul, etcd; parsers: json, yaml |
 | Logging, context-aware, with a `log/slog` bridge | [`log`](pkg/flam/log), [`slogbridge`](pkg/flam/log/slogbridge) | streams: console, file, rotating file, syslog, OTLP; serializers: json, stringify; trace, request and principal ids from the context |
-| Clock, triggers and cron | [`clock`](pkg/flam/clock), [`trigger`](pkg/flam/trigger), [`scheduler`](pkg/flam/scheduler) | cron specs with time zones; scheduled jobs, optionally single across instances |
+| Clock, triggers and cron | [`clock`](pkg/flam/clock), [`trigger`](pkg/flam/trigger), [`scheduler`](pkg/flam/scheduler) | cron specs with time zones; scheduled jobs, optionally single across instances, reschedulable at runtime |
 | Disks (`afero.Fs`) | [`disk`](pkg/flam/disk) | local, memory, S3, GCS |
 | In-process pub/sub | [`pubsub`](pkg/flam/pubsub) | |
 | Databases (gorm) and migrations | [`database`](pkg/flam/database), [`migration`](pkg/flam/migration) | sqlite, mysql, postgres; read replicas, transient error retries |

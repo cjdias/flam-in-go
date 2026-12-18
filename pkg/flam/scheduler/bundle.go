@@ -9,12 +9,13 @@ import (
 )
 
 // NewBundle returns the [flam.IBundle] of the scheduler feature,
-// providing to the application container, in the [watchdog.ProcessGroup]
-// group, the scheduler process, of id [ProcessId], running the jobs of
-// the [JobGroup] group, configured at [JobConfigPath] by their id, so
-// that the kennel of [github.com/cjdias/flam-in-go/pkg/flam/watchdog]
-// runs it, as configured at [watchdog.ProcessConfigPath] by its id. No
-// process is provided when the group holds no job.
+// providing to the application container the [flam.IScheduler] process,
+// of id [ProcessId], running the jobs of the [JobGroup] group, configured
+// at [JobConfigPath] by their id, and the same process in the
+// [watchdog.ProcessGroup] group, so that the kennel of
+// [github.com/cjdias/flam-in-go/pkg/flam/watchdog] runs it, as configured
+// at [watchdog.ProcessConfigPath] by its id. No process is provided to the
+// kennel when the group holds no job.
 //
 // The process takes from the container the [flam.ICronTriggerFactory]
 // creating the triggers of the jobs, so register the bundle of
@@ -25,9 +26,10 @@ import (
 // singleton jobs, and the [flam.ILogger] it signals the start, the end,
 // the failure and the skip of each run to, on the channel at
 // [LogChannelConfigPath]. The configuration is read, the schedules
-// validated, and the lockers taken, once, when the process is created,
-// the provider of the process failing with the error of the first invalid
-// job.
+// validated, and the lockers taken, when the process is created, the
+// provider of the process failing with the error of the first invalid
+// job, and again when it changes, when observed, as described by the
+// package documentation.
 //
 // The bundle holds no state: the process is owned by the kennel, which
 // closes it.
@@ -49,6 +51,7 @@ func (b *bundleImpl) Register(
 	app flam.IApp,
 ) error {
 	return bundle.NewRegisterer(app).
+		QueueProvider(newProcess).
 		QueueProvider(b.provideProcesses, dig.Group(watchdog.ProcessGroup+",flatten")).
 		Register()
 }
@@ -67,24 +70,38 @@ type processArgs struct {
 	Logger   flam.ILogger         `optional:"true"`
 }
 
-// provideProcesses provides the scheduler process, unless there is no
-// job, as the processes of the kennel.
+// provideProcesses provides the scheduler process, unless it has no job,
+// as the processes of the kennel.
 func (b *bundleImpl) provideProcesses(
-	args processArgs,
-) ([]flam.IWatchdogProcess, error) {
-	if len(args.Jobs) == 0 {
-		return nil, nil
+	s flam.IScheduler,
+) []flam.IWatchdogProcess {
+	if len(s.Jobs()) == 0 {
+		return nil
 	}
+	return []flam.IWatchdogProcess{s}
+}
+
+// newProcess returns the scheduler process of the jobs of the
+// container, failing with the error of the first invalid job.
+func newProcess(
+	args processArgs,
+) (flam.IScheduler, error) {
 	jobs, err := newJobs(args.Config, args.Lockers, args.Triggers, args.Jobs)
 	if err != nil {
 		return nil, err
 	}
-	s := newScheduler(schedulerConfig{
+	observe, ok := args.Config.Get(ObserveConfigPath, defaultObserve).(bool)
+	if !ok {
+		return nil, newErrInvalidField(jobConfigMessage, ProcessId, ObserveConfigPath)
+	}
+	return newScheduler(schedulerConfig{
 		jobs:     jobs,
+		config:   args.Config,
+		lockers:  args.Lockers,
 		triggers: args.Triggers,
 		clock:    args.Clock,
 		logger:   args.Logger,
 		channel:  args.Config.String(LogChannelConfigPath, DefaultLogChannel),
-	})
-	return []flam.IWatchdogProcess{s}, nil
+		observe:  observe,
+	}), nil
 }

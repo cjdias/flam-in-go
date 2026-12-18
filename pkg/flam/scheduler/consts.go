@@ -22,6 +22,20 @@ const (
 	// fields of the jobs.
 	JobDefaultsConfigPath = bundleId + ".defaults.jobs"
 
+	// ObserveConfigPath is the configuration path of the bool telling
+	// whether the scheduler observes the configuration of the jobs, at
+	// [JobConfigPath] and [JobDefaultsConfigPath], while it runs, so that
+	// changing it, such as by reloading a configuration source,
+	// reconfigures the jobs. It defaults to false.
+	ObserveConfigPath = bundleId + ".observe"
+
+	// JobObserverId and JobDefaultsObserverId are the ids of the
+	// configuration observers of the scheduler, observing [JobConfigPath]
+	// and [JobDefaultsConfigPath], unique among the observers of the
+	// configuration.
+	JobObserverId         = bundleId + ".observer.jobs"
+	JobDefaultsObserverId = bundleId + ".observer.defaults.jobs"
+
 	// LogChannelConfigPath is the configuration path of the channel of
 	// the [flam.ILogger] the scheduler signals the runs of the jobs on. It
 	// defaults to [DefaultLogChannel].
@@ -159,6 +173,7 @@ const (
 
 // Defaults of the job fields.
 const (
+	defaultObserve   = false
 	defaultActive    = true
 	defaultSeconds   = false
 	defaultSingleton = false

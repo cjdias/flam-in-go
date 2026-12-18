@@ -39,7 +39,7 @@ import (
 // is safe for concurrent use, and so are the values the bundles
 // provide when documented as such.
 type IApp interface {
-	// Close closes, in reverse registration order, the bundles implementing
+	// Closer closes, in reverse registration order, the bundles implementing
 	// IClosableBundle, but those whose Config or Register failed, as their
 	// providers may be missing, and closes the application. It returns their
 	// errors, each wrapped with the bundle id, joined with errors.Join, or

@@ -74,6 +74,16 @@ var (
 	// released.
 	ErrLock = errors.New("unable to lock scheduled job")
 
+	// ErrUnknownJob is the error wrapped by the error returned from the
+	// control methods of the scheduler when no job has the id given.
+	ErrUnknownJob = errors.New("unknown scheduled job")
+
+	// ErrObserve is the error wrapped, along with the error of the
+	// configuration, by the error returned from the Run method of the
+	// scheduler when it cannot observe the configuration of the jobs, as
+	// when another observer uses one of its observer ids.
+	ErrObserve = errors.New("unable to observe scheduled job configuration")
+
 	// ErrLockLost is the error wrapped by the cause of the cancellation of
 	// the context of a run of a singleton job, as returned by
 	// [context.Cause], once its lock is lost, as another instance may then
@@ -138,6 +148,27 @@ func newErrClosed(
 ) *flam.Error {
 	return flam.NewWrappedError(ErrClosed, message).
 		With(ErrorFieldID, id)
+}
+
+// newErrUnknownJob returns the error wrapping ErrUnknownJob with the
+// message and the ErrorFieldID context field.
+func newErrUnknownJob(
+	message string,
+	id string,
+) *flam.Error {
+	return flam.NewWrappedError(ErrUnknownJob, message).
+		With(ErrorFieldID, id)
+}
+
+// newErrObserve returns the error wrapping ErrObserve, joined with the
+// cause, with the message and the ErrorFieldID context field, holding
+// ProcessId.
+func newErrObserve(
+	message string,
+	cause error,
+) *flam.Error {
+	return flam.NewWrappedError(fmt.Errorf("%w: %w", ErrObserve, cause), message).
+		With(ErrorFieldID, ProcessId)
 }
 
 // newErrSchedule returns the error wrapping ErrSchedule, joined with the

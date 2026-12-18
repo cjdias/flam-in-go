@@ -67,7 +67,7 @@ type ITrigger interface {
 //
 // An ITriggerFactory is safe for concurrent use.
 type ITriggerFactory interface {
-	// Close closes the running triggers and the factory, after which
+	// Closer closes the running triggers and the factory, after which
 	// every creation fails. It returns nil, and calling it again is a
 	// no-op.
 	io.Closer

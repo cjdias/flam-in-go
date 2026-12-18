@@ -6,6 +6,7 @@ import (
 	"maps"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
@@ -16,27 +17,37 @@ import (
 // schedulerConfig is what a scheduler is created from.
 type schedulerConfig struct {
 	jobs     []*job
+	config   flam.IConfig
+	lockers  flam.ILockerFactory // nil without lock feature
 	triggers flam.ICronTriggerFactory
 	clock    flam.IClock
 	logger   flam.ILogger // nil for no logging
 	channel  string
+	observe  bool // reconfigures the jobs on the changes of their configuration
 }
 
-// scheduler is the [flam.IWatchdogProcess] running the jobs: its Run
-// method creates a cron trigger per active job, calling the job at each
-// time matched by its schedule, until its context is done or it is
-// closed.
+// scheduler is the [flam.IScheduler] running the jobs: its Run method
+// creates a cron trigger per active job, calling the job at each time
+// matched by its schedule, until its context is done or it is closed,
+// the trigger of a job being replaced when the job is reconfigured.
 type scheduler struct {
 	schedulerConfig
 
+	// entries holds the entry of each job, in job id order, and byId the
+	// same entries by job id. Both are set once.
+	entries []*entry
+	byId    map[string]*entry
+
 	// mu guards the state of the scheduler: closed, set by Close, which
-	// also closes closeCh, and the run under way, if any, with the done
-	// channel closed once it ended, and the failures of the last runs of
-	// the jobs, by job id.
+	// also closes closeCh, the run under way, if any, with the context of
+	// its jobs, runCtx, and the done channel closed once it ended, the
+	// failures of the last runs of the jobs, by job id, and the job and
+	// trigger of each entry.
 	mu       sync.Mutex
 	closed   bool
 	closeCh  chan struct{}
 	running  bool
+	runCtx   context.Context
 	done     chan struct{}
 	failures map[string]error
 
@@ -46,17 +57,44 @@ type scheduler struct {
 	gate sync.RWMutex
 }
 
-// compile time check that *scheduler implements IWatchdogProcess
-var _ flam.IWatchdogProcess = (*scheduler)(nil)
+// entry is a job of the scheduler, with the trigger running it.
+type entry struct {
+	id string
+
+	// job is the current configuration of the job, replaced, never
+	// changed, when the job is reconfigured, and configured the last one
+	// read from the configuration, guarded by the mutex of the scheduler.
+	job        *job
+	configured *job
+
+	// trigger is the trigger of the job, while the scheduler runs and the
+	// job is active, nil otherwise, guarded by the mutex of the scheduler.
+	trigger flam.ICronTrigger
+
+	// busy is held by a run of the job, so that a run of the trigger
+	// replacing another never overlaps a run of the replaced one.
+	busy sync.Mutex
+}
+
+// compile time check that *scheduler implements IScheduler
+var _ flam.IScheduler = (*scheduler)(nil)
 
 // newScheduler returns a scheduler, not running.
 func newScheduler(
 	config schedulerConfig,
 ) *scheduler {
-	return &scheduler{
+	s := &scheduler{
 		schedulerConfig: config,
+		byId:            map[string]*entry{},
 		closeCh:         make(chan struct{}),
 	}
+	for _, j := range config.jobs {
+		e := &entry{id: j.id, job: j, configured: j}
+		s.entries = append(s.entries, e)
+		s.byId[j.id] = e
+	}
+	slices.SortFunc(s.entries, func(a, b *entry) int { return strings.Compare(a.id, b.id) })
+	return s
 }
 
 // Close stops the scheduler: a run under way, if any, stops creating
@@ -84,41 +122,50 @@ func (s *scheduler) Id() string {
 
 // Run schedules the active jobs, and runs each at the times matched by
 // its schedule until the context is done or the scheduler is closed,
-// then stops, as Close tells, returning the failures of the jobs whose
-// last run failed, joined in job id order, so that they are not
-// lost without logger, a run ended by the stop not counting. It fails
-// when a run is under way, once the scheduler is closed, and when the
-// trigger of a job cannot be created. A nil context never ends.
+// observing the configuration of the jobs when set to, then stops, as
+// Close tells, returning the failures of the jobs whose last run failed,
+// joined in job id order, so that they are not lost without logger, a run
+// ended by the stop not counting. It fails when a run is under way, once
+// the scheduler is closed, when the trigger of a job cannot be created,
+// and when the configuration cannot be observed. A nil context never
+// ends.
 func (s *scheduler) Run(
 	ctx context.Context,
 ) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	runCtx, cancel := context.WithCancel(ctx)
 
 	s.mu.Lock()
 	switch {
 	case s.closed:
 		s.mu.Unlock()
+		cancel()
 		return newErrClosed(schedulerRunMessage, ProcessId)
 	case s.running:
 		s.mu.Unlock()
+		cancel()
 		return newErrRunning(schedulerRunMessage, ProcessId)
 	}
 	s.running = true
+	s.runCtx = runCtx
 	s.done = make(chan struct{})
 	s.failures = map[string]error{}
+	err := s.scheduleAllLocked()
 	s.mu.Unlock()
 
-	runCtx, cancel := context.WithCancel(ctx)
-	triggers, err := s.schedule(runCtx)
+	if err == nil {
+		err = s.startObserving()
+	}
 	if err == nil {
 		select {
 		case <-ctx.Done():
 		case <-s.closeCh:
 		}
 	}
-	return errors.Join(append([]error{err}, s.stop(cancel, triggers)...)...)
+	s.stopObserving()
+	return errors.Join(append([]error{err}, s.stop(cancel)...)...)
 }
 
 func (s *scheduler) IsRunning() bool {
@@ -128,23 +175,46 @@ func (s *scheduler) IsRunning() bool {
 	return s.running
 }
 
-// schedule creates the trigger of each active job, returning them, along
-// with the error of the first one that cannot be created.
-func (s *scheduler) schedule(
-	ctx context.Context,
-) ([]flam.ICronTrigger, error) {
-	var triggers []flam.ICronTrigger
-	for _, j := range s.jobs {
-		if !j.active {
-			continue
+// scheduleAllLocked creates the trigger of each active job, returning
+// the error of the first one that cannot be created. The mutex must be
+// held.
+func (s *scheduler) scheduleAllLocked() error {
+	for _, e := range s.entries {
+		if err := s.scheduleLocked(e, schedulerRunMessage); err != nil {
+			return err
 		}
-		t, err := s.triggers.NewCron(TriggerIdPrefix+j.id, j.schedule, s.callback(ctx, j))
-		if err != nil {
-			return triggers, newErrSchedule(schedulerRunMessage, j.id, err)
-		}
-		triggers = append(triggers, t)
 	}
-	return triggers, nil
+	return nil
+}
+
+// scheduleLocked creates the trigger of the job of the entry, when the
+// scheduler runs and the job is active, failing with the error wrapping
+// ErrSchedule, of the message, when it cannot be created. The mutex must
+// be held.
+func (s *scheduler) scheduleLocked(
+	e *entry,
+	message string,
+) error {
+	if s.runCtx == nil || !e.job.active {
+		return nil
+	}
+	t, err := s.triggers.NewCron(TriggerIdPrefix+e.id, e.job.schedule, s.callback(s.runCtx, e))
+	if err != nil {
+		return newErrSchedule(message, e.id, err)
+	}
+	e.trigger = t
+	return nil
+}
+
+// unscheduleLocked closes the trigger of the job of the entry, if any, a
+// run under way ending as it would. The mutex must be held.
+func (s *scheduler) unscheduleLocked(
+	e *entry,
+) {
+	if e.trigger != nil {
+		_ = e.trigger.Close() // always nil
+		e.trigger = nil
+	}
 }
 
 // stop closes the triggers, so that no run of a job starts, cancels the
@@ -152,11 +222,14 @@ func (s *scheduler) schedule(
 // returning the failures of the last runs of the jobs, in job id order.
 func (s *scheduler) stop(
 	cancel context.CancelFunc,
-	triggers []flam.ICronTrigger,
 ) []error {
-	for _, t := range triggers {
-		_ = t.Close() // always nil
+	s.mu.Lock()
+	for _, e := range s.entries {
+		s.unscheduleLocked(e)
 	}
+	s.runCtx = nil
+	s.mu.Unlock()
+
 	cancel()
 	s.gate.Lock() // waits for the runs under way
 	defer s.gate.Unlock()
@@ -176,13 +249,14 @@ func (s *scheduler) stop(
 	return errs
 }
 
-// callback returns the callback of the trigger of the job, running it
-// with the context, unless the context is done, as the scheduler stops,
-// and keeping the failure of the run, or clearing the one of the previous
-// run, unless the run was skipped, or ended by the stop.
+// callback returns the callback of the trigger of the job of the entry,
+// running its current configuration with the context, unless the context
+// is done, as the scheduler stops, or a run of a replaced trigger is under
+// way, and keeping the failure of the run, or clearing the one of the
+// previous run, unless the run was skipped, or ended by the stop.
 func (s *scheduler) callback(
 	ctx context.Context,
-	j *job,
+	e *entry,
 ) flam.TriggerCallback {
 	return func() error {
 		s.gate.RLock()
@@ -191,6 +265,15 @@ func (s *scheduler) callback(
 		if ctx.Err() != nil {
 			return nil
 		}
+		s.mu.Lock()
+		j := e.job
+		s.mu.Unlock()
+		if !e.busy.TryLock() {
+			s.signal(flam.LogDebug, schedulerSkippedMessage, j, container.Bag{})
+			return nil
+		}
+		defer e.busy.Unlock()
+
 		ran, err := s.runJob(ctx, j)
 		if ran && ctx.Err() == nil {
 			s.mu.Lock()

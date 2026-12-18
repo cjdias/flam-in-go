@@ -47,4 +47,38 @@
 // The schedules are validated by the ICronTriggerFactory when the process
 // is created, so that an invalid cron expression or location fails the
 // boot of the application, with an error wrapping [ErrSchedule].
+//
+// # Dynamic scheduling
+//
+// The process is also the
+// [github.com/cjdias/flam-in-go/pkg/flam.IScheduler] of the container,
+// whose jobs can be rescheduled, paused and resumed while the application
+// runs, such as from an administration endpoint:
+//
+//	err := s.Reschedule("report", flam.CronSchedule{Spec: "@every 30m"})
+//	err = s.SetActive("cleanup", false)
+//
+// A new schedule is validated before anything changes, an invalid one
+// failing with [ErrSchedule] and leaving the job as it was. The trigger of
+// the job is then replaced: a run under way ends as it would, and a time
+// matched by the new schedule while it runs is skipped, so that a job is
+// never run twice at once. A change made while the process does not run
+// is kept for its next run.
+//
+// When [ObserveConfigPath] is true, the process also observes, while it
+// runs, the configuration of the jobs and its defaults, with the
+// configuration observers of ids [JobObserverId] and
+// [JobDefaultsObserverId], so that changing it, by Set or by reloading a
+// configuration source, reconfigures the jobs whose configuration
+// changed, as read again from the configuration: their schedule, but also
+// their activity, timeout and lock. A configuration that cannot be read,
+// such as an invalid schedule, leaves the job as it was, its failure
+// signalled at the error level. A change made by the control methods lasts
+// until the configuration of its job changes, the last change winning.
+//
+// The changes are local to the instance making them, and are not kept
+// across the restarts of the application: to reschedule a job on every
+// instance, change the configuration of a source they share and observe
+// it, or apply the change on each instance, such as from a message of a
+// broker. Each reconfiguration is signalled at the info level.
 package scheduler

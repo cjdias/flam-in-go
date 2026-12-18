@@ -124,10 +124,10 @@ func Test_Bundle(t *testing.T) {
 		}
 	})
 
-	t.Run("should register a single grouped provider", func(t *testing.T) {
+	t.Run("should register the scheduler provider, then the grouped process provider", func(t *testing.T) {
 		a := testutil.NewApp()
 		testutil.NoError(t, scheduler.NewBundle().Register(a))
-		testutil.Equal(t, "calls", a.Calls(), []string{"provider/1"})
+		testutil.Equal(t, "calls", a.Calls(), []string{"provider/0", "provider/1"})
 	})
 
 	t.Run("should return the error of the application", func(t *testing.T) {
