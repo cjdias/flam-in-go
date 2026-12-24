@@ -749,3 +749,36 @@ func Test_Error_ConcurrentUse(t *testing.T) {
 		testutil.Context(t, base, map[string]any{"nested": map[string]any{"k": "v"}})
 	})
 }
+
+func Test_ErrorContext(t *testing.T) {
+	sentinel := errors.New("sentinel")
+	inner := flam.NewWrappedError(sentinel, "inner").With("path", "a.sql").With("id", "inner")
+	middle := fmt.Errorf("plain: %w", inner)
+	outer := flam.NewWrappedError(middle, "outer").With("id", "outer")
+
+	for _, tc := range []struct {
+		name string
+		err  error
+		want map[string]any
+	}{
+		{"nil error", nil, map[string]any{}},
+		{"nil *Error", (*flam.Error)(nil), map[string]any{}},
+		{"chain without *Error", fmt.Errorf("x: %w", sentinel), map[string]any{}},
+		{"single *Error", inner, map[string]any{"path": "a.sql", "id": "inner"}},
+		{"outer fields win, inner fields kept through plain errors", outer, map[string]any{"path": "a.sql", "id": "outer"}},
+		{"joined errors, depth first", errors.Join(
+			flam.NewError("a").With("first", 1).With("shared", "a"),
+			flam.NewError("b").With("second", 2).With("shared", "b"),
+		), map[string]any{"first": 1, "second": 2, "shared": "a"}},
+	} {
+		t.Run("should merge the context of "+tc.name, func(t *testing.T) {
+			testutil.Equal(t, "ErrorContext()", flam.ErrorContext(tc.err), tc.want)
+		})
+	}
+
+	t.Run("should return a copy", func(t *testing.T) {
+		got := flam.ErrorContext(inner)
+		got["path"] = "changed"
+		testutil.Equal(t, "Context()", inner.Context()["path"], "a.sql")
+	})
+}

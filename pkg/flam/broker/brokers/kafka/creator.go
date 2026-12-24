@@ -1,6 +1,8 @@
 package kafka
 
 import (
+	"time"
+
 	kafkago "github.com/segmentio/kafka-go"
 	"go.uber.org/dig"
 
@@ -107,9 +109,10 @@ func (c *creator) Create(
 			StartOffset:    startOffsets[startOffset],
 			CommitInterval: commitInterval,
 		},
-		retryBackoff: retryBackoff,
-		registry:     base.NewRegistry(id),
-		telemetry:    tel,
+		retryBackoff:   retryBackoff,
+		createAttempts: createAttempts(autoCreateTopic, maxAttempts),
+		registry:       base.NewRegistry(id),
+		telemetry:      tel,
 	}, nil
 }
 
@@ -124,6 +127,11 @@ var balancers = map[string]func() kafkago.Balancer{
 	BalancerLeastBytes: func() kafkago.Balancer { return &kafkago.LeastBytes{} },
 }
 
+// topicBackoff is the first delay before writing again a message to a
+// topic the cluster is creating, doubled at each attempt up to the retry
+// backoff.
+const topicBackoff = 100 * time.Millisecond
+
 // requiredAcks are the kafka-go acknowledgements of the names.
 var requiredAcks = map[string]kafkago.RequiredAcks{
 	AcksNone: kafkago.RequireNone,
@@ -135,4 +143,17 @@ var requiredAcks = map[string]kafkago.RequiredAcks{
 var startOffsets = map[string]int64{
 	OffsetFirst: kafkago.FirstOffset,
 	OffsetLast:  kafkago.LastOffset,
+}
+
+// createAttempts returns the number of writes of a message to a topic the
+// cluster is creating: the maximum attempts of the writer when the topics
+// are created on publish, 1 otherwise.
+func createAttempts(
+	autoCreateTopic bool,
+	maxAttempts int,
+) int {
+	if autoCreateTopic {
+		return maxAttempts
+	}
+	return 1
 }

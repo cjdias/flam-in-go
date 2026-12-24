@@ -240,6 +240,24 @@ func Test_Connection_Derived(t *testing.T) {
 		testutil.Equal(t, "receiver without publisher", len(publisher.channels), 4)
 	})
 
+	t.Run("should keep the publisher across WithContext, unless the context holds one", func(t *testing.T) {
+		conn, _ := newConnection(t)
+		publisher := &recordPublisher{}
+		published := conn.WithPublisher(publisher)
+
+		testutil.NoError(t, published.WithContext(context.Background()).Create(&item{Name: "a"}).Error)
+		testutil.Equal(t, "kept", len(publisher.channels), 4)
+
+		other := &recordPublisher{}
+		ctx := context.WithValue(context.Background(), flam.ContextPublisherKey, flam.IPubSub[string, flam.RecordEvent](other))
+		testutil.NoError(t, published.WithContext(ctx).Create(&item{Name: "b"}).Error)
+		testutil.Equal(t, "context publisher", len(other.channels), 4)
+		testutil.Equal(t, "connection publisher unused", len(publisher.channels), 4)
+
+		testutil.NoError(t, conn.WithContext(context.Background()).Create(&item{Name: "c"}).Error)
+		testutil.Equal(t, "receiver without publisher", len(publisher.channels), 4)
+	})
+
 	t.Run("should deliver the events through a pubsub", func(t *testing.T) {
 		conn, _ := newConnection(t)
 		ps := pubsub.New[string, flam.RecordEvent]()

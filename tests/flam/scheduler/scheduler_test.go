@@ -828,6 +828,18 @@ func Test_Timeout(t *testing.T) {
 			map[string]any{"id": "a", "timeout": 30 * time.Second})
 	})
 
+	t.Run("should signal the timeout once when the job returns the cause of its context", func(t *testing.T) {
+		l, clock, _ := begin(t, func(ctx context.Context) error { <-ctx.Done(); return context.Cause(ctx) }, timeout)
+		clock.Advance(30 * time.Second)
+
+		err := l.failure(t, "a")
+		testutil.Error(t, err, scheduler.ErrTimeout, "unable to run scheduled job: scheduled job timed out",
+			map[string]any{"id": "a", "timeout": 30 * time.Second})
+		if errors.Is(err, scheduler.ErrJob) {
+			t.Fatalf("failure = %v, want no ErrJob", err)
+		}
+	})
+
 	t.Run("should signal a timeout though the job returned nil", func(t *testing.T) {
 		values := hourly("a")
 		values[scheduler.DefaultTimeoutConfigPath] = 30 * time.Second

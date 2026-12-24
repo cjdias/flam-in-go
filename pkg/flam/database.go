@@ -194,6 +194,11 @@ type IDatabaseConnection interface {
 
 	// WithPublisher returns the connection publishing on publisher the
 	// events of the [Record] values it handles, as described by Record.
+	// Its WithContext method keeps the publisher, unless the context holds
+	// one of its own; the WithContext method of the gorm.DB values chained
+	// from it, such as conn.Where(...).WithContext(ctx), replaces the
+	// statement context, and so drops the publisher: call WithContext on
+	// the connection first.
 	WithPublisher(publisher IPubSub[string, RecordEvent]) IDatabaseConnection
 
 	// GetPublisher returns the publisher of the connection, or nil when it

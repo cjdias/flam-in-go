@@ -25,7 +25,10 @@
 // the logger of the container, configured at [ChannelConfigPath],
 // [LevelConfigPath] and [TimeFieldConfigPath], and, when
 // [SetDefaultConfigPath] holds true, makes it the default logger of
-// [log/slog] when the application boots.
+// [log/slog] when the application boots. As the log streams keep only the
+// entries of the channels they list, list the channel of the bridge,
+// [DefaultChannel] unless configured, or "*", in the channels of the
+// streams that are to write the records.
 //
 // The package is named slogbridge, so as not to clash with [log/slog].
 package slogbridge

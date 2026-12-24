@@ -19,7 +19,10 @@ const (
 	ParserCreatorGroup = bundleId + ".parsers.creator"
 
 	// SourceConfigPath is the configuration path holding one source
-	// configuration per source id, as read by the source factory.
+	// configuration per source id, as read by the source factory. As the
+	// configuration reads a dot as a path separator, a source id holds no
+	// dot: the configuration of an id such as "conf.d" would be read as
+	// the field "d" of the source "conf".
 	SourceConfigPath = bundleId + ".sources"
 
 	// SourceDefaultsConfigPath is the configuration path holding the defaults

@@ -63,3 +63,59 @@ func connectionCreatorPolicy(
 	}
 	return dbresolver.RandomPolicy{}
 }
+
+// resolverCallback is the name of the callbacks of the dbresolver plugin.
+const resolverCallback = "gorm:db_resolver"
+
+// resolvedKey is the setting of a statement holding the pool its resolver
+// callback chose.
+const resolvedKey = "flam:database:resolved"
+
+// connectionCreatorResolveOnce wraps the callbacks of the dbresolver
+// plugin so that a statement is resolved once: the dbresolver.Write and
+// dbresolver.Read clauses resolve the statement as they are added, and the
+// callbacks of the statement would resolve it again, which, with the
+// round robin policy, moves its counter twice per statement, choosing the
+// same pool each time. A statement already resolved to its pool keeps it.
+func connectionCreatorResolveOnce(
+	db *gorm.DB,
+) {
+	// the replacements are registered before every other callback, as
+	// the callbacks they replace, as gorm runs, among the callbacks of a
+	// name, the last registered of those sorted last
+	callbacks := db.Callback()
+	type processor interface {
+		Get(name string) func(*gorm.DB)
+	}
+	type replacer interface {
+		Replace(name string, fn func(*gorm.DB)) error
+	}
+	for _, p := range []struct {
+		processor processor
+		replacer  replacer
+	}{
+		{callbacks.Create(), callbacks.Create().Before("*")},
+		{callbacks.Query(), callbacks.Query().Before("*")},
+		{callbacks.Update(), callbacks.Update().Before("*")},
+		{callbacks.Delete(), callbacks.Delete().Before("*")},
+		{callbacks.Row(), callbacks.Row().Before("*")},
+		{callbacks.Raw(), callbacks.Raw().Before("*")},
+	} {
+		_ = p.replacer.Replace(resolverCallback, resolveOnce(p.processor.Get(resolverCallback))) // registered by the plugin
+	}
+}
+
+// resolveOnce returns the callback calling resolve, unless the statement
+// was resolved to its current pool already, recording the pool chosen.
+func resolveOnce(
+	resolve func(*gorm.DB),
+) func(*gorm.DB) {
+	return func(db *gorm.DB) {
+		stmt := db.Statement
+		if pool, ok := stmt.Settings.Load(resolvedKey); ok && pool == stmt.ConnPool {
+			return
+		}
+		resolve(db)
+		stmt.Settings.Store(resolvedKey, stmt.ConnPool)
+	}
+}

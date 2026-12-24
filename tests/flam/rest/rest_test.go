@@ -371,6 +371,32 @@ func Test_DecodeQuery(t *testing.T) {
 		testutil.Equal(t, "params", p, params{Id: 4, Name: "x"})
 	})
 
+	t.Run("should decode the durations", func(t *testing.T) {
+		type timing struct {
+			Wait time.Duration `schema:"wait"`
+		}
+		for _, tc := range []struct {
+			query string
+			want  time.Duration
+		}{
+			{"wait=1m30s", 90 * time.Second},
+			{"wait=50ms", 50 * time.Millisecond},
+			{"wait=1500", 1500 * time.Nanosecond},
+		} {
+			t.Run(tc.query, func(t *testing.T) {
+				p := timing{}
+				testutil.NoError(t, rest.DecodeQuery(decoder, httptest.NewRequest(http.MethodGet, "/?"+tc.query, nil), &p))
+				testutil.Equal(t, "Wait", p.Wait, tc.want)
+			})
+		}
+		t.Run("should refuse an invalid duration", func(t *testing.T) {
+			err := rest.DecodeQuery(decoder, httptest.NewRequest(http.MethodGet, "/?wait=soon", nil), &timing{})
+			if !errors.Is(err, rest.ErrDecode) {
+				t.Fatalf("DecodeQuery() = %v, want ErrDecode", err)
+			}
+		})
+	})
+
 	t.Run("should fail with an invalid value", func(t *testing.T) {
 		err := rest.DecodeQuery(decoder, httptest.NewRequest(http.MethodGet, "/?id=x", nil), &params{})
 		var e *flam.Error

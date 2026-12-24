@@ -93,8 +93,13 @@ func (t *cronTriggerImpl) Next() time.Time {
 	return t.next
 }
 
-// start starts the goroutine of the trigger.
+// start sets the first time the trigger fires, so that Next reports it
+// from the creation of the trigger on, then starts the goroutine of the
+// trigger, which arms its timer for it.
 func (t *cronTriggerImpl) start() {
+	t.mu.Lock()
+	t.next = t.parsed.Next(t.clock.Now())
+	t.mu.Unlock()
 	go t.run()
 }
 

@@ -21,6 +21,24 @@
 // stored at [FlusherPeriodConfigPath], and a last time when the
 // application closes.
 //
+// # Channels
+//
+// An entry is signaled on a channel, such as "flam.watchdog", and kept by
+// the streams listing the channel in their channels field, "*" listing
+// every channel, while a broadcast entry is kept by every stream. A
+// stream's channels default to none, so that a stream configured without
+// them keeps only the broadcast entries: list the channels of the
+// entries to keep, such as those of the flam features logging on their
+// own channels, "flam.watchdog", "flam.rest", "flam.grpc",
+// "flam.migration", "flam.scheduler", "flam.broker", "flam.jobs",
+// "flam.outbox", "flam.lock.leader" and the channel of the log/slog
+// bridge, "slog" unless configured:
+//
+//	flam:
+//	  log:
+//	    streams:
+//	      console: {driver: flam.log.streams.driver.console, channels: ["*"]}
+//
 // The [github.com/cjdias/flam-in-go/pkg/flam/log/slogbridge] package
 // bridges the standard [log/slog] package to the logger.
 //

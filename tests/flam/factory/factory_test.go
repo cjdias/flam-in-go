@@ -301,7 +301,8 @@ func Test_Generate(t *testing.T) {
 	t.Run("should fail when no creator accepts the configuration", func(t *testing.T) {
 		_, err := newFactory(t, Bag{"a": Bag{}}, &creator{driver: "x"}).Generate("a")
 		testutil.Error(t, err, factory.ErrNoCreator,
-			"unable to generate resource: no factory creator accepts the resource", map[string]any{"id": "a"})
+			"unable to generate resource: no factory creator accepts the resource: id \"a\", driver none",
+			map[string]any{"id": "a", "driver": nil})
 	})
 
 	t.Run("should wrap the creator error", func(t *testing.T) {
@@ -501,7 +502,8 @@ func Test_GenerateAll(t *testing.T) {
 	t.Run("should stop at the first failure, in id order", func(t *testing.T) {
 		f := newFactory(t, Bag{"a": Bag{"driver": "x"}, "b": Bag{}, "c": Bag{"driver": "x"}}, &creator{driver: "x"})
 		testutil.Error(t, f.GenerateAll(), factory.ErrNoCreator,
-			"unable to generate resource: no factory creator accepts the resource", map[string]any{"id": "b"})
+			"unable to generate resource: no factory creator accepts the resource: id \"b\", driver none",
+			map[string]any{"id": "b", "driver": nil})
 		testutil.Equal(t, "Stored()", f.Stored(), []string{"a"})
 	})
 
@@ -727,10 +729,11 @@ func Test_New_Config(t *testing.T) {
 	})
 
 	t.Run("should only hold stored resources without creators", func(t *testing.T) {
-		f := newFactory(t, Bag{"a": Bag{}})
+		f := newFactory(t, Bag{"a": Bag{"driver": 7}})
 		_, err := f.Get("a")
 		testutil.Error(t, err, factory.ErrNoCreator,
-			"unable to generate resource: no factory creator accepts the resource", map[string]any{"id": "a"})
+			"unable to generate resource: no factory creator accepts the resource: id \"a\", driver 7",
+			map[string]any{"id": "a", "driver": 7})
 		testutil.NoError(t, f.Store("b", &resource{id: "b"}))
 		testutil.Equal(t, "Stored()", f.Stored(), []string{"b"})
 	})
@@ -755,7 +758,8 @@ func Test_Creators(t *testing.T) {
 		first, second := &creator{driver: "x"}, &creator{driver: "y"}
 		_, err := newFactory(t, Bag{"a": Bag{"driver": "z"}}, first, second).Generate("a")
 		testutil.Error(t, err, factory.ErrNoCreator,
-			"unable to generate resource: no factory creator accepts the resource", map[string]any{"id": "a"})
+			"unable to generate resource: no factory creator accepts the resource: id \"a\", driver \"z\"",
+			map[string]any{"id": "a", "driver": "z"})
 		testutil.Equal(t, "accepted", [2]int32{first.accepted.Load(), second.accepted.Load()}, [2]int32{1, 1})
 		testutil.Equal(t, "created", [2]int32{first.created.Load(), second.created.Load()}, [2]int32{0, 0})
 	})
@@ -841,7 +845,8 @@ func Test_Creation_Failures(t *testing.T) {
 		},
 		{
 			name: "should fail with ErrNoCreator when no creator accepts", config: Bag{"a": Bag{"driver": "other"}},
-			sentinel: factory.ErrNoCreator, suffix: "no factory creator accepts the resource", ctx: map[string]any{"id": "a"},
+			sentinel: factory.ErrNoCreator, suffix: "no factory creator accepts the resource: id \"a\", driver \"other\"",
+			ctx: map[string]any{"id": "a", "driver": "other"},
 		},
 		{
 			name: "should wrap the creator error", config: Bag{"a": Bag{}},

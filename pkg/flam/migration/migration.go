@@ -184,6 +184,6 @@ func renderFile(
 
 // Messages of the errors of the migrations.
 const (
-	migrationFileMessage = "unable to run migration file"
-	migrationDownMessage = "unable to revert migration"
+	migrationFileMessage = "unable to apply migration"
+	migrationDownMessage = "migration has no down step"
 )

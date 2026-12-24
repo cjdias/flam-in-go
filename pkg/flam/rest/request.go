@@ -7,7 +7,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gorilla/schema"
 
@@ -29,10 +32,28 @@ func EndpointOf(
 // NewDecoder returns the decoder of the path values and of the query of
 // the requests, ignoring the keys matching no field of the decoded value,
 // as provided to the container by the bundle returned from [NewBundle].
+// It decodes a [time.Duration] from its text, such as "1m30s", as
+// [time.ParseDuration] reads it, or from a whole number of nanoseconds.
 func NewDecoder() *schema.Decoder {
 	decoder := schema.NewDecoder()
 	decoder.IgnoreUnknownKeys(true)
+	decoder.RegisterConverter(time.Duration(0), decodeDuration)
 	return decoder
+}
+
+// decodeDuration returns the duration of the text, read by
+// time.ParseDuration or as a whole number of nanoseconds, or the invalid
+// value, which the decoder reports as a conversion error.
+func decodeDuration(
+	text string,
+) reflect.Value {
+	if d, err := time.ParseDuration(text); err == nil {
+		return reflect.ValueOf(d)
+	}
+	if n, err := strconv.ParseInt(text, 10, 64); err == nil {
+		return reflect.ValueOf(time.Duration(n))
+	}
+	return reflect.Value{}
 }
 
 // DecodePath decodes the path values of the request, named by the

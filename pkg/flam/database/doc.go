@@ -15,7 +15,7 @@
 //	flam:
 //	  database:
 //	    dialects:
-//	      main: {driver: flam.database.dialects.driver.sqlite, host: app.db}
+//	      main: {driver: flam.database.dialects.driver.sqlite, path: app.db}
 //	    connections:
 //	      main: {dialect: main}
 //

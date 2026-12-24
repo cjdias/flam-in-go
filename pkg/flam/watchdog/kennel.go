@@ -390,9 +390,21 @@ func (k *kennel) creationErr() error {
 func (k *kennel) run(
 	onSignals bool,
 ) error {
+	// the signals are caught before the kennel reports it runs, so that a
+	// signal sent once IsRunning reports true drains the kennel rather
+	// than ending the program
+	var closeErr error
+	stop := signals.Notify(onSignals, func(next <-chan os.Signal, done <-chan struct{}, unlisten func()) {
+		if k.drainFor(next, done) {
+			unlisten()
+			closeErr = k.close()
+		}
+	})
+
 	k.mu.Lock()
 	if k.closed {
 		k.mu.Unlock()
+		stop()
 		return newErrClosed(kennelRunMessage, KennelId)
 	}
 	var ids []string
@@ -404,19 +416,12 @@ func (k *kennel) run(
 	}
 	if len(ids) == 0 {
 		k.mu.Unlock()
+		stop()
 		return nil
 	}
 	k.running = true
 	k.mu.Unlock()
 	defer k.setRunning(false)
-
-	var closeErr error
-	stop := signals.Notify(onSignals, func(next <-chan os.Signal, done <-chan struct{}, unlisten func()) {
-		if k.drainFor(next, done) {
-			unlisten()
-			closeErr = k.close()
-		}
-	})
 
 	errs := make([]error, len(ids))
 	var wg sync.WaitGroup

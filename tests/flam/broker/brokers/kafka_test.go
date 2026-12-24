@@ -20,6 +20,7 @@ import (
 // calling onWrite, when set, after each write.
 type fakeWriter struct {
 	err      error
+	errs     []error // returned, in order, by the first writes, before err
 	closeErr error
 	onWrite  func()
 
@@ -34,6 +35,13 @@ func (w *fakeWriter) WriteMessages(_ context.Context, msgs ...kafkago.Message) e
 	w.mu.Unlock()
 	if w.onWrite != nil {
 		w.onWrite()
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.errs) > 0 {
+		err := w.errs[0]
+		w.errs = w.errs[1:]
+		return err
 	}
 	return w.err
 }
@@ -424,6 +432,48 @@ func Test_Kafka_Publish(t *testing.T) {
 		testutil.Error(t, b.Publish(ctx, "orders", nil, nil), broker.ErrPublish,
 			"unable to publish kafka broker message: unable to publish broker message: boom",
 			map[string]any{"id": "main", "topic": "orders"})
+	})
+
+	t.Run("should write again to a topic being created, when the topics are created on publish", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			fields container.Bag
+			errs   []error
+			err    error
+			writes int
+			fails  bool
+		}{
+			{"created after two refusals", container.Bag{brokerkafka.ConfigFieldAutoCreateTopic: true, brokerkafka.ConfigFieldRetryBackoff: "10ms"},
+				[]error{kafkago.UnknownTopicOrPartition, kafkago.UnknownTopicOrPartition}, nil, 3, false},
+			{"never created, up to the max attempts", container.Bag{brokerkafka.ConfigFieldAutoCreateTopic: true, brokerkafka.ConfigFieldRetryBackoff: "1ms", brokerkafka.ConfigFieldMaxAttempts: 3},
+				nil, kafkago.UnknownTopicOrPartition, 3, true},
+			{"topics not created on publish", container.Bag{},
+				nil, kafkago.UnknownTopicOrPartition, 1, true},
+			{"another error", container.Bag{brokerkafka.ConfigFieldAutoCreateTopic: true},
+				nil, errors.New("boom"), 1, true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				k := newFakeKafka()
+				k.writer.errs, k.writer.err = tc.errs, tc.err
+				b := kafkaBroker(t, k, tc.fields)
+				err := b.Publish(ctx, "orders", []byte("one"), nil)
+				testutil.Equal(t, "failed", err != nil, tc.fails)
+				testutil.Equal(t, "writes", len(k.writer.written()), tc.writes)
+			})
+		}
+	})
+
+	t.Run("should stop writing again to a topic being created once the context is done", func(t *testing.T) {
+		k := newFakeKafka()
+		k.writer.err = kafkago.UnknownTopicOrPartition
+		b := kafkaBroker(t, k, container.Bag{brokerkafka.ConfigFieldAutoCreateTopic: true, brokerkafka.ConfigFieldRetryBackoff: "1h"})
+		publishCtx, cancel := context.WithCancel(ctx)
+		k.writer.onWrite = cancel
+		err := b.Publish(publishCtx, "orders", []byte("one"), nil)
+		if !errors.Is(err, kafkago.UnknownTopicOrPartition) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("Publish() = %v, want the unknown topic and the cancellation", err)
+		}
+		testutil.Equal(t, "writes", len(k.writer.written()), 1)
 	})
 
 	t.Run("should close the writer with the broker", func(t *testing.T) {

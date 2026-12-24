@@ -187,6 +187,7 @@ func (c *connectionCreator) open(
 		_ = conn.Close()
 		return nil, newErrResolver(connectionCreatorCreateMessage, s.id, err)
 	}
+	connectionCreatorResolveOnce(db)
 	return conn, nil
 }
 

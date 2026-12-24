@@ -3,6 +3,11 @@ package grpc
 // bundleId is the id of the bundle returned by [NewBundle].
 const bundleId = "flam.grpc"
 
+// LogChannel is the log channel of the entries of the standard logger
+// adaptor and of the log and recovery interceptors, unless their channel
+// field is set: list it in the channels of the log streams to keep them.
+const LogChannel = bundleId
+
 // Configuration paths and container groups of the servers, the logger
 // adaptors, the interceptors and the services.
 const (

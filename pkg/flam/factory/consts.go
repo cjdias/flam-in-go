@@ -6,6 +6,10 @@ const (
 	// ErrorFieldID holds the resource id given to the method.
 	ErrorFieldID = "id"
 
+	// ErrorFieldDriver holds the driver field of a resource configuration
+	// no creator accepts, nil when unset.
+	ErrorFieldDriver = "driver"
+
 	// ErrorFieldResourceID holds the id returned by the Id method of
 	// a resource whose id does not match, with [ErrIDMismatch].
 	ErrorFieldResourceID = "resource_id"

@@ -40,11 +40,11 @@ func newCronFactory(t *testing.T, now time.Time) (flam.ICronTriggerFactory, *tes
 	return f, clock
 }
 
-// armed waits for the trigger to wait for its next fire, and returns its
-// time.
-func armed(t *testing.T, tr flam.ICronTrigger) time.Time {
+// armed waits for the trigger to wait for its next fire, its timer being
+// armed on the clock, and returns its time.
+func armed(t *testing.T, clock *testutil.Clock, tr flam.ICronTrigger) time.Time {
 	t.Helper()
-	eventually(t, "armed", func() bool { return !tr.Next().IsZero() })
+	eventually(t, "armed", func() bool { return !tr.Next().IsZero() && clock.Timers() > 0 })
 	return tr.Next()
 }
 
@@ -52,7 +52,7 @@ func armed(t *testing.T, tr flam.ICronTrigger) time.Time {
 // is at want, and advances the clock to it.
 func fireAt(t *testing.T, clock *testutil.Clock, tr flam.ICronTrigger, want time.Time) {
 	t.Helper()
-	next := armed(t, tr)
+	next := armed(t, clock, tr)
 	if !next.Equal(want) {
 		t.Fatalf("Next() = %v, want %v", next, want)
 	}
@@ -207,7 +207,8 @@ func Test_Cron_Creation(t *testing.T) {
 		testutil.Equal(t, "Id()", tr.Id(), "a")
 		testutil.Equal(t, "Schedule()", tr.Schedule(), schedule)
 		testutil.Equal(t, "IsRunning()", tr.IsRunning(), true)
-		testutil.Equal(t, "Next()", armed(t, tr), start.Add(15*time.Minute))
+		testutil.Equal(t, "Next() once created", tr.Next(), start.Add(15*time.Minute))
+		testutil.Equal(t, "Next()", armed(t, clock, tr), start.Add(15*time.Minute))
 		testutil.Equal(t, "timers", clock.Timers(), 1)
 	})
 }
@@ -316,7 +317,7 @@ func Test_Cron_Schedules(t *testing.T) {
 				testutil.NoError(t, err)
 
 				for i, want := range s.want {
-					next := armed(t, tr)
+					next := armed(t, clock, tr)
 					if !next.Equal(want) {
 						t.Fatalf("Next() %d = %v, want %v", i, next, want)
 					}
@@ -358,7 +359,7 @@ func Test_Cron_Schedules(t *testing.T) {
 
 		fireAt(t, clock, tr, start.Add(time.Minute))
 		receive(t, "callback", called)
-		testutil.Equal(t, "Next()", armed(t, tr), start.Add(2*time.Minute))
+		testutil.Equal(t, "Next()", armed(t, clock, tr), start.Add(2*time.Minute))
 		testutil.Equal(t, "Now()", clock.Now(), start.Add(30*time.Second))
 	})
 }
@@ -407,7 +408,7 @@ func Test_Cron_TimeZones(t *testing.T) {
 				tr, err := f.NewCron("a", s.schedule, cb)
 				testutil.NoError(t, err)
 
-				next := armed(t, tr)
+				next := armed(t, clock, tr)
 				if !next.Equal(s.want) {
 					t.Fatalf("Next() = %v, want %v", next, s.want)
 				}
@@ -502,7 +503,7 @@ func Test_Cron_Close(t *testing.T) {
 		cb, called := calls(nil)
 		tr, err := f.NewCron("a", hourly, cb)
 		testutil.NoError(t, err)
-		armed(t, tr)
+		armed(t, clock, tr)
 
 		testutil.NoError(t, tr.Close())
 		testutil.Equal(t, "IsRunning()", tr.IsRunning(), false)
@@ -597,7 +598,7 @@ func Test_Cron_Close(t *testing.T) {
 		cb, called := calls(nil)
 		tr, err := f.NewCron("a", hourly, cb)
 		testutil.NoError(t, err)
-		armed(t, tr)
+		armed(t, clock, tr)
 
 		testutil.NoError(t, f.Close())
 		testutil.Equal(t, "IsRunning()", tr.IsRunning(), false)

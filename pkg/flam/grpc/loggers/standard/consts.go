@@ -12,7 +12,7 @@ const bundleId = "flam.grpc.loggers.standard"
 // adaptor configuration.
 const (
 	// DefaultChannelConfigPath is the path of the default of
-	// [ConfigFieldChannel], "flam.grpc" unless changed.
+	// [ConfigFieldChannel], [grpc.LogChannel] unless changed.
 	DefaultChannelConfigPath = grpc.LoggerDefaultsConfigPath + ".standard.channel"
 
 	// DefaultLevelStartConfigPath is the path of the default of
@@ -94,7 +94,7 @@ const (
 
 // Defaults of the fields of an adaptor configuration.
 const (
-	defaultChannel       = "flam.grpc"
+	defaultChannel       = grpc.LogChannel
 	defaultLevelStart    = flam.LogInfo
 	defaultLevelError    = flam.LogError
 	defaultLevelShutdown = flam.LogInfo

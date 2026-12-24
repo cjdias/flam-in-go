@@ -795,6 +795,26 @@ func Test_Run_Signals(t *testing.T) {
 		}
 	})
 
+	t.Run("should catch the signals once it reports it runs", func(t *testing.T) {
+		for i := range 20 {
+			t.Run(fmt.Sprintf("run %d", i), func(t *testing.T) {
+				p := waiting("api", make(chan string, 1), false)
+				a, _ := newApp(t, nil, p)
+				var k flam.IKennel
+				testutil.NoError(t, a.Invoke(func(kennel flam.IKennel) { k = kennel }))
+
+				result := make(chan error, 1)
+				go func() { result <- run(a) }()
+				// the signal is sent as soon as the kennel reports it runs,
+				// before the process may have started: it must drain the
+				// kennel rather than end the test program
+				testutil.Eventually(t, "running", 5*time.Second, k.IsRunning)
+				testutil.NoError(t, syscall.Kill(syscall.Getpid(), syscall.SIGTERM))
+				testutil.NoError(t, <-result)
+			})
+		}
+	})
+
 	t.Run("should stop waiting to restart a process once closed, returning its panic", func(t *testing.T) {
 		started := make(chan string, 1)
 		p := newProcess("api", func(int, context.Context, <-chan struct{}) error {

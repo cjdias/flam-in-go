@@ -94,6 +94,13 @@ need on `app.New` to keep the binary small, leaving out the drivers, such
 as the SQL drivers, broker clients and exporters, of the features you do
 not use.
 
+## Examples
+
+The [`examples`](examples) folder holds over a hundred runnable, heavily
+commented programs, one folder per feature and one program per scenario,
+needing no external service: `go run ./examples/rest/hello`, or
+`task examples` to run them all.
+
 ## Features
 
 | Feature | Package | Drivers |

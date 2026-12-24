@@ -11,6 +11,7 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/broker"
 	"github.com/cjdias/flam-in-go/pkg/flam/broker/brokers/internal/base"
+	"github.com/cjdias/flam-in-go/pkg/flam/internal/backoff"
 )
 
 // kafkaBroker is the [flam.IBroker] of the Kafka driver, owning its
@@ -21,8 +22,12 @@ type kafkaBroker struct {
 	writer       flam.IBrokerKafkaWriter
 	reader       kafkago.ReaderConfig
 	retryBackoff time.Duration
-	registry     *base.Registry
-	telemetry    *base.Telemetry
+	// createAttempts is the number of writes of a message to a topic that
+	// does not exist yet, while the cluster creates it, 1 when the topics
+	// are not created on publish.
+	createAttempts int
+	registry       *base.Registry
+	telemetry      *base.Telemetry
 }
 
 // compile time checks that *kafkaBroker implements IBroker and
@@ -64,11 +69,32 @@ func (b *kafkaBroker) Publish(
 			}
 			msg.Headers = append(msg.Headers, kafkago.Header{Key: name, Value: []byte(value)})
 		}
-		if err := b.writer.WriteMessages(ctx, msg); err != nil {
+		if err := b.write(ctx, msg); err != nil {
 			return base.NewErrPublish(brokerPublishMessage, b.id, topic, err)
 		}
 		return nil
 	})
+}
+
+// write writes the message, writing it again, after a backoff doubling
+// from [topicBackoff] up to the retry backoff, while the topic is unknown
+// and the broker creates the topics on publish, up to the create attempts,
+// as the cluster answers the writes to a topic it is creating with
+// [kafkago.UnknownTopicOrPartition] until its partitions have a leader.
+func (b *kafkaBroker) write(
+	ctx context.Context,
+	msg kafkago.Message,
+) error {
+	err := b.writer.WriteMessages(ctx, msg)
+	for attempt := 1; attempt < b.createAttempts && errors.Is(err, kafkago.UnknownTopicOrPartition); attempt++ {
+		select {
+		case <-ctx.Done():
+			return errors.Join(err, context.Cause(ctx))
+		case <-time.After(backoff.Delay(min(topicBackoff, b.retryBackoff), b.retryBackoff, attempt)):
+		}
+		err = b.writer.WriteMessages(ctx, msg)
+	}
+	return err
 }
 
 // Subscribe reads the topic with a reader of its own in the consumer group

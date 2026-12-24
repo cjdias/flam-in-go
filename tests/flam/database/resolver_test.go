@@ -151,6 +151,41 @@ func Test_ConnectionCreator_Replicas(t *testing.T) {
 		testutil.Equal(t, "source", names(t, files.source), []string{"source", "first"})
 	})
 
+	t.Run("should read from the dialect and the sources in turn with the write clause", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			replicas []string
+		}{
+			{"without replicas", nil},
+			{"with replicas", []string{"replica"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				config := container.Bag{
+					database.ConfigFieldDialect: "main",
+					database.ConfigFieldSources: []string{"source"},
+					database.ConfigFieldPolicy:  database.PolicyRoundRobin,
+				}
+				if tc.replicas != nil {
+					config[database.ConfigFieldReplicas] = tc.replicas
+				}
+				app, _ := resolverApp(t, config, nil)
+				conn, err := connections(t, app).Get("main")
+				testutil.NoError(t, err)
+
+				// the clause resolves the statement as it is added, which
+				// the statement must not resolve again
+				var got []string
+				for range 4 {
+					var read []item
+					testutil.NoError(t, conn.Clauses(dbresolver.Write).Order("id").Find(&read).Error)
+					got = append(got, read[0].Name)
+				}
+				testutil.Equal(t, "names", got, []string{"source", "main", "source", "main"})
+				closeConnection(t, conn)
+			})
+		}
+	})
+
 	t.Run("should use the pool of the dialect among the sources with prepared statements", func(t *testing.T) {
 		app, files := resolverApp(t, container.Bag{
 			database.ConfigFieldDialect:  "main",

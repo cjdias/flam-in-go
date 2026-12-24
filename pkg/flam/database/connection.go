@@ -522,9 +522,17 @@ func (c *connection) Where(
 	return c.db.Where(query, args...)
 }
 
+// WithContext returns the gorm database of the connection running its
+// statements with the context. The publisher of the connection, set by
+// WithPublisher, is kept, unless the context holds a publisher of its own,
+// so that a publishing connection keeps publishing the events of the
+// records whatever the context of its statements.
 func (c *connection) WithContext(
 	ctx context.Context,
 ) *gorm.DB {
+	if publisher := c.GetPublisher(); publisher != nil && ctx != nil && ctx.Value(flam.ContextPublisherKey) == nil {
+		ctx = context.WithValue(ctx, flam.ContextPublisherKey, publisher)
+	}
 	return c.db.WithContext(ctx)
 }
 

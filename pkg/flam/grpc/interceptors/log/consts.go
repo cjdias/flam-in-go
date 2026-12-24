@@ -12,7 +12,7 @@ const bundleId = "flam.grpc.interceptors.log"
 // interceptor configuration.
 const (
 	// DefaultChannelConfigPath is the path of the default of
-	// [ConfigFieldChannel], "flam.grpc" unless changed.
+	// [ConfigFieldChannel], [grpc.LogChannel] unless changed.
 	DefaultChannelConfigPath = grpc.InterceptorDefaultsConfigPath + ".log.channel"
 
 	// DefaultLevelConfigPath is the path of the default of
@@ -96,7 +96,7 @@ const (
 
 // Defaults of the fields of an interceptor configuration.
 const (
-	defaultChannel    = "flam.grpc"
+	defaultChannel    = grpc.LogChannel
 	defaultLevel      = flam.LogInfo
 	defaultLevelError = flam.LogError
 )

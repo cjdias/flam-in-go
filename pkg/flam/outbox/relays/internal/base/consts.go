@@ -15,7 +15,7 @@ const (
 
 	// PublishMessage is the message of the errors failing the publication
 	// of a message.
-	PublishMessage = "unable to publish outbox message"
+	PublishMessage = "unable to relay outbox message"
 )
 
 // ProcessPrefix prefixes the relay id in the default id of the process of

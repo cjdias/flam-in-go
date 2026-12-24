@@ -356,6 +356,7 @@ func (s *scheduler) call(
 		timer = s.clock.AfterFunc(j.timeout, func() { cancel(cause) })
 	}
 
+	var result error
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -371,7 +372,7 @@ func (s *scheduler) call(
 			}
 		}()
 
-		result := j.job.Run(jobCtx)
+		result = j.job.Run(jobCtx)
 		returned = true
 		if !value.IsNil(result) {
 			err = newErrJob(schedulerJobMessage, j.id, result)
@@ -379,8 +380,14 @@ func (s *scheduler) call(
 	}()
 	<-done
 
-	// a timer that cannot be stopped has fired, or is firing
+	// a timer that cannot be stopped has fired, or is firing: the failure
+	// of the job is joined to the timeout, unless the job returned the
+	// cause of its context, the timeout itself, so as not to report it
+	// twice
 	if timer != nil && !timer.Stop() {
+		if errors.Is(result, ErrTimeout) {
+			err = nil
+		}
 		err = newErrTimeout(schedulerJobMessage, j.id, j.timeout, err)
 	}
 	return err

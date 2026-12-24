@@ -52,6 +52,18 @@ tasks:
     cmds:
       - go test -race ./...
 
+  examples:
+    desc: Run every example, each ending on its own
+    cmds:
+      - |
+        set -e
+        for dir in $(find examples -name main.go -exec dirname {} \; | sort); do
+          # skip the examples whose build tags exclude this platform
+          if ! go list "./$dir" > /dev/null 2>&1; then echo "--  $dir (not for this platform)"; continue; fi
+          echo "==> $dir"
+          go run "./$dir" > /dev/null
+        done
+
   cover:
     desc: Run the tests with the race detector, failing below 100% coverage of pkg
     cmds:

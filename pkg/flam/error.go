@@ -184,13 +184,62 @@ func (e *Error) Unwrap() error {
 // than calling Context repeatedly when reading several fields.
 //
 // Context returns only the fields of this error, not those of the errors
-// in its chain. To collect the context of a whole chain, walk it with
-// [errors.As] or [errors.Unwrap].
+// in its chain. To collect the context of a whole chain, use
+// [ErrorContext].
 func (e *Error) Context() map[string]any {
 	if e == nil {
 		return copyContext()
 	}
 	return copyContext(e.context)
+}
+
+// ErrorContext returns the context fields of every [*Error] of the chain of
+// err, merged in a new map: the fields of the outer errors win over those
+// of the errors they wrap, so that a field set by an outer error, which
+// knows more of the circumstances, is the one returned. The chain is
+// walked through the Unwrap methods returning an error, and those
+// returning several, as of the errors of [errors.Join], depth first. It
+// returns an empty map for a nil error, or a chain holding no *Error.
+//
+// As [errors.As] finds the outermost *Error of a chain, whose Context only
+// holds its own fields, ErrorContext is the way to read a field set deeper
+// in the chain, such as by a driver below the factory creating it:
+//
+//	if path, ok := flam.ErrorContext(err)["path"]; ok {
+//		...
+//	}
+func ErrorContext(
+	err error,
+) map[string]any {
+	merged := map[string]any{}
+	collectContext(err, merged)
+	return merged
+}
+
+// collectContext adds to merged the context fields of the *Error values
+// of the chain of err that merged does not hold yet, depth first.
+func collectContext(
+	err error,
+	merged map[string]any,
+) {
+	if value.IsNil(err) {
+		return
+	}
+	if e, ok := err.(*Error); ok {
+		for field, v := range copyContext(e.context) {
+			if _, set := merged[field]; !set {
+				merged[field] = v
+			}
+		}
+	}
+	switch u := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, cause := range u.Unwrap() {
+			collectContext(cause, merged)
+		}
+	case interface{ Unwrap() error }:
+		collectContext(u.Unwrap(), merged)
+	}
 }
 
 // With returns a new [Error] with the same message and cause as the

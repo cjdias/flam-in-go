@@ -2,6 +2,8 @@ package factory
 
 import (
 	"errors"
+	"fmt"
+	"strconv"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 )
@@ -83,13 +85,33 @@ func newErrDuplicateID(
 }
 
 // newErrNoCreator returns the error wrapping ErrNoCreator with the message
-// and the ErrorFieldID context field.
+// and the ErrorFieldID and ErrorFieldDriver context fields, its text
+// naming the id and the driver, so that a configuration not found where
+// expected, such as under an id holding a dot, which the configuration
+// reads as a path, is told apart from an unknown driver.
 func newErrNoCreator(
 	message string,
 	id string,
+	driver any,
 ) *flam.Error {
-	return flam.NewWrappedError(ErrNoCreator, message).
-		With(ErrorFieldID, id)
+	return flam.NewWrappedError(fmt.Errorf("%w: id %q, driver %v", ErrNoCreator, id, driverText(driver)), message).
+		With(ErrorFieldID, id).
+		With(ErrorFieldDriver, driver)
+}
+
+// driverText returns the text of the driver field of a configuration,
+// quoted when a string, "none" when unset.
+func driverText(
+	driver any,
+) string {
+	switch d := driver.(type) {
+	case nil:
+		return "none"
+	case string:
+		return strconv.Quote(d)
+	default:
+		return fmt.Sprintf("%v", d)
+	}
 }
 
 // newErrNilResource returns the error wrapping ErrNilResource with the

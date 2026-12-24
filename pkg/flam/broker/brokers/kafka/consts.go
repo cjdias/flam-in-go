@@ -166,7 +166,12 @@ const (
 	ConfigFieldMaxAttempts = "max_attempts"
 
 	// ConfigFieldAutoCreateTopic is the field holding whether publishing
-	// on a missing topic creates it, a bool, as the cluster allows.
+	// on a missing topic creates it, a bool, as the cluster allows. As the
+	// cluster refuses the writes to a topic until it is created, Publish
+	// then writes a message refused as of an unknown topic again, after a
+	// backoff doubling from 100ms up to [ConfigFieldRetryBackoff], up to
+	// [ConfigFieldMaxAttempts] times, so that the first message of a new
+	// topic is published.
 	ConfigFieldAutoCreateTopic = "auto_create_topic"
 
 	// ConfigFieldMinBytes is the field holding the minimum size of a fetch

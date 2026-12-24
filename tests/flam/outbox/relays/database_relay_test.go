@@ -162,7 +162,7 @@ func Test_Relay_Run(t *testing.T) {
 		})
 		rows := e.rows(t)
 		testutil.Equal(t, "NextAttemptAt", rows[0].NextAttemptAt.Equal(ts.Add(time.Second)), true)
-		testutil.Equal(t, "LastError", rows[0].LastError, "unable to publish outbox message: unable to publish outbox message: refused")
+		testutil.Equal(t, "LastError", rows[0].LastError, "unable to relay outbox message: unable to publish outbox message: refused")
 		testutil.Equal(t, "LockedUntil", rows[0].LockedUntil, (*time.Time)(nil))
 		testutil.Equal(t, "a held back", rows[2].SentAt == nil && rows[4].SentAt == nil, true)
 
@@ -186,7 +186,7 @@ func Test_Relay_Run(t *testing.T) {
 		got := e.logged(t, "refused")
 		testutil.Equal(t, "entry", got, entry{
 			level: flam.LogWarning, channel: outbox.LogChannel,
-			message: "unable to publish outbox message: unable to publish outbox message: refused",
+			message: "unable to relay outbox message: unable to publish outbox message: refused",
 			ctx:     map[string]any{"id": "main", "message": rows[0].ID, "topic": "a", "broker": "fake"},
 		})
 	})

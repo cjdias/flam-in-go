@@ -150,8 +150,8 @@ type ICronTrigger interface {
 	Schedule() CronSchedule
 
 	// Next returns the time the trigger fires next, in the location of
-	// the times of the IClock of its factory, or the zero time while its
-	// callback runs, and once it stopped running.
+	// the times of the IClock of its factory, from its creation on, or the
+	// zero time while its callback runs, and once it stopped running.
 	Next() time.Time
 }
 

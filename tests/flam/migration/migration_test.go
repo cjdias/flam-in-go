@@ -67,7 +67,7 @@ func Test_NewMigration(t *testing.T) {
 		m := migration.NewMigration("1", "", "main", nil, nil, nil)
 
 		testutil.NoError(t, m.Up(nil))
-		testutil.Error(t, m.Down(nil), migration.ErrIrreversible, "unable to revert migration: irreversible migration",
+		testutil.Error(t, m.Down(nil), migration.ErrIrreversible, "migration has no down step: irreversible migration",
 			map[string]any{"migration": "1"})
 	})
 }
@@ -100,7 +100,7 @@ func Test_NewFileMigration(t *testing.T) {
 
 	t.Run("should fail with a missing file", func(t *testing.T) {
 		err := migration.NewFileMigration("002", "", "main", nil, files, "sql/002").Down(nil)
-		testutil.Error(t, err, fs.ErrNotExist, "unable to run migration file: unable to run migration file: open sql/002.down.sql: file does not exist",
+		testutil.Error(t, err, fs.ErrNotExist, "unable to apply migration: unable to run migration file: open sql/002.down.sql: file does not exist",
 			map[string]any{"migration": "002", "path": "sql/002.down.sql"})
 		if !errors.Is(err, migration.ErrFile) {
 			t.Fatalf("Down() = %v, want ErrFile", err)

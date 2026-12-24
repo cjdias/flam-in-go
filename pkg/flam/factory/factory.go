@@ -255,7 +255,7 @@ func (f *factoryImpl[R]) Generate(
 		}
 		return resource, nil
 	}
-	return zero, newErrNoCreator(factoryGenerateMessage, id)
+	return zero, newErrNoCreator(factoryGenerateMessage, id, config.Get(ConfigFieldDriver))
 }
 
 func (f *factoryImpl[R]) GenerateAll() error {
