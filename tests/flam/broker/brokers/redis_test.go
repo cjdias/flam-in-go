@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,6 +37,28 @@ func redisBroker(t *testing.T, fields container.Bag) (flam.IBroker, flam.IRedisC
 	}))
 	server, _ := mini.Server(conn)
 	return b, conn, server
+}
+
+// timeoutHook is a redis hook counting the stream reads of a group that
+// ended without an entry, their block time elapsed.
+type timeoutHook struct {
+	timeouts *atomic.Int64
+}
+
+func (h timeoutHook) DialHook(next goredis.DialHook) goredis.DialHook { return next }
+
+func (h timeoutHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, cmd goredis.Cmder) error {
+		err := next(ctx, cmd)
+		if cmd.Name() == "xreadgroup" && errors.Is(err, goredis.Nil) {
+			h.timeouts.Add(1)
+		}
+		return err
+	}
+}
+
+func (h timeoutHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return next
 }
 
 func Test_Redis_Declarations(t *testing.T) {
@@ -547,6 +570,22 @@ func Test_Redis_Streams(t *testing.T) {
 				testutil.NoError(t, sub.Close())
 			})
 		}
+	})
+
+	t.Run("should read again once a read finds no entry within its block time", func(t *testing.T) {
+		b, conn, _ := redisBroker(t, streams(container.Bag{brokerredis.ConfigFieldClaimIdle: "0s"}))
+		var timeouts atomic.Int64
+		conn.AddHook(timeoutHook{timeouts: &timeouts})
+		handler, ch := collect(nil)
+		sub, err := b.Subscribe(ctx, "orders", handler)
+		testutil.NoError(t, err)
+
+		// a read ending without an entry is followed by another, which
+		// still delivers the messages
+		testutil.Eventually(t, "a read without entry", 5*time.Second, func() bool { return timeouts.Load() > 0 })
+		testutil.NoError(t, b.Publish(ctx, "orders", []byte("late"), nil))
+		testutil.Equal(t, "payload", next(t, ch).payload, "late")
+		testutil.NoError(t, sub.Close())
 	})
 
 	t.Run("should fail to subscribe to a key that is not a stream", func(t *testing.T) {
