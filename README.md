@@ -110,7 +110,7 @@ not use.
 | Distributed locks and leader election | [`lock`](pkg/flam/lock) | redis, memory; fencing tokens |
 | Rate limit stores | [`ratelimit`](pkg/flam/ratelimit) | memory, redis, database; token buckets shared across instances |
 | Message brokers | [`broker`](pkg/flam/broker) | redis (pub/sub, streams), NATS (core, JetStream), Kafka; traced and measured |
-| Background jobs and outbox | [`jobs`](pkg/flam/jobs), [`outbox`](pkg/flam/outbox) | database queue with retries and dead letters; transactional outbox relayed to a broker |
+| Background jobs and outbox | [`jobs`](pkg/flam/jobs), [`outbox`](pkg/flam/outbox) | database queues with retries and dead letters, or broker queues for throughput; transactional outbox (database driver) relayed to a broker |
 | Translations | [`translator`](pkg/flam/translator) | en, pt, es, fr, de |
 | Validation | [`validator`](pkg/flam/validator) | go-playground validator, envelope converter |
 | Secrets | [`secrets`](pkg/flam/secrets) | env, file, Vault, AWS Secrets Manager, GCP Secret Manager; a config source reading them |

@@ -13,26 +13,23 @@ import (
 //   - a single [flam.IJobQueueFactory], created on first use from the
 //     configuration at [QueueConfigPath] and the creators of the
 //     [QueueCreatorGroup] group, reading the configuration once;
-//   - in the QueueCreatorGroup group, the creator of the queues whose
-//     configuration has no driver, or the [Driver] driver, storing their
-//     jobs in the [Table] table of their database connection, running
-//     them with the handlers of the [HandlerGroup] group, and reading the
-//     time from the [flam.IClock] of the container;
 //   - the worker of every configured queue, in the
 //     [watchdog.ProcessGroup] group, so that the kennel of
 //     [github.com/cjdias/flam-in-go/pkg/flam/watchdog] runs them, as
 //     configured at [watchdog.ProcessConfigPath] by their id.
 //
-// Register the bundles of the database feature, of the clock and of the
-// watchdog, and the one of the broker feature when the queues publish
-// wakeup notifications, along with this one.
+// It provides no queue driver: register them with the bundle of
+// [github.com/cjdias/flam-in-go/pkg/flam/jobs/queues], along with the
+// bundles of what the drivers use, as their documentation tells, and the
+// bundles of the clock and of the watchdog.
 //
 // The bundle also implements [flam.IClosableBundle]: closing the
 // application closes the queue factory, and so its queues, stopping their
 // workers. As the factory is taken from the container, closing an
 // application that never used it creates it first, and fails when it
 // cannot be created. As the bundles close in the reverse order of their
-// registration, register the database bundle before this one.
+// registration, register the bundles of what the queues use, such as the
+// database and broker bundles, before this one.
 func NewBundle() flam.IBundle {
 	return &bundleImpl{}
 }
@@ -52,7 +49,6 @@ func (b *bundleImpl) Register(
 ) error {
 	return bundle.NewRegisterer(app).
 		QueueProvider(newQueueFactory).
-		QueueProvider(newCreator, dig.Group(QueueCreatorGroup)).
 		QueueProvider(b.provideProcesses, dig.Group(watchdog.ProcessGroup+",flatten")).
 		Register()
 }

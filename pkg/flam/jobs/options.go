@@ -9,7 +9,8 @@ import (
 )
 
 // WithRunAt returns the [flam.JobOption] keeping the job from running
-// before the time.
+// before the time. A queue whose driver cannot honour it, such as the
+// broker driver, refuses it with the error wrapping [ErrUnsupportedOption].
 func WithRunAt(
 	at time.Time,
 ) flam.JobOption {
@@ -19,7 +20,9 @@ func WithRunAt(
 }
 
 // WithDelay returns the [flam.JobOption] keeping the job from running
-// before the delay elapses, unless [WithRunAt] sets a time.
+// before the delay elapses, unless [WithRunAt] sets a time. A queue whose
+// driver cannot honour a positive delay, such as the broker driver,
+// refuses it with the error wrapping [ErrUnsupportedOption].
 func WithDelay(
 	delay time.Duration,
 ) flam.JobOption {
@@ -40,7 +43,8 @@ func WithMaxAttempts(
 
 // WithKey returns the [flam.JobOption] giving the job the deduplication
 // key, so that enqueuing it again, while the job of the key is stored,
-// adds no job.
+// adds no job. A queue whose driver keeps no key, such as the broker
+// driver, refuses it with the error wrapping [ErrUnsupportedOption].
 func WithKey(
 	key string,
 ) flam.JobOption {
@@ -55,7 +59,9 @@ func WithKey(
 // transaction must be one of the database of the queue. As the job is not
 // visible before the commit, Enqueue then notifies no worker: the caller
 // calls the Notify method of the queue once the transaction commits,
-// otherwise the workers find the job at their next poll.
+// otherwise the workers find the job at their next poll. A queue whose
+// driver takes no part in a transaction, such as the broker driver,
+// refuses it with the error wrapping [ErrUnsupportedOption].
 func WithTx(
 	tx *gorm.DB,
 ) flam.JobOption {

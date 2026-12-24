@@ -97,9 +97,10 @@ type JobOptions struct {
 // JobOption sets an option of the Enqueue method of an [IJobQueue].
 type JobOption func(options *JobOptions)
 
-// IJobQueue is a queue of background jobs stored in a database, enqueued
-// with Enqueue and run by the workers of the process returned by Worker,
-// each job by the [IJobHandler] of its kind.
+// IJobQueue is a queue of background jobs, stored in a database or
+// carried by a broker as its driver tells, enqueued with Enqueue and run
+// by the workers of the process returned by Worker, each job by the
+// [IJobHandler] of its kind.
 //
 // A queue is held by an [IJobQueueFactory], which closes it when removing
 // it. Closing it stops its worker, after which Enqueue fails with

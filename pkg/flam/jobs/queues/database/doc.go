@@ -1,0 +1,72 @@
+// Package database is the job queue driver of the databases: its queues
+// store their jobs in the [Table] table of a connection of the
+// [github.com/cjdias/flam-in-go/pkg/flam.IDatabaseConnectionFactory],
+// named by its id in their connection field, or its default:
+//
+//	flam:
+//	  jobs:
+//	    queues:
+//	      default: {driver: flam.jobs.queues.driver.database, connection: main, concurrency: 4}
+//	      mails:   {driver: flam.jobs.queues.driver.database, connection: main, poll: 5s, broker: events}
+//
+// It honours every option of
+// [github.com/cjdias/flam-in-go/pkg/flam/jobs], [jobs.WithTx] enqueuing a
+// job with the transaction of the caller. A job enqueued with a
+// transaction is not visible to the workers before the transaction
+// commits, so that Enqueue does not notify them: the caller calls the
+// Notify method of the queue once it commits, the workers finding the job
+// at their next poll otherwise:
+//
+//	err := conn.Transaction(func(tx *gorm.DB) error {
+//		_, err := queue.Enqueue(ctx, "mail.welcome", Welcome{UserId: 7}, jobs.WithTx(tx))
+//		return err
+//	})
+//	if err == nil {
+//		queue.Notify(ctx)
+//	}
+//
+// While the worker of a queue runs, it claims the jobs whose run time is
+// reached, in run time order, up to [ConfigFieldConcurrency] at once,
+// claiming in one batch as many jobs as it has free slots, and polls
+// again once idle, every [ConfigFieldPoll] or when a job is enqueued by
+// the queue, or by another process when the queue has a
+// [ConfigFieldBroker]: Enqueue, or Notify, then publishes a wakeup
+// notification on its [ConfigFieldTopic], which the worker subscribes to.
+// The notifications only shorten the wait, as the polls find the jobs
+// anyway.
+//
+// A worker claims its jobs by setting their state to [StateRunning] with a
+// new claim token and a lease of [ConfigFieldLease], in a conditional
+// update leaving out the ones another worker claimed first, the selection
+// being made with "FOR UPDATE SKIP LOCKED" on PostgreSQL, MySQL 8.0.1 or
+// later and MariaDB 10.6 or later, as set at [ConfigFieldLocking]. While
+// the handler of a job runs, its worker renews the lease every third of
+// it, with a conditional update of its claim, so that a job may run longer
+// than its lease; a renewal finding the claim lost, the job having been
+// claimed by another worker, makes the context of the handler done, the
+// outcome of the job being dropped. A worker crashing leaves its jobs
+// running until their lease expires, after which another worker claims
+// them again, the crashed attempt counting as one: a job may thus run more
+// than once, its handler having to be idempotent. With SQLite, which
+// serializes the writes, set a busy timeout on the connection, such as the
+// "_busy_timeout" parameter.
+//
+// A job whose handler returns nil is [StateDone], kept for
+// [ConfigFieldRetention], along with its deduplication key, and deleted
+// afterwards, every [ConfigFieldCleanup]. A job whose handler fails, or
+// panics, or of a kind no handler handles, runs again after a backoff of
+// [ConfigFieldBackoff], doubled at each attempt up to
+// [ConfigFieldMaxBackoff], until it ran its maximum number of attempts,
+// after which it is [StateDead], kept with its last error until the
+// application deletes it. When the worker stops, it claims no more jobs,
+// waits for the ones under way, and makes their context done once
+// [ConfigFieldStopTimeout] elapses: a job failing then is released,
+// pending again at once with its attempt not counted, rather than retried
+// after a backoff or made dead.
+//
+// The table is created or updated by the queues when created, with gorm
+// AutoMigrate, unless [ConfigFieldMigrate] is false, in which case the
+// application creates it, with [Migrate] or the migration of
+// [NewMigration]. Closing a queue leaves its connection and its broker
+// open, as their factories own them.
+package database

@@ -96,9 +96,12 @@
 //     tokens, and an ILeaderProcess runs a function while it holds one,
 //     implemented in [github.com/cjdias/flam-in-go/pkg/flam/lock];
 //   - IJobQueue enqueues background jobs handled by IJobHandler values,
-//     implemented in [github.com/cjdias/flam-in-go/pkg/flam/jobs], while
-//     [github.com/cjdias/flam-in-go/pkg/flam/outbox] publishes the
-//     messages written along with a database transaction;
+//     implemented in [github.com/cjdias/flam-in-go/pkg/flam/jobs] and its
+//     database and broker drivers, while
+//     IOutboxRelay values, implemented in
+//     [github.com/cjdias/flam-in-go/pkg/flam/outbox] and its database
+//     driver, publish the messages written along with a database
+//     transaction;
 //   - IGrpcServer serves the gRPC services registered by the
 //     IGrpcServiceRegister values of its group, through IGrpcInterceptor
 //     values, run as a process of the IKennel, implemented in

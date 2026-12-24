@@ -23,6 +23,7 @@ import (
 	healthchecks "github.com/cjdias/flam-in-go/pkg/flam/health/checks"
 	healthendpoints "github.com/cjdias/flam-in-go/pkg/flam/health/endpoints"
 	"github.com/cjdias/flam-in-go/pkg/flam/jobs"
+	jobsqueues "github.com/cjdias/flam-in-go/pkg/flam/jobs/queues"
 	"github.com/cjdias/flam-in-go/pkg/flam/lock"
 	"github.com/cjdias/flam-in-go/pkg/flam/lock/lockers"
 	"github.com/cjdias/flam-in-go/pkg/flam/log/slogbridge"
@@ -36,6 +37,7 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam/mongo"
 	mongoconnections "github.com/cjdias/flam-in-go/pkg/flam/mongo/connections"
 	"github.com/cjdias/flam-in-go/pkg/flam/outbox"
+	outboxrelays "github.com/cjdias/flam-in-go/pkg/flam/outbox/relays"
 	"github.com/cjdias/flam-in-go/pkg/flam/ratelimit"
 	ratelimitstores "github.com/cjdias/flam-in-go/pkg/flam/ratelimit/stores"
 	"github.com/cjdias/flam-in-go/pkg/flam/redis"
@@ -116,10 +118,14 @@ import (
 //   - [github.com/cjdias/flam-in-go/pkg/flam/broker] and
 //     [github.com/cjdias/flam-in-go/pkg/flam/broker/brokers], providing the
 //     [flam.IBrokerFactory] and its drivers;
-//   - [github.com/cjdias/flam-in-go/pkg/flam/jobs], providing the
-//     [flam.IJobQueueFactory] and its workers;
-//   - [github.com/cjdias/flam-in-go/pkg/flam/outbox], providing the relays of
-//     the transactional outbox, run by the kennel;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/jobs] and
+//     [github.com/cjdias/flam-in-go/pkg/flam/jobs/queues], providing the
+//     [flam.IJobQueueFactory], the workers of its queues, and its database
+//     and broker drivers;
+//   - [github.com/cjdias/flam-in-go/pkg/flam/outbox] and
+//     [github.com/cjdias/flam-in-go/pkg/flam/outbox/relays], providing the
+//     [flam.IOutboxRelayFactory] of the transactional outbox, the processes
+//     of its relays, run by the kennel, and its database driver;
 //   - [github.com/cjdias/flam-in-go/pkg/flam/scheduler], providing the
 //     scheduler process, run by the kennel;
 //   - [github.com/cjdias/flam-in-go/pkg/flam/log/slogbridge], providing the
@@ -217,7 +223,9 @@ func (b *bundleImpl) Register(
 		QueueBundle(broker.NewBundle()).
 		QueueBundle(brokers.NewBundle()).
 		QueueBundle(jobs.NewBundle()).
+		QueueBundle(jobsqueues.NewBundle()).
 		QueueBundle(outbox.NewBundle()).
+		QueueBundle(outboxrelays.NewBundle()).
 		QueueBundle(scheduler.NewBundle()).
 		QueueBundle(slogbridge.NewBundle()).
 		QueueBundle(tracing.NewBundle()).
