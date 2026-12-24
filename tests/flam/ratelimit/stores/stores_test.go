@@ -179,8 +179,9 @@ func Test_Stores(t *testing.T) {
 
 			t.Run("should take a nil context as the background one", func(t *testing.T) {
 				h := newHarness(t, driver, nil)
-				//nolint:staticcheck // a nil context is documented as the background one
-				ok, _, err := h.first.Take(nil, "a", flam.RateLimit{Rate: 1, Burst: 1})
+				// a nil context, documented as the background one
+				var ctx context.Context
+				ok, _, err := h.first.Take(ctx, "a", flam.RateLimit{Rate: 1, Burst: 1})
 				testutil.NoError(t, err)
 				testutil.Equal(t, "allowed", ok, true)
 			})
