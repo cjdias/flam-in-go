@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -223,6 +224,24 @@ func (f *lockers) Get(id string) (flam.ILocker, error) {
 		return l, nil
 	}
 	return nil, errBoom
+}
+
+// gatedLockers is a lockers whose Get calls, once armed, tell the test on
+// entered, then wait for release to be closed.
+type gatedLockers struct {
+	*lockers
+
+	armed   atomic.Bool
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (f *gatedLockers) Get(id string) (flam.ILocker, error) {
+	if f.armed.Load() {
+		f.entered <- struct{}{}
+		<-f.release
+	}
+	return f.lockers.Get(id)
 }
 
 // ---------------------------------------------------------------------------

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/container"
 	"github.com/cjdias/flam-in-go/pkg/flam/factory"
@@ -108,6 +110,61 @@ func Test_Database(t *testing.T) {
 		assertTakes(t, h.first, limit, allowed("a"), allowed("a"))
 		h.clock.Advance(time.Minute)
 		assertTakes(t, h.first, limit, allowed("a"), allowed("a"), limited("a", time.Second))
+	})
+
+	t.Run("should fail when the row of the key cannot be read or written", func(t *testing.T) {
+		boom := errors.New("boom")
+		for _, tc := range []struct {
+			name     string
+			register func(db *gorm.DB) error
+			cause    string
+		}{
+			{
+				"read failing",
+				func(db *gorm.DB) error {
+					return db.Callback().Query().Before("gorm:query").Register("fail", func(db *gorm.DB) { _ = db.AddError(boom) })
+				},
+				"boom",
+			},
+			{
+				"insert failing",
+				func(db *gorm.DB) error {
+					return db.Callback().Create().Before("gorm:create").Register("fail", func(db *gorm.DB) { _ = db.AddError(boom) })
+				},
+				"boom",
+			},
+			{
+				"insert never taking the row",
+				func(db *gorm.DB) error {
+					return db.Callback().Create().Replace("gorm:create", func(*gorm.DB) {})
+				},
+				"rate limit bucket changed by concurrent takes",
+			},
+		} {
+			t.Run("should fail with the "+tc.name, func(t *testing.T) {
+				h := newHarness(t, database.Driver, nil)
+				testutil.NoError(t, tc.register(h.conn.Gorm()))
+
+				_, _, err := h.first.Take(t.Context(), "a", flam.RateLimit{Rate: 1, Burst: 1})
+				testutil.Error(t, err, ratelimit.ErrStorage,
+					"unable to take rate limit token: rate limit storage failure: "+tc.cause,
+					map[string]any{ratelimit.ErrorFieldID: "first", ratelimit.ErrorFieldKey: "a"})
+			})
+		}
+	})
+
+	t.Run("should fail when the row of the key keeps changing", func(t *testing.T) {
+		h := newHarness(t, database.Driver, nil)
+		limit := flam.RateLimit{Rate: 1, Burst: 2}
+		assertTakes(t, h.first, limit, allowed("a"))
+		// the token left is never taken, as by concurrent takes
+		testutil.NoError(t, h.conn.Gorm().Callback().Update().Replace("gorm:update", func(*gorm.DB) {}))
+
+		_, _, err := h.first.Take(t.Context(), "a", limit)
+		testutil.Error(t, err, ratelimit.ErrStorage,
+			"unable to take rate limit token: rate limit storage failure: rate limit bucket changed by concurrent takes",
+			map[string]any{ratelimit.ErrorFieldID: "first", ratelimit.ErrorFieldKey: "a"})
+		testutil.Equal(t, "rows", rows(t, h.conn), map[string]int64{"a": now.Add(time.Second).UnixMicro()})
 	})
 
 	t.Run("should create the store of the defaults", func(t *testing.T) {

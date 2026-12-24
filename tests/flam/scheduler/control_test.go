@@ -168,6 +168,32 @@ func Test_Control(t *testing.T) {
 		assertNext(t, s, "a", start.Add(time.Hour))
 	})
 
+	t.Run("should signal the failure to create the trigger of the new schedule", func(t *testing.T) {
+		l := newLogger()
+		a, clock := newApp(t, options{
+			values: map[string]any{scheduler.JobConfigPath + ".a": atHourly},
+			jobs:   []flam.IScheduledJob{newJob("a", nil)},
+			logger: l,
+		})
+		var s flam.IScheduler
+		var triggers flam.ITriggerFactory
+		testutil.NoError(t, a.Invoke(func(provided flam.IScheduler, f flam.ITriggerFactory) {
+			s, triggers = provided, f
+		}))
+		t.Cleanup(func() { _ = s.Close() })
+		run(t, s)
+		timers(t, clock, 1)
+		testutil.NoError(t, triggers.Close()) // refusing the trigger of the new schedule
+
+		err := s.Reschedule("a", every("10m"))
+		if !errors.Is(err, scheduler.ErrSchedule) || !errors.Is(err, trigger.ErrClosed) {
+			t.Fatalf("Reschedule() = %v, want scheduler.ErrSchedule and trigger.ErrClosed", err)
+		}
+		e := l.next(t, flam.LogError, "scheduled job reconfiguration failed", "a")
+		testutil.Equal(t, "error", e.ctx[scheduler.ContextFieldError], any(err))
+		assertNext(t, s, "a", time.Time{})
+	})
+
 	t.Run("should pause and resume the job", func(t *testing.T) {
 		a := newJob("a", nil)
 		s, clock, _ := newControl(t, options{
@@ -361,6 +387,44 @@ func Test_Observe(t *testing.T) {
 		testutil.NoError(t, c.Set(scheduler.JobConfigPath+".a."+scheduler.ConfigFieldSchedule, "@every 30m"))
 		l.next(t, flam.LogInfo, "scheduled job reconfigured", "a")
 		assertNext(t, s, "a", start.Add(30*time.Minute))
+	})
+
+	t.Run("should not reconfigure a job once closed while reading its configuration", func(t *testing.T) {
+		gate := &gatedLockers{
+			lockers: &lockers{lockers: map[string]flam.ILocker{"main": newLocker()}},
+			entered: make(chan struct{}),
+			release: make(chan struct{}),
+		}
+		l := newLogger()
+		o := observing(l, newJob("a", nil), newJob("b", nil))
+		o.values[scheduler.JobConfigPath+".a"] = container.Bag{
+			scheduler.ConfigFieldSchedule:  "@hourly",
+			scheduler.ConfigFieldSingleton: true,
+			scheduler.ConfigFieldLocker:    "main",
+		}
+		o.lockers = gate
+		s, clock, c := newControl(t, o)
+		_, result := run(t, s)
+		timers(t, clock, 2)
+
+		gate.armed.Store(true) // the reload of a waits for its locker
+		set := make(chan error, 1)
+		go func() { set <- c.Set(scheduler.JobConfigPath+".a."+scheduler.ConfigFieldSchedule, "@every 10m") }()
+		receive(t, "locker of a", gate.entered)
+		closed := make(chan error, 1)
+		go func() { closed <- s.Close() }()
+		testutil.Eventually(t, "closed", patience, func() bool {
+			return errors.Is(s.SetActive("b", true), scheduler.ErrClosed) // b is active already
+		})
+		close(gate.release)
+
+		testutil.NoError(t, receive(t, "Set()", set))
+		testutil.NoError(t, receive(t, "Close()", closed))
+		testutil.NoError(t, receive(t, "result", result))
+		schedule, _, err := s.Schedule("a")
+		testutil.NoError(t, err)
+		testutil.Equal(t, "schedule", schedule, atHourlySchedule)
+		staysQuiet(t, "log entry", l.entries)
 	})
 
 	t.Run("should not observe the configuration unless set to", func(t *testing.T) {

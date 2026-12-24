@@ -192,13 +192,14 @@ func (f *fakeTriggers) running() []time.Duration {
 }
 
 // fakeTrigger is the flam.ITrigger created by fakeTriggers, whose Close
-// fails with closeErr.
+// calls onClose, unless nil, then fails with closeErr.
 type fakeTrigger struct {
 	id       string
 	delay    time.Duration
 	callback flam.TriggerCallback
 	onError  []flam.TriggerErrorHandler
 	closeErr error
+	onClose  func()
 
 	mu      sync.Mutex
 	running bool
@@ -208,6 +209,9 @@ func (t *fakeTrigger) Id() string           { return t.id }
 func (t *fakeTrigger) Delay() time.Duration { return t.delay }
 func (t *fakeTrigger) IsRunning() bool      { t.mu.Lock(); defer t.mu.Unlock(); return t.running }
 func (t *fakeTrigger) Close() error {
+	if t.onClose != nil {
+		t.onClose()
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.running = false

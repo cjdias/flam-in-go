@@ -602,39 +602,44 @@ func Test_Jwks(t *testing.T) {
 			_, _ = w.Write(valid)
 		}))
 		t.Cleanup(plain.Close)
+		// the timeout of the fetches, but of the timeout case, is long
+		// enough for the answer to come whatever the load, as a slow TLS
+		// handshake, so that each fails as its case tells rather than on
+		// the timeout
 		for _, tc := range []struct {
 			name    string
 			handler http.HandlerFunc
+			timeout string
 		}{
 			{"status", func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusNotFound)
 				_, _ = w.Write(valid)
-			}},
+			}, "5s"},
 			{"too large", func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write(append(valid, strings.Repeat(" ", jwt.JWKSMaxSize+1-len(valid))...))
-			}},
+			}, "5s"},
 			{"truncated", func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Length", strconv.Itoa(len(valid)+10))
 				_, _ = w.Write(valid)
-			}},
+			}, "5s"},
 			{"not json", func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write([]byte("<html>"))
-			}},
+			}, "5s"},
 			{"keys not a list", func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write([]byte(`{"keys":{}}`))
-			}},
+			}, "5s"},
 			{"no keys", func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write([]byte(`{}`))
-			}},
+			}, "5s"},
 			{"no usable key", func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write([]byte(`{"keys":[{"kty":"oct","kid":"rsa","k":"c2VjcmV0"}]}`))
-			}},
+			}, "5s"},
 			{"redirect to http", func(w http.ResponseWriter, req *http.Request) {
 				http.Redirect(w, req, plain.URL+"/jwks", http.StatusFound)
-			}},
+			}, "5s"},
 			{"timeout", func(_ http.ResponseWriter, req *http.Request) {
 				<-req.Context().Done()
-			}},
+			}, "50ms"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				var hits int
@@ -650,7 +655,7 @@ func Test_Jwks(t *testing.T) {
 					jwt.ConfigFieldAlgorithms:  []any{"RS256"},
 					jwt.ConfigFieldJWKSURL:     server.URL + "/jwks",
 					jwt.ConfigFieldJWKSClient:  "idp",
-					jwt.ConfigFieldJWKSTimeout: "50ms",
+					jwt.ConfigFieldJWKSTimeout: tc.timeout,
 				}, testutil.NewClock(epoch), &jwksClients{clients: map[string]*http.Client{"idp": server.Client()}})
 				testutil.NoError(t, err)
 				token := jwksSign(t, gojwt.SigningMethodRS256, keys.rsa, "rsa", jwtClaims("alice", nil))

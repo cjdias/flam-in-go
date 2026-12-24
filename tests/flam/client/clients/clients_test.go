@@ -895,6 +895,25 @@ func Test_Client(t *testing.T) {
 		}
 	})
 
+	t.Run("should quote the redacted target URL when the URL quoted by a transport error cannot be parsed", func(t *testing.T) {
+		e := newEnv(t, container.Bag{})
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel() // failing before any connection
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:1/x?sig=s3cret", nil)
+		testutil.NoError(t, err)
+		// an opaque URL, written as is, whose text cannot be parsed back
+		req.URL.Opaque = "//127.0.0.1:1/%zz"
+		_, err = e.client.Do(req)
+		if !errors.Is(err, standard.ErrRequest) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("Do() = %v, want ErrRequest and context.Canceled", err)
+		}
+		var ue *url.Error
+		if !errors.As(err, &ue) {
+			t.Fatalf("Do() = %v, want a *url.Error", err)
+		}
+		testutil.Equal(t, "quoted url", ue.URL, "http://127.0.0.1:1/%zz?sig=REDACTED")
+	})
+
 	t.Run("should redact the sensitive query parameters of the URL of the errors", func(t *testing.T) {
 		for _, tc := range []struct {
 			name string

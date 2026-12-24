@@ -260,6 +260,20 @@ func Test_Queue_Enqueue(t *testing.T) {
 		}
 	})
 
+	t.Run("should fail when the job of a key cannot be stored", func(t *testing.T) {
+		e := newEnv(t, options{queue: container.Bag{}})
+		q := e.queue(t)
+		boom := errors.New("boom")
+		inject(t, e.conn, "create", "fail", func(db *gorm.DB) { _ = db.AddError(boom) })
+
+		_, err := q.Enqueue(ctx, "mail", nil, jobs.WithKey("k"))
+		testutil.Error(t, err, jobs.ErrEnqueue, "unable to enqueue job: unable to enqueue job: boom",
+			map[string]any{"id": "main", "kind": "mail"})
+		if !errors.Is(err, boom) {
+			t.Errorf("error = %v, want it to wrap boom", err)
+		}
+	})
+
 	t.Run("should fail when the job of the key cannot be read", func(t *testing.T) {
 		e := newEnv(t, options{queue: container.Bag{}})
 		q := e.queue(t)

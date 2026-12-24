@@ -273,6 +273,20 @@ func Test_Flusher_Close(t *testing.T) {
 		testutil.Equal(t, "running", triggers.running(), []time.Duration{})
 	})
 
+	t.Run("should not restart the trigger from an observer call made while closing", func(t *testing.T) {
+		triggers := &fakeTriggers{}
+		a := newLogApp(t, defaults(t, "30s", nil), triggers)
+		testutil.NoError(t, a.boot())
+		// the period changes once closed, before the observer is removed
+		triggers.all()[0].onClose = func() {
+			testutil.NoError(t, a.cfg.Set(log.FlusherPeriodConfigPath, "1m"))
+		}
+		testutil.NoError(t, a.close())
+		testutil.Equal(t, "created", len(triggers.all()), 1)
+		testutil.Equal(t, "running", triggers.running(), []time.Duration{})
+		testutil.Equal(t, "observing", a.observing(), false)
+	})
+
 	t.Run("should stop the trigger, stop observing, and flush", func(t *testing.T) {
 		triggers := &fakeTriggers{}
 		a := newLogApp(t, defaults(t, "30s", map[string][]string{"a": nil}), triggers)

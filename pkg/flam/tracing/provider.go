@@ -166,8 +166,7 @@ func providerRatio(
 // providerResource returns the default resource of OpenTelemetry, merged
 // with the attributes of the configuration, the service name and version
 // taking precedence over the ones of the bag of ResourceConfigPath, of
-// the schema URL of the semantic conventions of the SDK. It fails when
-// the resources cannot be merged, such as on a schema URL conflict.
+// the schema URL of the semantic conventions of the SDK.
 func providerResource(
 	config flam.IConfig,
 ) (*sdkresource.Resource, error) {
@@ -196,16 +195,11 @@ func providerResource(
 	}
 
 	// the semconv package is of the version the SDK uses for the default
-	// resource, so that the merge, failing only on a schema conflict,
-	// keeps the schema URL rather than failing
-	resource, err := sdkresource.Merge(
-		sdkresource.Default(),
-		sdkresource.NewWithAttributes(semconv.SchemaURL, attributes...),
-	)
-	if err != nil {
-		return nil, newErrResource(providerNewMessage, err)
-	}
-	return resource, nil
+	// resource, whose schema URL is so kept, the attributes of the
+	// configuration replacing the default ones of the same key, as a merge
+	// of the resources would, without its failure on a schema conflict
+	attributes = append(sdkresource.Default().Attributes(), attributes...)
+	return sdkresource.NewWithAttributes(semconv.SchemaURL, attributes...), nil
 }
 
 // providerAttributes returns the attributes of the values of the bag, of

@@ -373,6 +373,7 @@ func Test_Idempotency(t *testing.T) {
 			{"gzip accepted by any", compress.EncodingGzip, "*", "gzip"},
 			{"gzip refused", compress.EncodingGzip, "gzip;q=0, *", ""},
 			{"gzip refused by any", compress.EncodingGzip, "deflate, *;q=0", ""},
+			{"gzip refused by an invalid quality", compress.EncodingGzip, "gzip;q=high", ""},
 			{"gzip not listed", compress.EncodingGzip, "br", ""},
 			{"deflate not listed", compress.EncodingDeflate, "gzip", ""},
 			{"deflate accepted", compress.EncodingDeflate, "gzip, deflate;q=0.1", "deflate"},
@@ -407,6 +408,8 @@ func Test_Idempotency(t *testing.T) {
 		}{
 			{"unknown encoding", "br", "brotli"},
 			{"corrupt gzip body", "gzip", "not gzip"},
+			{"truncated gzip body", "gzip", "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff"},
+			{"truncated deflate body", "deflate", "\x00"},
 		} {
 			t.Run("should replay a "+tc.name, func(t *testing.T) {
 				h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -419,6 +422,18 @@ func Test_Idempotency(t *testing.T) {
 				testutil.Equal(t, "replayed body", again.Body.String(), tc.body)
 			})
 		}
+	})
+
+	t.Run("should replay as it is an x-gzip body to a request accepting gzip", func(t *testing.T) {
+		m := newIdempotency(t, container.Bag{}, idempotencyOptions{})
+		h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Encoding", "x-gzip")
+			_, _ = w.Write([]byte("gzipped"))
+		})
+		serveIdem(m, h, idemRequest{key: "k", accept: "x-gzip"})
+		again := serveIdem(m, h, idemRequest{key: "k", accept: "gzip"})
+		testutil.Equal(t, "replayed encoding", again.Header().Get("Content-Encoding"), "x-gzip")
+		testutil.Equal(t, "replayed body", again.Body.String(), "gzipped")
 	})
 
 	t.Run("should scope the keys by principal, method and path", func(t *testing.T) {

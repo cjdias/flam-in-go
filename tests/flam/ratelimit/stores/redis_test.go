@@ -1,10 +1,13 @@
 package stores
 
 import (
+	"context"
 	"errors"
 	"strconv"
 	"testing"
 	"time"
+
+	goredis "github.com/redis/go-redis/v9"
 
 	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/container"
@@ -13,6 +16,28 @@ import (
 	"github.com/cjdias/flam-in-go/pkg/flam/ratelimit/stores/redis"
 	"github.com/cjdias/flam-in-go/tests/flam/testutil"
 )
+
+// replyHook is a redis hook answering the scripts with its reply, without
+// running them.
+type replyHook struct {
+	reply []any
+}
+
+func (h replyHook) DialHook(next goredis.DialHook) goredis.DialHook { return next }
+
+func (h replyHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, cmd goredis.Cmder) error {
+		if c, ok := cmd.(*goredis.Cmd); ok && (cmd.Name() == "evalsha" || cmd.Name() == "eval") {
+			c.SetVal(h.reply)
+			return nil
+		}
+		return next(ctx, cmd)
+	}
+}
+
+func (h replyHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return next
+}
 
 func Test_Redis(t *testing.T) {
 	t.Run("should declare the driver, fields and paths", func(t *testing.T) {
@@ -104,6 +129,15 @@ func Test_Redis(t *testing.T) {
 		}
 		testutil.Equal(t, "cause", errors.Unwrap(err).Error(),
 			"unable to create redis rate limit store: unable to get redis rate limit store connection: no redis connection factory, register the redis bundle")
+	})
+
+	t.Run("should fail with an unexpected script reply", func(t *testing.T) {
+		h := newHarness(t, redis.Driver, nil)
+		h.redis.AddHook(replyHook{reply: []any{int64(1)}})
+		_, _, err := h.first.Take(t.Context(), "a", flam.RateLimit{Rate: 1, Burst: 1})
+		testutil.Error(t, err, ratelimit.ErrStorage,
+			"unable to take rate limit token: rate limit storage failure: unexpected rate limit script reply",
+			map[string]any{ratelimit.ErrorFieldID: "first", ratelimit.ErrorFieldKey: "a"})
 	})
 
 	t.Run("should fail with the error of the server", func(t *testing.T) {

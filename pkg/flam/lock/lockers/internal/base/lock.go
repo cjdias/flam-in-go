@@ -68,12 +68,11 @@ func (h *heldLock) Refresh(
 	select {
 	case h.refreshing <- struct{}{}:
 		defer func() { <-h.refreshing }()
-	case <-h.lost:
-		return newErrNotHeld(lockRefreshMessage, h.locker.id, h.key)
+	case <-h.lost: // reported below
 	case <-ctx.Done():
 		return newErrStorage(lockRefreshMessage, h.locker.id, h.key, ctx.Err())
 	}
-	if h.ended() {
+	if h.ended() { // while waiting for a refresh under way, or since
 		return newErrNotHeld(lockRefreshMessage, h.locker.id, h.key)
 	}
 

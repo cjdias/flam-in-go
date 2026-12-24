@@ -582,12 +582,30 @@ func Test_NewProcess(t *testing.T) {
 		}
 	})
 
+	t.Run("should end without error when its subscription fails once its context is done", func(t *testing.T) {
+		b := &fakeBroker{id: "main", subscribeErr: errors.New("down")}
+		p, _ := broker.NewProcess("p", b, "orders", handler)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		testutil.NoError(t, p.Run(ctx))
+		subscribes, _ := b.subscriptions()
+		testutil.Equal(t, "subscribes", subscribes, 1)
+	})
+
 	t.Run("should subscribe again with the system clock by default", func(t *testing.T) {
-		b := &fakeBroker{id: "main", failures: []error{errors.New("down")}}
+		down := errors.New("down")
+		b := &fakeBroker{id: "main", failures: []error{down}}
 		p, _ := broker.NewProcess("p", b, "orders", handler, broker.WithBackoff(time.Millisecond, 0))
 		result := runProcess(t, context.Background(), p, b)
-		subscribes, _ := b.subscriptions()
+		subscribes, sub := b.subscriptions()
 		testutil.Equal(t, "subscribes", subscribes, 2)
+		// its subscription ending with an error, the time of the run is
+		// measured by the system clock
+		sub.end(down)
+		testutil.Eventually(t, "the subscription again", timeout, func() bool {
+			n, again := b.subscriptions()
+			return n == 3 && again != nil && !again.ended()
+		})
 		testutil.NoError(t, p.Close())
 		testutil.NoError(t, <-result)
 	})

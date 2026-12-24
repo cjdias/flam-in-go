@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -358,6 +359,46 @@ func Test_Migrator(t *testing.T) {
 		_, err = m.DownAll()
 		if !errors.Is(err, migration.ErrDown) {
 			t.Fatalf("DownAll() = %v, want ErrDown", err)
+		}
+	})
+
+	t.Run("should fail when the record of the migration cannot be checked", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			register func(db *gorm.DB, fail func(db *gorm.DB)) error
+			sql      string
+		}{
+			{
+				"write lock",
+				func(db *gorm.DB, fail func(db *gorm.DB)) error {
+					return db.Callback().Raw().Before("gorm:raw").Register("fail", fail)
+				},
+				"UPDATE ",
+			},
+			{
+				"record read",
+				func(db *gorm.DB, fail func(db *gorm.DB)) error {
+					return db.Callback().Query().After("gorm:query").Register("fail", fail)
+				},
+				"migration_id = ",
+			},
+		} {
+			t.Run("should fail when the "+tc.name+" fails", func(t *testing.T) {
+				conn := openConnection(t)
+				m := newMigrator(t, conn, nil, table("1"))
+				err := tc.register(conn.Gorm(), func(db *gorm.DB) {
+					if strings.Contains(db.Statement.SQL.String(), tc.sql) {
+						_ = db.AddError(errBoom)
+					}
+				})
+				testutil.NoError(t, err)
+
+				_, err = m.Up()
+				testutil.Error(t, err, migration.ErrUp, "unable to apply migrations: unable to apply migration: boom",
+					map[string]any{migration.ErrorFieldID: "mig", migration.ErrorFieldGroup: "main", migration.ErrorFieldMigration: "1"})
+				testutil.Equal(t, "boom", errors.Is(err, errBoom), true)
+				testutil.Equal(t, "applied", hasTable(conn, "1"), false)
+			})
 		}
 	})
 

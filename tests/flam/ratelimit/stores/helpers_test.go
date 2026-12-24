@@ -116,6 +116,7 @@ func newStore(
 type harness struct {
 	clock  *testutil.Clock
 	server *miniredis.Miniredis     // the redis driver only
+	redis  flam.IRedisConnection    // the redis driver only
 	conn   flam.IDatabaseConnection // the database driver only
 	first  flam.IRateLimitStore
 	second flam.IRateLimitStore // the first one for the memory driver
@@ -154,8 +155,9 @@ func newHarness(t *testing.T, driver string, fields container.Bag) *harness {
 	switch driver {
 	case redis.Driver:
 		testutil.NoError(t, app.Invoke(func(cf flam.IRedisConnectionFactory) error {
-			conn, err := cf.Get("main")
-			h.server, _ = mini.Server(conn)
+			var err error
+			h.redis, err = cf.Get("main")
+			h.server, _ = mini.Server(h.redis)
 			return err
 		}))
 	case database.Driver:

@@ -224,13 +224,12 @@ func (b *natsBroker) consume(
 		DeliverPolicy: jetstream.DeliverNewPolicy,
 	})
 	var mu sync.Mutex
-	var reported error // the last error reported by the client
+	// the last error reported by the client, which reports no nil one,
+	// errConsumeStopped until it reports one
+	reported := errConsumeStopped
 	cause := func() error {
 		mu.Lock()
 		defer mu.Unlock()
-		if reported == nil {
-			return errConsumeStopped
-		}
 		return reported
 	}
 	report := jetstream.ConsumeErrHandler(func(_ jetstream.ConsumeContext, err error) {

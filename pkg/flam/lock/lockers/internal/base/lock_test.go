@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cjdias/flam-in-go/pkg/flam"
 	"github.com/cjdias/flam-in-go/pkg/flam/lock"
 	"github.com/cjdias/flam-in-go/tests/flam/testutil"
 )
@@ -73,6 +74,39 @@ func newGatedLock(t *testing.T) (*heldLock, *gatedBackend, *testutil.Clock) {
 	return held.(*heldLock), b, clock
 }
 
+// newUnwatchedLock returns a lock of the key "job" for 3s, held until the
+// deadline, of a locker over a gatedBackend reading the clock, without the
+// goroutine watching it, so that the test drives its steps.
+func newUnwatchedLock(clock flam.IClock, deadline time.Time) (*heldLock, *gatedBackend) {
+	b := &gatedBackend{calls: make(chan refreshCall)}
+	l := NewLocker("main", b, clock, Options{RetryInterval: time.Second}).(*locker)
+	return newHeldLock(l, "job", "token", 1, 3*time.Second, deadline), b
+}
+
+// untilClock is a testutil.Clock telling the test on until of each call
+// of Until.
+type untilClock struct {
+	*testutil.Clock
+	until chan struct{}
+}
+
+func (c *untilClock) Until(t time.Time) time.Duration {
+	c.until <- struct{}{}
+	return c.Clock.Until(t)
+}
+
+// hookedContext is a context calling hook each time Done is called, as
+// when a select reads it.
+type hookedContext struct {
+	context.Context
+	hook func()
+}
+
+func (c *hookedContext) Done() <-chan struct{} {
+	c.hook()
+	return c.Context.Done()
+}
+
 // refreshing runs the refresh of the lock for the ttl in a goroutine of
 // its own, returning the channel of its error.
 func refreshing(h *heldLock, ttl time.Duration) <-chan error {
@@ -118,5 +152,62 @@ func Test_HeldLock_Refresh(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("the lock is not lost at the deadline of the last refresh")
 		}
+	})
+
+	t.Run("should not refresh a lock lost while waiting for another refresh", func(t *testing.T) {
+		h, b, _ := newGatedLock(t)
+		h.refreshing <- struct{}{} // a refresh under way
+		defer func() { <-h.refreshing }()
+
+		// lost once the refresh found the lock held, as it starts waiting
+		ctx := &hookedContext{Context: context.Background(), hook: h.end}
+		err := h.Refresh(ctx, time.Second)
+		testutil.Error(t, err, lock.ErrNotHeld, "unable to refresh lock: lock not held",
+			map[string]any{lock.ErrorFieldID: "main", lock.ErrorFieldKey: "job"})
+		testutil.Equal(t, "received", b.received.Load(), int32(0))
+	})
+
+	t.Run("should leave a single wake pending for the watch", func(t *testing.T) {
+		clock := testutil.NewClock(time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC))
+		h, b := newUnwatchedLock(clock, clock.Now().Add(3*time.Second))
+		h.wake <- struct{}{} // not taken by the watch yet
+
+		done := refreshing(h, 10*time.Second)
+		b.next(t).reply <- true
+		testutil.NoError(t, <-done)
+		testutil.Equal(t, "pending wakes", len(h.wake), 1)
+		testutil.Equal(t, "deadline", h.deadline, clock.Now().Add(10*time.Second))
+	})
+}
+
+func Test_HeldLock_AutoRefresh(t *testing.T) {
+	t.Run("should end the lock reaching its deadline while waiting for a refresh under way", func(t *testing.T) {
+		clock := testutil.NewClock(time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC))
+		h, b := newUnwatchedLock(clock, clock.Now()) // the deadline is reached
+		h.refreshing <- struct{}{}                   // a refresh under way
+		defer func() { <-h.refreshing }()
+
+		testutil.Equal(t, "autoRefresh()", h.autoRefresh(), false)
+		testutil.Equal(t, "ended", h.ended(), true)
+		testutil.Equal(t, "received", b.received.Load(), int32(0))
+	})
+
+	t.Run("should leave the refresh to the next step once the refresh waited for prolonged the lock", func(t *testing.T) {
+		clock := &untilClock{
+			Clock: testutil.NewClock(time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)),
+			until: make(chan struct{}, 1),
+		}
+		h, b := newUnwatchedLock(clock, clock.Now().Add(3*time.Second))
+		h.refreshing <- struct{}{} // a refresh under way
+		result := make(chan bool, 1)
+		go func() { result <- h.autoRefresh() }()
+
+		<-clock.until // the automatic refresh read the deadline
+		clock.Advance(time.Second)
+		h.prolong(clock.Now(), 3*time.Second) // by the refresh under way, then over
+		<-h.refreshing
+		testutil.Equal(t, "autoRefresh()", <-result, true)
+		testutil.Equal(t, "ended", h.ended(), false)
+		testutil.Equal(t, "received", b.received.Load(), int32(0))
 	})
 }

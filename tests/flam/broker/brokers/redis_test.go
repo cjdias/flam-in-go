@@ -414,8 +414,17 @@ func Test_Redis_Streams(t *testing.T) {
 		b, conn, _ := redisBroker(t, streams(container.Bag{brokerredis.ConfigFieldClaimIdle: "10ms"}))
 		testutil.NoError(t, conn.XGroupCreateMkStream(ctx, "orders", "main", "$").Err())
 		testutil.NoError(t, b.Publish(ctx, "orders", []byte("left"), nil))
-		// a consumer of a stopped process, holding a pending entry, and two
-		// consumers the broker did not name
+		// consumers the broker did not name, idle for longer than the
+		// consumer of a stopped process, as miniredis tells the idle time of
+		// the consumers having claimed an entry, even an unknown one, only,
+		// so that they are checked by name as that one is deleted
+		for _, consumer := range []string{"other", "main-x-1", "main--1"} {
+			testutil.NoError(t, conn.XGroupCreateConsumer(ctx, "orders", "main", consumer).Err())
+			testutil.NoError(t, conn.XClaim(ctx, &goredis.XClaimArgs{
+				Stream: "orders", Group: "main", Consumer: consumer, Messages: []string{"0-1"},
+			}).Err())
+		}
+		// a consumer of a stopped process, holding a pending entry
 		read, err := conn.XReadGroup(ctx, &goredis.XReadGroupArgs{
 			Group: "main", Consumer: "main-1-1", Streams: []string{"orders", ">"}, Count: 1, Block: -1,
 		}).Result()
@@ -425,9 +434,6 @@ func Test_Redis_Streams(t *testing.T) {
 		testutil.NoError(t, conn.XClaim(ctx, &goredis.XClaimArgs{
 			Stream: "orders", Group: "main", Consumer: "main-1-1", Messages: []string{read[0].Messages[0].ID},
 		}).Err())
-		for _, consumer := range []string{"other", "main-x-1"} {
-			testutil.NoError(t, conn.XGroupCreateConsumer(ctx, "orders", "main", consumer).Err())
-		}
 		names := func() []string {
 			list, err := conn.XInfoConsumers(ctx, "orders", "main").Result()
 			testutil.NoError(t, err)
@@ -437,7 +443,7 @@ func Test_Redis_Streams(t *testing.T) {
 			}
 			return names
 		}
-		testutil.Equal(t, "consumers", names(), []string{"main-1-1", "main-x-1", "other"})
+		testutil.Equal(t, "consumers", names(), []string{"main--1", "main-1-1", "main-x-1", "other"})
 
 		handler, ch := collect(nil)
 		sub, err := b.Subscribe(ctx, "orders", handler)
@@ -445,7 +451,9 @@ func Test_Redis_Streams(t *testing.T) {
 		testutil.Equal(t, "claimed", next(t, ch).payload, "left")
 		testutil.Eventually(t, "the deletion of the consumer left behind", timeout, func() bool {
 			got := names()
-			return len(got) == 3 && !slices.Contains(got, "main-1-1") && slices.Contains(got, "main-x-1") && slices.Contains(got, "other")
+			// those not named by the broker, and the consumer of the subscription
+			return len(got) == 4 && !slices.Contains(got, "main-1-1") &&
+				slices.Contains(got, "main--1") && slices.Contains(got, "main-x-1") && slices.Contains(got, "other")
 		})
 		testutil.NoError(t, sub.Close())
 	})

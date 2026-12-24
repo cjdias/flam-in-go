@@ -27,6 +27,18 @@ func (c *skewedClock) Now() time.Time {
 	return c.Clock.Now().Add(time.Duration(c.skew.Load()))
 }
 
+// erroredContext is a context whose Err is the error while its Done
+// never closes.
+type erroredContext struct {
+	context.Context
+
+	err error
+}
+
+func (c erroredContext) Err() error {
+	return c.err
+}
+
 func Test_Memory(t *testing.T) {
 	t.Run("should declare the driver and fields", func(t *testing.T) {
 		testutil.Equal(t, "Driver", memory.Driver, "flam.lock.lockers.driver.memory")
@@ -98,7 +110,9 @@ func Test_Memory(t *testing.T) {
 		_, ok, err := h.first.TryAcquire(ctx, "other", ttl)
 		testutil.Error(t, err, lock.ErrStorage, "unable to try to acquire lock: lock storage failure: context canceled", keyErr("first", "other"))
 		testutil.Equal(t, "ok", ok, false)
-		err = held.Refresh(ctx, ttl)
+		// a context whose Done never closes, so that the refresh reaches
+		// the store, which reads its Err, rather than ending on Done
+		err = held.Refresh(erroredContext{Context: context.Background(), err: context.Canceled}, ttl)
 		testutil.Error(t, err, lock.ErrStorage, "unable to refresh lock: lock storage failure: context canceled", keyErr("first", "job"))
 		err = held.Release(ctx)
 		testutil.Error(t, err, lock.ErrStorage, "unable to release lock: lock storage failure: context canceled", keyErr("first", "job"))

@@ -478,6 +478,22 @@ func Test_Process(t *testing.T) {
 		testutil.NoError(t, result(t, done))
 	})
 
+	t.Run("should wait for its backoff on the system clock without a clock", func(t *testing.T) {
+		l := newGatedLocker()
+		leading := newLeading()
+		p, err := leader.NewProcess("p", l, "leader", ttl, leading.run,
+			leader.WithBackoff(time.Millisecond, time.Millisecond))
+		testutil.NoError(t, err)
+		done := start(context.Background(), p)
+
+		l.answer(t, acquired{err: errBoom})
+		l.answer(t, acquired{lock: newHeldLock()}) // once the backoff elapsed
+		testutil.Equal(t, "fence", fence(t, leading.next(t)), int64(1))
+
+		testutil.NoError(t, p.Close())
+		testutil.NoError(t, result(t, done))
+	})
+
 	t.Run("should stop waiting for its backoff once closed", func(t *testing.T) {
 		l := newGatedLocker()
 		clock := testutil.NewClock(time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC))
